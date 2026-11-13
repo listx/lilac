@@ -118,6 +118,12 @@ spec = do
       "<a href=\"#b-y\" class=\"internal-link\" id=\"b-x-b-y\">y</a></code>"
     ]
 
+  weaveExpect
+    "0300-weave-named-unnumbered-equations"
+    [ "<p id=\"eq-first\">",
+      "<a href=\"#eq-first\""
+    ]
+
   it "0305-gtoc-ancestor" $ do
     mapM_
       ( \(path, originObjectPath, expectation) ->

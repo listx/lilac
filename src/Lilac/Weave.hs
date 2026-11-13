@@ -579,6 +579,8 @@ getLinkAnchor maybeLCI = \case
               "eq-" <> eqNum <> "-" <> name
           | Just eqNum <- lookup "__equation_number" mathFragment.meta =
               "eq-" <> eqNum
+          | Just name <- lookup "name" mathFragment.meta =
+              "eq-" <> name --
           | Just eqNum <- lookup "__equation_anon_number" mathFragment.meta =
               "eq-anon-" <> eqNum
           | otherwise = "eq-num-error"

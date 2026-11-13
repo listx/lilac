@@ -1795,6 +1795,8 @@ getLinkAnchor maybeLCI = \case
               "eq-" <> eqNum <> "-" <> name
           | Just eqNum <- lookup "__equation_number" mathFragment.meta =
               "eq-" <> eqNum
+          | Just name <- lookup "name" mathFragment.meta =
+              "eq-" <> name -- (ref:f:getLinkAnchor-named-unnumbered-equation)
           | Just eqNum <- lookup "__equation_anon_number" mathFragment.meta =
               "eq-anon-" <> eqNum
           | otherwise = "eq-num-error"
@@ -1831,6 +1833,33 @@ getLinkAnchor maybeLCI = \case
        in toSafeHtmlId ref
     Nothing -> ""
   CCommand {} -> ""
+#+end_src
+
+Math fragments get their number from either ~__equation_number~ (for numbered
+equations) or ~__equation_anon_number~ (for unnumbered ones). But the parser only
+sets the latter for unnamed fragments (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:mathFragmentUnnumberedParser][f:mathFragmentUnnumberedParser]]). So a named unnumbered fragment has neither
+number, and its anchor comes from its name alone
+[[(f:getLinkAnchor-named-unnumbered-equation)]]. This anchor is unique too,
+because names are unique within a document.
+[[t:0300-weave-named-unnumbered-equations]] checks this.
+
+#+name: ti:0300-weave-named-unnumbered-equations
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-named-unnumbered-equations
+#+begin_src org
+,#+name: first
+\[x = 1\]
+
+[[first]]
+#+end_src
+
+#+name: t:0300-weave-named-unnumbered-equations
+#+begin_src haskell
+weaveExpect
+  "0300-weave-named-unnumbered-equations"
+  [ "<p id=\"eq-first\">",
+    "<a href=\"#eq-first\""
+  ]
 #+end_src
 
 ** Numeric cell indexes
@@ -7356,6 +7385,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-styled-text>>
 <<t:0300-weave-lists>>
 <<t:0300-weave-block-unknown-language>>
+<<t:0300-weave-named-unnumbered-equations>>
 <<t:0305-gtoc-ancestor>>
 <<t:0400-citeproc-basic>>
 <<t:0400-citeproc-superscript>>
