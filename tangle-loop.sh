@@ -18,12 +18,17 @@ clean_build_files()
 
 reset_tangled_program_files()
 {
+	local tracked
+	local untracked
 	__ok_to_lint=0
 	echo >&2 "Error encountered; cleaning Haskell tangle paths."
-	>/dev/null git checkout -- "${tangled_program_files[@]}" \
+	readarray -t tracked < <(git ls-files -- "${tangled_program_files[@]}")
+	readarray -t untracked < <(git ls-files --others -- "${tangled_program_files[@]}") #
+	>/dev/null git checkout -- "${tracked[@]}" \
 		Makefile \
 		.gitignore \
 		nix
+	rm -f -- "${untracked[@]}"
 }
 
 reset_everything()

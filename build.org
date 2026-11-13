@@ -1329,14 +1329,26 @@ that worry here.
 #+begin_src bash
 reset_tangled_program_files()
 {
+	local tracked
+	local untracked
 	__ok_to_lint=0
 	echo >&2 "Error encountered; cleaning Haskell tangle paths."
-	>/dev/null git checkout -- "${tangled_program_files[@]}" \ (ref:git-checkout)
+	readarray -t tracked < <(git ls-files -- "${tangled_program_files[@]}")
+	readarray -t untracked < <(git ls-files --others -- "${tangled_program_files[@]}") # (ref:untracked-tangled-files)
+	>/dev/null git checkout -- "${tracked[@]}" \ (ref:git-checkout)
 		Makefile \
 		.gitignore \
 		nix
+	rm -f -- "${untracked[@]}"
 }
 #+end_src
+
+The list of tangled files comes from the ~:tangle~ headers in the Org files, so it
+can include a file from a root block that was just added and never committed.
+If any path that we give ~git checkout~ is unknown to Git, it refuses to do
+anything at all. So we only pass it the tracked files, and delete the untracked
+ones [[(untracked-tangled-files)]] instead. They are generated, so the next successful
+tangle writes them again.
 
 Note that the ~tangled_program_files~ is created by calling
 [[f:tangle-loop:get_tangled_program_files]] at [[(tangled-files-array)]], which only
