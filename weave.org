@@ -1264,12 +1264,14 @@ getRootRelativePath path = do
 
 *** Favicon
 
-The favicon path is hardcoded to be at the root. It's up to the user whether
-they want to have one or not (and if they want one, it has to be ~favicon.png~).
+The favicon path is hardcoded to be at the root of the site, like the CSS and JS
+(see [[f:getRootRelativePath]]). It's up to the user whether they want to have one
+or not (and if they want one, it has to be ~favicon.png~).
 
 #+name: load-favicon
 #+begin_src haskell
-link_ [rel_ "shortcut icon", type_ "image/png", href_ "/favicon.png"]
+faviconPath <- getRootRelativePath "favicon.png"
+link_ [rel_ "shortcut icon", type_ "image/png", href_ faviconPath]
 #+end_src
 
 *** Fonts
@@ -2367,7 +2369,7 @@ weaveLinkTarget insideBlock linkTarget = do
       | Just gci <- lookup linkOid weaveConf.archive.symbols,
         Just objPath <- gciToObjPath weaveConf.archive gci ->
           pure
-            $ getExternalRelPath linkOid objPath
+            $ getExternalRelPath weaveConf linkOid objPath
             <> internalLineLabelTarget -- (ref:f:weaveLinkTarget-external)
       | otherwise -> pure $ showBrokenLink linkOid
       where
@@ -2425,7 +2427,7 @@ weaveLinkTargetLinkOid linkOid = do
         pure
           $ if objPath == weaveConf.originObjectPath
             then "#top"
-            else getExternalRelPath linkOid objPath
+            else getExternalRelPath weaveConf linkOid objPath
     | Just gci <- lookup linkOid weaveConf.archive.symbols,
       Just (docName, linkAnchor, _) <- getLinkToGCI weaveConf gci ->
         if docName == "" -- (ref:link-target-is-internal-cell)
@@ -2442,20 +2444,77 @@ external Org document we have to link to (for external links).
 
 #+name: f:getExternalRelPath
 #+begin_src haskell
-getExternalRelPath :: LinkOid -> GPath -> Text
-getExternalRelPath linkOid extPath
-  | Just toObjPath <- P.encodeUtf $ decodeGPath extPath,
-    Just serveRoot <- P.encodeUtf "/",
-    Right str <-
-      P.decodeWith utf8 utf8
-        . P.combine serveRoot
-        $ P.replaceExtension
-          toObjPath
-          htmlExt =
-      T.pack str
+getExternalRelPath :: WeaveConf -> LinkOid -> GPath -> Text
+getExternalRelPath weaveConf linkOid extPath
+  | Just (_, docPath) <- getRootRelativeOrgDocLink weaveConf extPath = docPath
   | otherwise = showBrokenLink linkOid
-  where
-    htmlExt = P.unsafeEncodeUtf "html"
+#+end_src
+
+It defers to [[f:getRootRelativeOrgDocLink]], which already handles the
+~--root-relative-prefix~ option for links to cells in other documents. This way,
+links to whole documents and to line labels in other documents get the prefix
+too. [[t:0306-root-relative-prefix]] checks
+all three kinds of links, from [[ti:0306-root-relative-prefix-a]] to
+[[ti:0306-root-relative-prefix-b]].
+
+#+name: ti:0306-root-relative-prefix-a
+#+header: :tangle test/Lilac/WeaveSpec/0306-root-relative-prefix-a
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000a306
+:END:
+
+[[id:00000000-0000-0000-0000-00000000b306][doc]] [[id:00000000-0000-0000-0000-00000000b306::(lbl)]] [[id:00000000-0000-0000-0000-00000000b306::blk][cell]]
+#+end_src
+
+#+name: ti:0306-root-relative-prefix-b
+#+header: :tangle test/Lilac/WeaveSpec/0306-root-relative-prefix-b
+#+header: :line-label off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000b306
+:END:
+
+,#+name: blk
+,#+begin_src txt
+hello (ref:lbl)
+,#+end_src
+#+end_src
+
+#+name: t:0306-root-relative-prefix
+#+begin_src haskell
+describe "0306-root-relative-prefix" $ do
+  pathObjs <-
+    runIO
+      $ LC.readObjectsFrom
+        "test/Lilac/WeaveSpec/"
+        [ "0306-root-relative-prefix-a",
+          "0306-root-relative-prefix-b"
+        ]
+  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let objA =
+        filter
+          (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
+          pathObjs
+  case (maybeArchive, objA) of
+    (Right archive, [(path, obj)]) -> do
+      let weaveConf =
+            WeaveConf
+              { projectConf = emptyProjectConf,
+                archive = archive,
+                originObjectPath = path,
+                rootRelativePrefix = GPath "/docs",
+                citeprocResult = CP.Result [] [] []
+              }
+          woven = LW.renderAsText weaveConf $ LW.weaveObject obj
+          bPath :: String
+          bPath = "/docs/test/Lilac/WeaveSpec/0306-root-relative-prefix-b.html"
+      it "prefixes all links to the other document" $ do
+        T.unpack woven `shouldContain` ("href=\"" <> bPath <> "\"")
+        T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#ll--lbl-\"")
+        T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#b-blk\"")
+    (Left errMsg, _) -> it "programmer error" $ expectationFailure errMsg
+    _ -> it "programmer error" $ expectationFailure "object a not found"
 #+end_src
 
 [[f:isExternalLink]] checks if a given link target is external to the
@@ -7178,6 +7237,7 @@ import Lilac.Types
         projectConf,
         rootRelativePrefix
       ),
+    decodeGPath,
     defaultOrgParserState,
     emptyProjectConf,
     encodeGPath,
@@ -7200,6 +7260,7 @@ import Relude
     String,
     Text,
     decodeUtf8,
+    filter,
     foldl',
     fromList,
     fst,
@@ -7409,6 +7470,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-named-unnumbered-equations>>
 <<t:0305-gtoc-ancestor>>
 <<t:0305-gtoc-no-root-index>>
+<<t:0306-root-relative-prefix>>
 <<t:0400-citeproc-basic>>
 <<t:0400-citeproc-superscript>>
 <<t:0400-citeproc-smallcaps>>

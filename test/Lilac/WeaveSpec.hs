@@ -35,6 +35,7 @@ import Lilac.Types
         projectConf,
         rootRelativePrefix
       ),
+    decodeGPath,
     defaultOrgParserState,
     emptyProjectConf,
     encodeGPath,
@@ -57,6 +58,7 @@ import Relude
     String,
     Text,
     decodeUtf8,
+    filter,
     foldl',
     fromList,
     fst,
@@ -143,6 +145,39 @@ spec = do
     it "weaves no site contents" $ case result of
       Right woven -> T.isInfixOf "Site contents" woven `shouldBe` False
       Left errMsg -> expectationFailure errMsg
+
+  describe "0306-root-relative-prefix" $ do
+    pathObjs <-
+      runIO
+        $ LC.readObjectsFrom
+          "test/Lilac/WeaveSpec/"
+          [ "0306-root-relative-prefix-a",
+            "0306-root-relative-prefix-b"
+          ]
+    maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+    let objA =
+          filter
+            (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
+            pathObjs
+    case (maybeArchive, objA) of
+      (Right archive, [(path, obj)]) -> do
+        let weaveConf =
+              WeaveConf
+                { projectConf = emptyProjectConf,
+                  archive = archive,
+                  originObjectPath = path,
+                  rootRelativePrefix = GPath "/docs",
+                  citeprocResult = CP.Result [] [] []
+                }
+            woven = LW.renderAsText weaveConf $ LW.weaveObject obj
+            bPath :: String
+            bPath = "/docs/test/Lilac/WeaveSpec/0306-root-relative-prefix-b.html"
+        it "prefixes all links to the other document" $ do
+          T.unpack woven `shouldContain` ("href=\"" <> bPath <> "\"")
+          T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#ll--lbl-\"")
+          T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#b-blk\"")
+      (Left errMsg, _) -> it "programmer error" $ expectationFailure errMsg
+      _ -> it "programmer error" $ expectationFailure "object a not found"
 
   expectCiteprocResult
     "0400-citeproc-basic"

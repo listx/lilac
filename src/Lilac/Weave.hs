@@ -373,7 +373,8 @@ weaveObject object = doctypehtml_ $ do
     cssPath <- getRootRelativePath "css/default.css" --
     link_ [rel_ "stylesheet", href_ cssPath]
 
-    link_ [rel_ "shortcut icon", type_ "image/png", href_ "/favicon.png"]
+    faviconPath <- getRootRelativePath "favicon.png"
+    link_ [rel_ "shortcut icon", type_ "image/png", href_ faviconPath]
     let onlyLocalImports'
           | Just htmlHead <- weaveConf.projectConf.htmlHead =
               htmlHead.onlyLocalImports
@@ -1018,7 +1019,7 @@ weaveLinkTarget insideBlock linkTarget = do
       | Just gci <- lookup linkOid weaveConf.archive.symbols,
         Just objPath <- gciToObjPath weaveConf.archive gci ->
           pure
-            $ getExternalRelPath linkOid objPath
+            $ getExternalRelPath weaveConf linkOid objPath
             <> internalLineLabelTarget --
       | otherwise -> pure $ showBrokenLink linkOid
       where
@@ -1040,7 +1041,7 @@ weaveLinkTargetLinkOid linkOid = do
         pure
           $ if objPath == weaveConf.originObjectPath
             then "#top"
-            else getExternalRelPath linkOid objPath
+            else getExternalRelPath weaveConf linkOid objPath
     | Just gci <- lookup linkOid weaveConf.archive.symbols,
       Just (docName, linkAnchor, _) <- getLinkToGCI weaveConf gci ->
         if docName == "" --
@@ -1086,20 +1087,10 @@ weaveLinkDisplayName link = do
           f acc _ = acc
   pure displayName
 
-getExternalRelPath :: LinkOid -> GPath -> Text
-getExternalRelPath linkOid extPath
-  | Just toObjPath <- P.encodeUtf $ decodeGPath extPath,
-    Just serveRoot <- P.encodeUtf "/",
-    Right str <-
-      P.decodeWith utf8 utf8
-        . P.combine serveRoot
-        $ P.replaceExtension
-          toObjPath
-          htmlExt =
-      T.pack str
+getExternalRelPath :: WeaveConf -> LinkOid -> GPath -> Text
+getExternalRelPath weaveConf linkOid extPath
+  | Just (_, docPath) <- getRootRelativeOrgDocLink weaveConf extPath = docPath
   | otherwise = showBrokenLink linkOid
-  where
-    htmlExt = P.unsafeEncodeUtf "html"
 
 showBrokenLink :: LinkOid -> Text
 showBrokenLink linkOid = "#LILAC_BROKEN_LINK-" <> show linkOid
