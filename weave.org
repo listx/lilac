@@ -48,7 +48,8 @@ This module is responsible for generating the HTML from a [[id:25827c17-2015-434
 #+header: :tangle src/Lilac/Weave.hs
 #+begin_src haskell
 module Lilac.Weave
-  ( isGtocAncestor,
+  ( citationWarnings,
+    isGtocAncestor,
     prepareCitations,
     renderAsText,
     weaveObject,
@@ -469,6 +470,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:citeToCiteprocCitationItems>>
 <<f:cslJsonTextToProse>>
 <<f:prepareCitations>>
+<<f:citationWarnings>>
 <<f:weaveCitation>>
 <<f:weaveBibliography>>
 <<f:weaveGlossary>>
@@ -5134,6 +5136,23 @@ prepareCitations projectConf objGPath object archive = do
 The ~neededByCitations~ helper filters out the bibliographical entries so that we
 only print the bibliography that are actually used by the citations. See [[https://github.com/jgm/citeproc/issues/169][this
 upstream issue]].
+
+Citeproc does not fail when it finds a problem, such as a cite whose id is not
+in any bibliography. It only reports the problem as a warning in the result.
+[[f:weaveCitation]] does not fail either. It just weaves nothing for a citation
+that it has no text for. So a mistake in a citation would silently remove it
+from the page. [[f:citationWarnings]] returns the warnings that we show to the
+user. It only does so for documents that have citations, because every
+document without a CSL style gets the ~blankResult~ above, and that comes with a
+placeholder warning.
+
+#+name: f:citationWarnings
+#+begin_src haskell
+citationWarnings :: Object -> CP.Result a -> [Text]
+citationWarnings object result
+  | null object.orgDoc.citations = []
+  | otherwise = result.resultWarnings
+#+end_src
 
 Now we can weave [[id:6fd068e3-cc95-41a4-8126-bc7bd17c79bb::data:Citation][data:Citation]] values into the HTML, with [[f:weaveCitation]].
 

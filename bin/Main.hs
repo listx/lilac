@@ -12,6 +12,7 @@ import Data.FileEmbed (embedFile)
 import Data.Map.Strict qualified as M
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Text.IO qualified as T
 import Data.UUID (UUID)
 import Data.UUID.V4 (nextRandom)
 import Lilac.Compile qualified as LC
@@ -172,6 +173,7 @@ import Relude
     sequence_,
     show,
     sort,
+    stderr,
     takeMVar,
     toString,
     when,
@@ -672,6 +674,8 @@ weaveToDisk projectConf outDir rootRelativePrefix archive acc objPath obj =
       action = do
         outDirOsPath <- P.encodeUtf $ decodeGPath outDir
         result <- LW.prepareCitations projectConf objPath obj archive
+        forM_ (LW.citationWarnings obj result) $ \warning ->
+          T.hPutStrLn stderr $ "warning: " <> T.pack fp <> ": " <> warning --
         let weaveConf =
               WeaveConf
                 { projectConf = projectConf,

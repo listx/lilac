@@ -1,5 +1,6 @@
 module Lilac.Weave
-  ( isGtocAncestor,
+  ( citationWarnings,
+    isGtocAncestor,
     prepareCitations,
     renderAsText,
     weaveObject,
@@ -1643,6 +1644,11 @@ prepareCitations projectConf objGPath object archive = do
               (\c -> map (\cite -> cite.id) c.cites)
               object.orgDoc.citations
        in bibRef.referenceId.unItemId `elem` citeIds
+
+citationWarnings :: Object -> CP.Result a -> [Text]
+citationWarnings object result
+  | null object.orgDoc.citations = []
+  | otherwise = result.resultWarnings
 
 weaveCitation :: Int -> HtmlWeaver ()
 weaveCitation n = do
