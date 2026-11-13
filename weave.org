@@ -6215,13 +6215,34 @@ typically be titled as "Introduction".
 #+name: f:weaveGtoc
 #+begin_src haskell
 weaveGtoc :: GTOC -> HtmlWeaver ()
-weaveGtoc gtoc = do
-  p_ [class_ "widget-title gtoc-title"] $ do
-    toHtml @Text "Site contents" -- (ref:f:weaveGtoc-site-contents)
-  nav_ [class_ "gtoc"] $ do
-    let (Node rootNode forest) = gtoc.unGTOC
-    ul_ [] $ do
-      weaveGtocForest (Node rootNode [] : forest) -- (ref:f:weaveGtoc-root-node)
+weaveGtoc gtoc
+  | rootNode == emptyGPath = pure () -- (ref:f:weaveGtoc-no-root-index)
+  | otherwise = do
+      p_ [class_ "widget-title gtoc-title"] $ do
+        toHtml @Text "Site contents" -- (ref:f:weaveGtoc-site-contents)
+      nav_ [class_ "gtoc"] $ do
+        ul_ [] $ do
+          weaveGtocForest (Node rootNode [] : forest) -- (ref:f:weaveGtoc-root-node)
+  where
+    (Node rootNode forest) = gtoc.unGTOC
+#+end_src
+
+If the archive has no root ~index.org~, [[id:de5d3c6a-e133-4bb5-88d8-c78297b312a6::f:mkGTOC][f:mkGTOC]] gives a GTOC whose only node is
+the empty path. That node is not a document, so we weave no site contents at
+all [[(f:weaveGtoc-no-root-index)]], instead of a link to it. The rows of the
+sidebar grid ([[css:tocs]]) have ~auto~ height, so the missing elements take up no
+space.
+
+We weave every test document on its own, without a root ~index.org~. So
+[[t:0305-gtoc-no-root-index]] can reuse any of them to check this.
+
+#+name: t:0305-gtoc-no-root-index
+#+begin_src haskell
+describe "0305-gtoc-no-root-index" $ do
+  result <- runIO $ getWovenFromPath "0300-weave-styled-text"
+  it "weaves no site contents" $ case result of
+    Right woven -> T.isInfixOf "Site contents" woven `shouldBe` False
+    Left errMsg -> expectationFailure errMsg
 #+end_src
 
 [[f:weaveGtocForest]] just delegates to [[f:weaveGtocTree]].
@@ -7387,6 +7408,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-block-unknown-language>>
 <<t:0300-weave-named-unnumbered-equations>>
 <<t:0305-gtoc-ancestor>>
+<<t:0305-gtoc-no-root-index>>
 <<t:0400-citeproc-basic>>
 <<t:0400-citeproc-superscript>>
 <<t:0400-citeproc-smallcaps>>

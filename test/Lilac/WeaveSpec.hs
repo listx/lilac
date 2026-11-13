@@ -138,6 +138,12 @@ spec = do
         ("a/m/index.lobj", "a/b/c/foo.lobj", False) --
       ]
 
+  describe "0305-gtoc-no-root-index" $ do
+    result <- runIO $ getWovenFromPath "0300-weave-styled-text"
+    it "weaves no site contents" $ case result of
+      Right woven -> T.isInfixOf "Site contents" woven `shouldBe` False
+      Left errMsg -> expectationFailure errMsg
+
   expectCiteprocResult
     "0400-citeproc-basic"
     $ Right

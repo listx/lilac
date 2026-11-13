@@ -1885,13 +1885,16 @@ weaveTocHeading heading = do
     linkAnchor = getLinkAnchor Nothing $ CHeading heading
 
 weaveGtoc :: GTOC -> HtmlWeaver ()
-weaveGtoc gtoc = do
-  p_ [class_ "widget-title gtoc-title"] $ do
-    toHtml @Text "Site contents" --
-  nav_ [class_ "gtoc"] $ do
-    let (Node rootNode forest) = gtoc.unGTOC
-    ul_ [] $ do
-      weaveGtocForest (Node rootNode [] : forest) --
+weaveGtoc gtoc
+  | rootNode == emptyGPath = pure () --
+  | otherwise = do
+      p_ [class_ "widget-title gtoc-title"] $ do
+        toHtml @Text "Site contents" --
+      nav_ [class_ "gtoc"] $ do
+        ul_ [] $ do
+          weaveGtocForest (Node rootNode [] : forest) --
+  where
+    (Node rootNode forest) = gtoc.unGTOC
 
 weaveGtocTree :: Tree GPath -> HtmlWeaver ()
 weaveGtocTree (Node path children) = do
