@@ -164,7 +164,7 @@ exactly these three details.
 
 These produce wrong tangled files or wrong HTML without any error or warning.
 
-*** TODO archive: duplicate OIDs across documents silently cross-wire Noweb references
+*** DONE archive: duplicate OIDs across documents silently cross-wire Noweb references
 
 /Reproduced./ This is the most harmful finding, because it makes ~lilac tangle~
 write the wrong code into a file. It is also easy to run into. A very common
@@ -231,6 +231,26 @@ Suggested fix:
 
 Check: the reproduction above must fail at ~lilac archive~ with a message naming
 both files.
+
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateOids][f:findDuplicateOids]] does steps 1 and 3 (the archive part). It also catches
+two headings that share an ID within one document. Step 2 needs a decision, so
+we leave it for [[id:7b8d939e-e221-49d2-a8ff-d3df5ba1fa9d][a separate item]].
+
+*** TODO parse: a heading ~:ID:~ that is not a UUID is silently ignored
+:PROPERTIES:
+:ID:       7b8d939e-e221-49d2-a8ff-d3df5ba1fa9d
+:END:
+
+/Reproduced./ This is step 2 of the item above. [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:headingParser][f:headingParser]] accepts a
+heading with ~:ID: not-a-uuid~ and treats it as if it had no ID. Links to it then
+fail as broken links. So the error points the user at the link, instead of at
+the ID.
+
+We need to make a decision before we fix this. Org mode itself allows custom IDs
+that are not UUIDs, so if we make this a parse error, we reject documents that
+are valid Org. The alternatives are a parse error (which the document ID
+already gets, in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaParser][f:docMetaParser]]), a warning, or support for non-UUID IDs in
+[[id:5df15f17-c630-4ddf-bade-66084c430a07::newtype:OID][newtype:OID]].
 
 *** TODO tangle: second Noweb reference on a line gets the wrong prefix
 

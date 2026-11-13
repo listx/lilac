@@ -200,6 +200,7 @@ import System.OsPath qualified as P
 <<f:prependOffsets>>
 <<f:findBrokenLinks>>
 <<f:findDuplicateTanglePaths>>
+<<f:findDuplicateOids>>
 <<f:findBrokenFileLinks>>
 <<f:getCitationDeps>>
 <<f:finalizeEdges>>
@@ -854,9 +855,17 @@ mkArchive projectConf pathObjs = do
       oidAliases = mkOidAliases pathObjsNonEmpty
       brokenLinks = findBrokenLinks pathObjsNonEmpty symbols -- (ref:f:mkArchive-brokenLinks)
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty -- (ref:f:mkArchive-findDuplicateTanglePaths)
+      duplicateOids = findDuplicateOids pathObjs -- (ref:f:mkArchive-findDuplicateOids)
   brokenFileLinks <- findBrokenFileLinks pathObjs
   (csls, bibs) <- getCitationDeps projectConf pathObjsNonEmpty
   if
+    | duplicateOids /= [] ->
+        pure
+          . Left
+          $ "Found duplicate OIDs:\n"
+          <> intercalate
+            "\n"
+            (map showDuplicateOids duplicateOids)
     | brokenLinks /= [] ->
         pure
           . Left
@@ -910,6 +919,9 @@ mkArchive projectConf pathObjs = do
     showDuplicateTanglePaths :: (Text, [GPath]) -> String
     showDuplicateTanglePaths (tanglePath, gPaths) =
       "  " <> (T.unpack tanglePath) <> " (" <> (show $ map decodeGPath gPaths) <> ")"
+    showDuplicateOids :: (OID, [GPath]) -> String
+    showDuplicateOids (oid, gPaths) =
+      "  " <> show oid <> " (" <> (show $ map decodeGPath gPaths) <> ")"
 #+end_src
 
 The first thing we do is remove any empty objects that don't have any content
@@ -917,6 +929,11 @@ The first thing we do is remove any empty objects that don't have any content
 probably introduce bugs into offset calculation in [[f:mkOffsets]]. Then the main
 thing is to see that there are no broken links within this collection of objects
 [[(f:mkArchive-brokenLinks)]]; see [[id:a9bad6d4-5b1c-48de-8f09-178724859381][Broken link detection]] and [[f:findBrokenLinks]].
+
+Before that, we check that no OID is used twice [[(f:mkArchive-findDuplicateOids)]]
+(see [[id:ac9d4f4c-be76-44e0-86b4-0435663d71b6][Duplicate OID detection]]). We report this first, because a duplicate OID
+makes the other checks unreliable. It makes symbols from two different places
+look like one.
 
 [[(f:mkArchive-combineSymbolsAndGlossary)]] and [[(f:mkArchive-mkBacklinks)]] are the
 exceptions, and get all objects. Each document gets a negative ~GCI~ from its
@@ -2360,6 +2377,118 @@ expectArchiveError
   )
 #+end_src
 
+** Duplicate OID detection
+:PROPERTIES:
+:ID:       ac9d4f4c-be76-44e0-86b4-0435663d71b6
+:END:
+
+Every document OID and every heading OID must be unique across the whole
+archive. Otherwise two different places claim the same OID. When we combine
+their symbols with ~<>~ in [[f:combineSymbolsAndGlossary]], the symbols of one
+silently replace those of the other, because a ~Map~ keeps only one value per
+key. A Noweb link in one document would then expand to a block of the other
+document, with no error at all. This can easily happen. A common way to start a
+new Org file is to copy an existing one, and it's easy to forget to change its
+~:ID:~.
+
+[[f:findDuplicateOids]] collects the document OID and the heading OIDs
+([[id:5df15f17-c630-4ddf-bade-66084c430a07::(data:OrgDoc-headingOids)]]) of every object. It reports each OID that
+occurs more than once, along with the paths of the objects where it occurs. If two
+headings in the same document share an OID, that document's path is listed
+twice. We look at all objects, including empty ones, because an empty document
+still has a document OID that can be linked to.
+
+#+name: f:findDuplicateOids
+#+begin_src haskell
+findDuplicateOids :: [(GPath, Object)] -> [(OID, [GPath])]
+findDuplicateOids pathObjs =
+  [ (oid, gPaths)
+  | (oid, gPaths) <- M.toList groupedByOid,
+    length gPaths > 1
+  ]
+  where
+    groupedByOid :: Map OID [GPath]
+    groupedByOid =
+      M.fromListWith
+        (<>)
+        [ (oid, [gPath])
+        | (gPath, obj) <- pathObjs,
+          oid <- obj.orgDoc.oid : obj.orgDoc.headingOids
+        ]
+#+end_src
+
+*** Tests
+
+Both Org files below have the same document OID.
+
+#+name: ti:0404-duplicate-doc-oids-a
+#+header: :tangle test/Lilac/CompileSpec/0404-duplicate-doc-oids-a
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d040
+:END:
+
+a
+#+end_src
+
+#+name: ti:0404-duplicate-doc-oids-b
+#+header: :tangle test/Lilac/CompileSpec/0404-duplicate-doc-oids-b
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d040
+:END:
+
+b
+#+end_src
+
+#+name: t:0404-duplicate-doc-oids
+#+begin_src haskell
+expectArchiveError
+  [ "0404-duplicate-doc-oids-a",
+    "0404-duplicate-doc-oids-b"
+  ]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found duplicate OIDs:",
+          "  00000000-0000-0000-0000-00000000d040 ([\"test/Lilac/CompileSpec/0404-duplicate-doc-oids-a\",\"test/Lilac/CompileSpec/0404-duplicate-doc-oids-b\"])"
+        ]
+  )
+#+end_src
+
+Two headings in the same document may not share an OID either.
+
+#+name: ti:0404-duplicate-heading-oids
+#+header: :tangle test/Lilac/CompileSpec/0404-duplicate-heading-oids
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d041
+:END:
+
+,* A
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d042
+:END:
+
+,* B
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d042
+:END:
+#+end_src
+
+#+name: t:0404-duplicate-heading-oids
+#+begin_src haskell
+expectArchiveError
+  ["0404-duplicate-heading-oids"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found duplicate OIDs:",
+          "  00000000-0000-0000-0000-00000000d042 ([\"test/Lilac/CompileSpec/0404-duplicate-heading-oids\",\"test/Lilac/CompileSpec/0404-duplicate-heading-oids\"])"
+        ]
+  )
+#+end_src
+
 ** Block ancestry
 
 [[f:mkBlockAncestry]] builds a "graph" similar to the one used in [[f:findCycles]], but
@@ -3780,6 +3909,8 @@ Below are all of the individual test cases.
 <<t:0402-doc-symbols-empty-object>>
 <<t:0403-backlinks-empty-object>>
 <<t:0007-blocks-duplicate-tangle-paths-across-objs>>
+<<t:0404-duplicate-doc-oids>>
+<<t:0404-duplicate-heading-oids>>
 <<t:0100-dag-no-loops>>
 <<t:0100-dag-self-loop>>
 <<t:0100-dag-self-loop-heading>>

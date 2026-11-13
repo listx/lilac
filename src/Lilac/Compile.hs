@@ -274,9 +274,17 @@ mkArchive projectConf pathObjs = do
       oidAliases = mkOidAliases pathObjsNonEmpty
       brokenLinks = findBrokenLinks pathObjsNonEmpty symbols --
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty --
+      duplicateOids = findDuplicateOids pathObjs --
   brokenFileLinks <- findBrokenFileLinks pathObjs
   (csls, bibs) <- getCitationDeps projectConf pathObjsNonEmpty
   if
+    | duplicateOids /= [] ->
+        pure
+          . Left
+          $ "Found duplicate OIDs:\n"
+          <> intercalate
+            "\n"
+            (map showDuplicateOids duplicateOids)
     | brokenLinks /= [] ->
         pure
           . Left
@@ -330,6 +338,9 @@ mkArchive projectConf pathObjs = do
     showDuplicateTanglePaths :: (Text, [GPath]) -> String
     showDuplicateTanglePaths (tanglePath, gPaths) =
       "  " <> (T.unpack tanglePath) <> " (" <> (show $ map decodeGPath gPaths) <> ")"
+    showDuplicateOids :: (OID, [GPath]) -> String
+    showDuplicateOids (oid, gPaths) =
+      "  " <> show oid <> " (" <> (show $ map decodeGPath gPaths) <> ")"
 
 combineSymbolsAndGlossary ::
   [(GPath, Object)] ->
@@ -409,6 +420,22 @@ findDuplicateTanglePaths pathObjs =
         [ (tanglePath, [gPath])
         | (gPath, obj) <- pathObjs,
           tanglePath <- map fst $ getTangledBlocks obj.orgDoc.cells
+        ]
+
+findDuplicateOids :: [(GPath, Object)] -> [(OID, [GPath])]
+findDuplicateOids pathObjs =
+  [ (oid, gPaths)
+  | (oid, gPaths) <- M.toList groupedByOid,
+    length gPaths > 1
+  ]
+  where
+    groupedByOid :: Map OID [GPath]
+    groupedByOid =
+      M.fromListWith
+        (<>)
+        [ (oid, [gPath])
+        | (gPath, obj) <- pathObjs,
+          oid <- obj.orgDoc.oid : obj.orgDoc.headingOids
         ]
 
 findBrokenFileLinks ::
