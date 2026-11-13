@@ -789,7 +789,7 @@ mkIndexOrg initOpts uuid =
     maybeVendorScripts =
       if initOpts.onlyLocalImports
         then
-          "\n"
+          "\n* Vendored assets\n\n" --
             <> decodeUtf8
               @Text
               @ByteString

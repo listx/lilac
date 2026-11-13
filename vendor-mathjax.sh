@@ -20,8 +20,8 @@ download_tarball()
 	url_prefix="${3:-}"
 
 	if [[ -d "${package}" ]]; then
-		echo "${package} directory already exists"
-		return 1
+		echo "${package} directory already exists; skipping"
+		return 0
 	fi
 
 	curl -OL "${url_prefix}/-/${tarball}"
