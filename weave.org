@@ -3808,12 +3808,41 @@ weaveFigure lci figure = do
                (\(attr, metaKey) -> attr <$> lookup metaKey figure.meta)
                [ (width_, "width"),
                  (height_, "height"),
-                 (alt_, "caption"),
                  (title_, "name")
                ]
          )
+      <> altAttr -- (ref:f:weaveFigure-alt)
   where
     linkAnchor = getLinkAnchor Nothing $ CFigure figure
+    altText = getProseContents figure.caption
+    altAttr
+      | T.null altText = []
+      | otherwise = [alt_ altText]
+#+end_src
+
+The ~alt~ text of the image [[(f:weaveFigure-alt)]] is the plain text of the parsed
+caption, from [[f:getProseContents]]. We can't use the ~caption~ value from the
+figure's metadata, because that is the raw Org source of the caption. It has
+link brackets, URLs, and style markers in it, and screen readers would read all
+of that aloud.
+[[t:0300-weave-figure-alt]] checks this. Its figure points to the sample
+bibliography file, only because that file exists next to the test input.
+
+#+name: ti:0300-weave-figure-alt
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-figure-alt
+#+begin_src org
+A figure:
+
+,#+caption: A *bold* [[https://example.org][link]].
+,#+type: figure
+[[file:bib.json]]
+#+end_src
+
+#+name: t:0300-weave-figure-alt
+#+begin_src haskell
+weaveExpect
+  "0300-weave-figure-alt"
+  ["alt=\"A bold link.\""]
 #+end_src
 
 ** CSS
@@ -7517,6 +7546,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-block-unknown-language>>
 <<t:0300-weave-named-unnumbered-equations>>
 <<t:0300-weave-table-text-align-marking-column>>
+<<t:0300-weave-figure-alt>>
 <<t:0305-gtoc-ancestor>>
 <<t:0305-gtoc-no-root-index>>
 <<t:0306-root-relative-prefix>>

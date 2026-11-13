@@ -133,6 +133,10 @@ spec = do
       "<td class=\"table-cell-text-align-right\">y</td>"
     ]
 
+  weaveExpect
+    "0300-weave-figure-alt"
+    ["alt=\"A bold link.\""]
+
   it "0305-gtoc-ancestor" $ do
     mapM_
       ( \(path, originObjectPath, expectation) ->

@@ -1123,12 +1123,16 @@ weaveFigure lci figure = do
                (\(attr, metaKey) -> attr <$> lookup metaKey figure.meta)
                [ (width_, "width"),
                  (height_, "height"),
-                 (alt_, "caption"),
                  (title_, "name")
                ]
          )
+      <> altAttr --
   where
     linkAnchor = getLinkAnchor Nothing $ CFigure figure
+    altText = getProseContents figure.caption
+    altAttr
+      | T.null altText = []
+      | otherwise = [alt_ altText]
 
 weaveMathFragmentStandalone :: LCI -> MathFragment -> HtmlWeaver ()
 weaveMathFragmentStandalone lci mathFragment = do
