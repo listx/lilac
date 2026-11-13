@@ -2201,7 +2201,6 @@ import Relude
     Text,
     otherwise,
     pure,
-    putStrLn,
     show,
     stderr,
     ($),
@@ -2210,6 +2209,7 @@ import Relude
     (==),
   )
 import System.Directory.OsPath qualified as D
+import System.Exit (die)
 import System.File.OsPath qualified as P.IO
 import System.IO.Error (IOError)
 import System.OsPath (OsPath)
@@ -2250,8 +2250,10 @@ readFileRobustly path
 #+end_src
 
 For writing, the main thing [[f:writeFileRobustly]] will do is create paths
-(directories) if they are missing. If the write operation itself otherwise
-fails, we print an error message but otherwise do nothing.
+(directories) if they are missing. If the write operation itself fails, we exit
+with an error. If we carried on instead, ~lilac tangle~ (or ~lilac weave~) would
+report success, and a build tool like GNU Make would then go on with stale
+files.
 
 #+name: f:writeFileRobustly
 #+begin_src haskell
@@ -2261,7 +2263,7 @@ writeFileRobustly path contentToWrite = do
   catch (P.IO.writeFile' path $ TE.encodeUtf8 contentToWrite) writeHandler
   where
     writeHandler :: IOError -> IO ()
-    writeHandler e = putStrLn $ "writeFileRobustly: " <> show e
+    writeHandler e = die $ "could not write " <> show path <> ": " <> show e
 #+end_src
 
 * Footnotes

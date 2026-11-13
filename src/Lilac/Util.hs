@@ -17,7 +17,6 @@ import Relude
     Text,
     otherwise,
     pure,
-    putStrLn,
     show,
     stderr,
     ($),
@@ -26,6 +25,7 @@ import Relude
     (==),
   )
 import System.Directory.OsPath qualified as D
+import System.Exit (die)
 import System.File.OsPath qualified as P.IO
 import System.IO.Error (IOError)
 import System.OsPath (OsPath)
@@ -53,7 +53,7 @@ writeFileRobustly path contentToWrite = do
   catch (P.IO.writeFile' path $ TE.encodeUtf8 contentToWrite) writeHandler
   where
     writeHandler :: IOError -> IO ()
-    writeHandler e = putStrLn $ "writeFileRobustly: " <> show e
+    writeHandler e = die $ "could not write " <> show path <> ": " <> show e
 
 writeOrWarn :: OsPath -> Text -> IO ()
 writeOrWarn path contentToWrite = do
