@@ -23,11 +23,12 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict (findWithDefault)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as T
 import Data.Time (defaultTimeLocale, formatTime)
 import Data.Time.LocalTime (getZonedTime)
-import Network.HTTP.Types (status200)
-import Network.Wai (Middleware, pathInfo, responseLBS)
+import Network.HTTP.Types (status200, urlDecode)
+import Network.Wai (Middleware, rawPathInfo, responseLBS)
 import Network.Wai.Handler.WebSockets (websocketsOr)
 import Network.WebSockets qualified as WS
 import Relude
@@ -61,6 +62,7 @@ import Relude
     (<$>),
     (<>),
     (==),
+    (||),
   )
 import Relude.Extra.Map (delete, insert, lookup)
 import System.Directory (doesFileExist, getModificationTime)
@@ -91,11 +93,8 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
     respond
   where
     backupApp req' resp' = do
-      let pieces = pathInfo req'
-          relPath =
-            if null pieces
-              then "index.html"
-              else T.unpack (T.intercalate "/" pieces)
+      let relPath =
+            T.unpack . urlPathToHtmlPath . TE.decodeUtf8Lenient $ rawPathInfo req' --
           fullPath = dropTrailingPathSeparator root </> relPath
       isHtmlFile <-
         if takeExtension fullPath == ".html"
@@ -120,6 +119,14 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
        in if BS.null after
             then body
             else LBS.fromStrict before <> script <> LBS.fromStrict after
+
+urlPathToHtmlPath :: Text -> Text
+urlPathToHtmlPath urlPath
+  | T.null relPath || "/" `T.isSuffixOf` relPath = relPath <> "index.html"
+  | otherwise = relPath
+  where
+    decoded = TE.decodeUtf8Lenient . urlDecode False $ TE.encodeUtf8 urlPath
+    relPath = T.dropWhile (== '/') decoded
 
 readStableHtmlFile :: FilePath -> MVar () -> Bool -> IO LByteString
 readStableHtmlFile path logLock verbose = go (20 :: Int)
@@ -249,11 +256,7 @@ handleClientConnection ::
   Bool ->
   IO ()
 handleClientConnection conn fsChan msg logLock verbose = do
-  let browserLocation
-        | T.null cleaned = "index.html"
-        | otherwise = cleaned
-        where
-          cleaned = T.dropAround (== '/') msg
+  let browserLocation = urlPathToHtmlPath msg --
   logVerboseLn
     logLock
     verbose

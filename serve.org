@@ -51,11 +51,12 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict (findWithDefault)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as T
 import Data.Time (defaultTimeLocale, formatTime)
 import Data.Time.LocalTime (getZonedTime)
-import Network.HTTP.Types (status200)
-import Network.Wai (Middleware, pathInfo, responseLBS)
+import Network.HTTP.Types (status200, urlDecode)
+import Network.Wai (Middleware, rawPathInfo, responseLBS)
 import Network.Wai.Handler.WebSockets (websocketsOr)
 import Network.WebSockets qualified as WS
 import Relude
@@ -89,6 +90,7 @@ import Relude
     (<$>),
     (<>),
     (==),
+    (||),
   )
 import Relude.Extra.Map (delete, insert, lookup)
 import System.Directory (doesFileExist, getModificationTime)
@@ -108,6 +110,7 @@ import System.IO (stderr)
 
 <<type:GenMap>>
 <<f:liveReloadMiddleware>>
+<<f:urlPathToHtmlPath>>
 <<f:readStableHtmlFile>>
 <<f:fsWatcher>>
 <<f:debouncePerPath>>
@@ -225,11 +228,8 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
     respond
   where
     backupApp req' resp' = do
-      let pieces = pathInfo req'
-          relPath =
-            if null pieces
-              then "index.html"
-              else T.unpack (T.intercalate "/" pieces)
+      let relPath =
+            T.unpack . urlPathToHtmlPath . TE.decodeUtf8Lenient $ rawPathInfo req' -- (ref:f:liveReloadMiddleware-urlPathToHtmlPath)
           fullPath = dropTrailingPathSeparator root </> relPath
       isHtmlFile <-
         if takeExtension fullPath == ".html"
@@ -256,11 +256,39 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
             else LBS.fromStrict before <> script <> LBS.fromStrict after
 #+end_src
 
+The middleware decides which file a request is for with [[f:urlPathToHtmlPath]]
+[[(f:liveReloadMiddleware-urlPathToHtmlPath)]]. The WebSocket handler maps the
+page that the browser shows in the same way
+[[(f:handleClientConnection-urlPathToHtmlPath)]]. So both sides agree on the name
+of the file that has to change for a reload.
+
+#+name: f:urlPathToHtmlPath
+#+begin_src haskell
+urlPathToHtmlPath :: Text -> Text
+urlPathToHtmlPath urlPath
+  | T.null relPath || "/" `T.isSuffixOf` relPath = relPath <> "index.html"
+  | otherwise = relPath
+  where
+    decoded = TE.decodeUtf8Lenient . urlDecode False $ TE.encodeUtf8 urlPath
+    relPath = T.dropWhile (== '/') decoded
+#+end_src
+
+[[f:urlPathToHtmlPath]] turns the path of a URL into the path of a file, relative to
+the served directory. It decodes percent-encoded characters, so that a file name
+with a space or a non-ASCII character matches the path of its filesystem event.
+It also maps a path that ends with a slash to the ~index.html~ in that directory,
+just like the static file server does. Otherwise we would serve a page opened as
+~/design/~ without the live reload script, and it would never match a change to
+~design/index.html~.
+
 [[f:readStableHtmlFile]] [[(f:liveReloadMiddleware-readStableHtmlFile)]] reads the file
 until it stabilizes (it was not modified while we read it, and it has a ~</html>~
 tag inside it), retrying every 200ms. This is needed because we cannot really predict exactly how the
 file will be saved by Lilac when it is overwritten (when woven), such as whether
-the file is truncated to 0 bytes first and then saved again.
+the file is truncated to 0 bytes first and then saved again. It gives up after
+20 attempts (4 seconds) and then serves whatever is on disk. So an HTML file
+without a closing ~</html>~ tag, such as a hand-written fragment, takes 4 seconds
+to load.
 
 #+name: f:readStableHtmlFile
 #+begin_src haskell
@@ -654,11 +682,7 @@ handleClientConnection ::
   Bool ->
   IO ()
 handleClientConnection conn fsChan msg logLock verbose = do
-  let browserLocation
-        | T.null cleaned = "index.html"
-        | otherwise = cleaned
-        where
-          cleaned = T.dropAround (== '/') msg
+  let browserLocation = urlPathToHtmlPath msg -- (ref:f:handleClientConnection-urlPathToHtmlPath)
   logVerboseLn
     logLock
     verbose
