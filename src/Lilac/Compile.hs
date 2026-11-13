@@ -618,7 +618,7 @@ readObjectsFrom parentDir = foldlM f []
       parentDirEncoded <- P.encodeUtf parentDir
       p <- P.encodeUtf path
       let relPath = P.combine parentDirEncoded p
-      input <- LU.readFileRobustly relPath
+      input <- LU.readFileOrDie relPath
       case LP.parseOrgDoc input of
         Left errTxt -> die $ T.unpack errTxt
         Right od -> do
@@ -899,7 +899,7 @@ getCitationStyles projectConf pathObjs = do
 getCitationStyle :: FilePath -> IO (Text, (CP.Style (CslJson Text)))
 getCitationStyle filePath = do
   p <- P.encodeUtf filePath
-  input <- LU.readFileRobustly p
+  input <- LU.readFileOrDie p
   case parseCitationStyle input of
     Left errMsg -> die $ "while parsing " <> filePath <> ":" <> errMsg
     Right style -> pure (input, style)
@@ -927,7 +927,7 @@ getBibliographies projectConf pathObjs = do
 getBibliography :: FilePath -> IO [CP.Reference (CslJson Text)]
 getBibliography filePath = do
   p <- P.encodeUtf filePath
-  input <- LU.readFileRobustly p
+  input <- LU.readFileOrDie p
   case parseBibliography input of
     Left errMsg -> die $ "while parsing " <> filePath <> ":" <> errMsg
     Right references -> pure references

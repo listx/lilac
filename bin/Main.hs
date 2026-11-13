@@ -476,11 +476,11 @@ lilac globalOpts = case globalOpts.subcommand of
 
 readProjectConf :: OsPath -> IO ProjectConf
 readProjectConf path = do
-  input <- LU.readFileRobustly path
+  input <- LU.readFileOrDie path
   case parseProjectConf input of
     Left errMsg -> do
-      putTextLn "Could not read Lilac.toml"
-      die errMsg
+      fp <- P.decodeUtf path
+      die $ "Could not parse project configuration " <> show fp <> "\n" <> errMsg
     Right projectConf -> pure projectConf
 
 parseProjectConf :: Text -> Either String ProjectConf
@@ -514,7 +514,7 @@ lilacCompile _globalOpts compileOpts = do
   mapM_ writeObjToPath objsAndPaths
   where
     genObject inputPath = do
-      input <- LU.readFileRobustly inputPath
+      input <- LU.readFileOrDie inputPath
       let parseResult =
             MP.runParser
               (runStateT LP.orgDocParser defaultOrgParserState) --
@@ -559,7 +559,7 @@ lilacArchive globalOpts archiveOpts = do
     readObjectDirectly gPath = do
       let fp = decodeGPath gPath
           inputPath = P.unsafeEncodeUtf fp
-      text <- LU.readFileRobustly inputPath
+      text <- LU.readFileOrDie inputPath
       case eitherDecodeStrictText text :: Either String Object of
         Left errMsg -> die errMsg
         Right obj -> pure (gPath, obj)
@@ -571,7 +571,7 @@ lilacTangle globalOpts tangleOpts = do
     tangleArchiveFile gPath = do
       let fp = decodeGPath gPath
           inputPath = P.unsafeEncodeUtf fp
-      text <- LU.readFileRobustly inputPath
+      text <- LU.readFileOrDie inputPath
       case eitherDecodeStrictText text :: Either String Archive of
         Left errMsg -> die errMsg
         Right archive -> do
@@ -634,7 +634,7 @@ lilacWeave globalOpts weaveOpts = do
         pure $ P.joinPath [weaveOpts.outDir, jsDir, js]
       LU.writeFileRobustly jsPath lilacJs
     weaveArchiveFile projectConf outDir inputPath = do
-      text <- LU.readFileRobustly inputPath
+      text <- LU.readFileOrDie inputPath
       case eitherDecodeStrictText text :: Either String Archive of
         Left errMsg -> die errMsg
         Right archive -> do
@@ -846,7 +846,7 @@ lilacLint globalOpts lintOpts = do
         exitFailure
     getTangledPathsFromArchive :: OsPath -> IO [Text]
     getTangledPathsFromArchive inputPath = do
-      text <- LU.readFileRobustly inputPath
+      text <- LU.readFileOrDie inputPath
       case eitherDecodeStrictText text :: Either String Archive of
         Left errMsg -> die errMsg
         Right archive -> do

@@ -1,5 +1,6 @@
 module Lilac.Util
   ( readFrom,
+    readFileOrDie,
     readFileRobustly,
     writeFileRobustly,
     writeOrWarn,
@@ -35,6 +36,13 @@ readFrom :: FilePath -> FilePath -> IO Text
 readFrom prefix path = do
   let fullPath = P.unsafeEncodeUtf $ prefix <> path
   TE.decodeUtf8 <$> P.IO.readFile' fullPath
+
+readFileOrDie :: OsPath -> IO Text
+readFileOrDie path =
+  catch (TE.decodeUtf8 <$> P.IO.readFile' path) readHandler
+  where
+    readHandler :: IOError -> IO Text
+    readHandler e = die $ "could not read " <> show path <> ": " <> show e
 
 readFileRobustly :: OsPath -> IO Text
 readFileRobustly path

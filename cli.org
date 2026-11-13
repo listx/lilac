@@ -750,7 +750,7 @@ lilacCompile _globalOpts compileOpts = do
   mapM_ writeObjToPath objsAndPaths
   where
     genObject inputPath = do
-      input <- LU.readFileRobustly inputPath
+      input <- LU.readFileOrDie inputPath
       let parseResult =
             MP.runParser
               (runStateT LP.orgDocParser defaultOrgParserState) -- (ref:run-orgDocParser)
@@ -847,7 +847,7 @@ lilacArchive globalOpts archiveOpts = do
     readObjectDirectly gPath = do
       let fp = decodeGPath gPath
           inputPath = P.unsafeEncodeUtf fp
-      text <- LU.readFileRobustly inputPath
+      text <- LU.readFileOrDie inputPath
       case eitherDecodeStrictText text :: Either String Object of
         Left errMsg -> die errMsg
         Right obj -> pure (gPath, obj)
@@ -917,7 +917,7 @@ lilacTangle globalOpts tangleOpts = do
     tangleArchiveFile gPath = do
       let fp = decodeGPath gPath
           inputPath = P.unsafeEncodeUtf fp
-      text <- LU.readFileRobustly inputPath
+      text <- LU.readFileOrDie inputPath
       case eitherDecodeStrictText text :: Either String Archive of
         Left errMsg -> die errMsg
         Right archive -> do
@@ -1053,7 +1053,7 @@ lilacLint globalOpts lintOpts = do
         exitFailure
     getTangledPathsFromArchive :: OsPath -> IO [Text]
     getTangledPathsFromArchive inputPath = do
-      text <- LU.readFileRobustly inputPath
+      text <- LU.readFileOrDie inputPath
       case eitherDecodeStrictText text :: Either String Archive of
         Left errMsg -> die errMsg
         Right archive -> do
@@ -1074,13 +1074,16 @@ things) the list of non-tangled pathspecs
 #+begin_src haskell
 readProjectConf :: OsPath -> IO ProjectConf
 readProjectConf path = do
-  input <- LU.readFileRobustly path
+  input <- LU.readFileOrDie path
   case parseProjectConf input of
     Left errMsg -> do
-      putTextLn "Could not read Lilac.toml"
-      die errMsg
+      fp <- P.decodeUtf path
+      die $ "Could not parse project configuration " <> show fp <> "\n" <> errMsg
     Right projectConf -> pure projectConf
 #+end_src
+
+The message names the path, because the path can come from ~--project-conf~. So
+it need not be ~Lilac.toml~.
 
 [[f:gitLsFiles]] passes the pathspec arguments from
 [[id:4375ba0d-b917-4d32-92f4-884be63659fe::(toml:RawProjectConfig-nonTangledPathspecs)]].
@@ -1226,7 +1229,7 @@ lilacWeave globalOpts weaveOpts = do
         pure $ P.joinPath [weaveOpts.outDir, jsDir, js]
       LU.writeFileRobustly jsPath lilacJs
     weaveArchiveFile projectConf outDir inputPath = do
-      text <- LU.readFileRobustly inputPath
+      text <- LU.readFileOrDie inputPath
       case eitherDecodeStrictText text :: Either String Archive of
         Left errMsg -> die errMsg
         Right archive -> do
@@ -2184,6 +2187,7 @@ place them here because they deal with IO.
 #+begin_src haskell
 module Lilac.Util
   ( readFrom,
+    readFileOrDie,
     readFileRobustly,
     writeFileRobustly,
     writeOrWarn,
@@ -2216,6 +2220,7 @@ import System.OsPath (OsPath)
 import System.OsPath qualified as P
 
 <<f:readFrom>>
+<<f:readFileOrDie>>
 <<f:readFileRobustly>>
 <<f:writeFileRobustly>>
 <<f:writeOrWarn>>
@@ -2231,9 +2236,26 @@ readFrom prefix path = do
   TE.decodeUtf8 <$> P.IO.readFile' fullPath
 #+end_src
 
+[[f:readFileOrDie]] reads a file that we need as input, such as an Org file, an
+object, an archive, or the project configuration. If it cannot be read, we exit
+with an error that names the path. Otherwise a missing file would look empty,
+and the user would see a confusing parse error about its contents instead.
+
+#+name: f:readFileOrDie
+#+begin_src haskell
+readFileOrDie :: OsPath -> IO Text
+readFileOrDie path =
+  catch (TE.decodeUtf8 <$> P.IO.readFile' path) readHandler
+  where
+    readHandler :: IOError -> IO Text
+    readHandler e = die $ "could not read " <> show path <> ": " <> show e
+#+end_src
+
 The functions [[f:readFileRobustly]] and [[f:writeFileRobustly]] are able to handle
-errors. This helps us to avoid crashing the program if a path doesn't exist, for
-example.
+errors. [[f:readFileRobustly]] returns the empty string for a file that cannot be
+read. So it is only meant for files that may legitimately be absent. One such
+file is the existing copy of a file that we are about to tangle (see
+[[f:tangle]]).
 
 #+name: f:readFileRobustly
 #+begin_src haskell
