@@ -792,9 +792,9 @@ outputs. See [[id:b649d761-1103-47be-86e4-56a7362a5ecc][Sentinels]] for a discus
 <<make:All>>
 <<make:Lilac binary>>
 <<make:Org files>>
+<<make:Compile sources>>
 <<make:Run tests>>
 <<make:Run linters>>
-<<make:Compile sources>>
 <<make:Tangle sources>>
 <<make:Generate SVGs>>
 <<make:Publish>>
@@ -1084,6 +1084,13 @@ $(archive_file): $(obj_files)
 
 In order to create the ~lilac.larc~ archive file of the entire Lilac project, for
 example, do ~make lilac.larc~.
+
+The [[Makefile]] includes [[make:Compile sources]] before any rule that names
+~$(archive_file)~ as a prerequisite, such as [[make:Run linters]]. This order
+matters, because Make expands the variables in a rule's prerequisites as soon
+as it reads the rule. So if a rule came before the ~archive_file :=~
+assignment, it would see an empty variable and silently lose that
+prerequisite.
 
 *** Cleanup
 

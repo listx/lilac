@@ -14,15 +14,6 @@ LILAC ?= lilac
 
 org_files := $(shell find . -maxdepth 1 -type f -name "*.org" && find ./design -type f -name "*.org")
 
-test: tangle
-	cabal test --test-show-details=direct --test-option=--format=progress
-	touch test
-
-lint: $(archive_file) tangle
-	$(LILAC) lint $(archive_file)
-	pre-commit run --all-files
-	touch lint #
-
 obj_files = $(org_files:%.org=%.lobj)
 
 $(obj_files) &: $(org_files)
@@ -33,6 +24,15 @@ archive_file := lilac.larc
 
 $(archive_file): $(obj_files)
 	$(LILAC) archive $^ --out-file $@
+
+test: tangle
+	cabal test --test-show-details=direct --test-option=--format=progress
+	touch test
+
+lint: $(archive_file) tangle
+	$(LILAC) lint $(archive_file)
+	pre-commit run --all-files
+	touch lint #
 
 tangle: $(archive_file)
 	$(LILAC) tangle $(archive_file) --out-dir .
