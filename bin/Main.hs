@@ -193,6 +193,7 @@ import Relude.Extra.Map (lookup)
 import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Exit (die, exitFailure)
+import System.FilePath (normalise)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
 import System.Process.Typed (proc, readProcessStdout_)
@@ -213,7 +214,7 @@ readOsPath = f =<< str
       | otherwise = fail $ "invalid OsPath: " <> maybeOsPath
 
 readGPath :: ReadM GPath
-readGPath = encodeGPath =<< str
+readGPath = encodeGPath . normalise =<< str --
 
 type OptionHandler :: Type -> Type
 type OptionHandler = Options.Applicative.Parser

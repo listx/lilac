@@ -213,6 +213,7 @@ import Relude.Extra.Map (lookup)
 import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Exit (die, exitFailure)
+import System.FilePath (normalise)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
 import System.Process.Typed (proc, readProcessStdout_)
@@ -344,8 +345,19 @@ Another helper is a parser for [[id:2d98229c-e318-434b-916b-364c04021306::newtyp
 #+name: f:readGPath
 #+begin_src haskell
 readGPath :: ReadM GPath
-readGPath = encodeGPath =<< str
+readGPath = encodeGPath . normalise =<< str -- (ref:f:readGPath-normalise)
 #+end_src
+
+We normalize the path [[(f:readGPath-normalise)]]. Among other things, this drops a
+leading ~./~ and doubled slashes. We need this because the paths of objects
+become the keys of [[id:25827c17-2015-434b-b686-db3d72b2ee4d::data:Archive][data:Archive]], and several places take these keys apart
+or build them up again as strings. Examples are the breadcrumbs
+([[id:649018db-d088-4a08-920c-0d64a0be27cd::f:weaveBreadcrumbs][f:weaveBreadcrumbs]]), the links between documents
+([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getRootRelativeOrgDocLink][f:getRootRelativeOrgDocLink]]), and the lookup of child documents in an ~index~
+block ([[id:de5d3c6a-e133-4bb5-88d8-c78297b312a6::f:getChildPaths][f:getChildPaths]]). Without the normalization, ~lilac archive ./a.lobj~
+would give a breadcrumb named ~.~ and links with ~/./~ in them. An ~index~ block
+would also not find its children. GNU Make already drops the leading ~./~ from
+prerequisites, so this mostly matters when you call ~lilac~ directly.
 
 Notice that the option handling boilerplate does not describe error handling
 (what to do when a required option is missing, etc), because all of that is
