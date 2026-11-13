@@ -2377,7 +2377,7 @@ weaveLinkTarget insideBlock linkTarget = do
         internalLineLabelTarget =
           (T.pack "#ll-") -- (ref:f:weaveLinkTarget-line-label-prefix)
             <> toSafeHtmlId linkOid.name
-    LinkTargetFootnote name -> pure $ (T.pack "#footnote-") <> name
+    LinkTargetFootnote name -> pure $ "#" <> toSafeHtmlId ("footnote-" <> name) -- (ref:f:weaveLinkTarget-footnote)
     LinkTargetFilePath path ->
       pure . T.pack $ N.escapeURIString N.isUnescapedInURI path
     LinkTargetURI uri -> pure . T.pack $ N.uriToString id uri ""
@@ -4402,7 +4402,7 @@ weaveFootnote lci footnote = do
         lookup footnote.name originObj.orgDoc.footnoteRefs -> do
         p_
           [ class_ "footnote-definition",
-            id_ ("footnote-" <> footnote.name)
+            id_ (getLinkAnchor (Just lci) (CFootnote footnote)) -- (ref:f:weaveFootnote-id)
           ]
           $ do
             wrapWith lci $ do
@@ -4414,6 +4414,32 @@ weaveFootnote lci footnote = do
               weaveProse footnote.body
               weaveFootnoteBacklink referrerLCI -- (ref:footnote-backlink)
     | otherwise -> pure ()
+#+end_src
+
+The ~id~ of the footnote definition comes from [[f:getLinkAnchor]]
+[[(f:weaveFootnote-id)]], which passes the name through [[f:toSafeHtmlId]]. Links to the
+footnote do the same [[(f:weaveLinkTarget-footnote)]]. Footnote names may contain
+any character except ~]~ (see
+[[id:4127feee-755d-430e-8fef-192e95143790::f:footnoteReferenceParser][f:footnoteReferenceParser]]). So all three places must build the anchor in the
+same way. The third place is the backlinks, which reach the footnote through
+[[f:getLinkToGCI]].
+[[t:0300-weave-footnote-anchor]] checks this with a name that has a space in it.
+
+#+name: ti:0300-weave-footnote-anchor
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-footnote-anchor
+#+begin_src org
+Hello [fn:a b].
+
+[fn:a b] A footnote.
+#+end_src
+
+#+name: t:0300-weave-footnote-anchor
+#+begin_src haskell
+weaveExpect
+  "0300-weave-footnote-anchor"
+  [ "href=\"#footnote-a-b\"",
+    "id=\"footnote-a-b\""
+  ]
 #+end_src
 
 At [[(footnote-backlink)]] we try to add a link back to the place (~referrerLCI~)
@@ -7547,6 +7573,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-named-unnumbered-equations>>
 <<t:0300-weave-table-text-align-marking-column>>
 <<t:0300-weave-figure-alt>>
+<<t:0300-weave-footnote-anchor>>
 <<t:0305-gtoc-ancestor>>
 <<t:0305-gtoc-no-root-index>>
 <<t:0306-root-relative-prefix>>

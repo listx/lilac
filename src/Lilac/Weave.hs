@@ -1026,7 +1026,7 @@ weaveLinkTarget insideBlock linkTarget = do
         internalLineLabelTarget =
           (T.pack "#ll-") --
             <> toSafeHtmlId linkOid.name
-    LinkTargetFootnote name -> pure $ (T.pack "#footnote-") <> name
+    LinkTargetFootnote name -> pure $ "#" <> toSafeHtmlId ("footnote-" <> name) --
     LinkTargetFilePath path ->
       pure . T.pack $ N.escapeURIString N.isUnescapedInURI path
     LinkTargetURI uri -> pure . T.pack $ N.uriToString id uri ""
@@ -1374,7 +1374,7 @@ weaveFootnote lci footnote = do
         lookup footnote.name originObj.orgDoc.footnoteRefs -> do
         p_
           [ class_ "footnote-definition",
-            id_ ("footnote-" <> footnote.name)
+            id_ (getLinkAnchor (Just lci) (CFootnote footnote)) --
           ]
           $ do
             wrapWith lci $ do

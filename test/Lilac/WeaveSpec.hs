@@ -137,6 +137,12 @@ spec = do
     "0300-weave-figure-alt"
     ["alt=\"A bold link.\""]
 
+  weaveExpect
+    "0300-weave-footnote-anchor"
+    [ "href=\"#footnote-a-b\"",
+      "id=\"footnote-a-b\""
+    ]
+
   it "0305-gtoc-ancestor" $ do
     mapM_
       ( \(path, originObjectPath, expectation) ->
