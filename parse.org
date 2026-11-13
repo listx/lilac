@@ -10809,8 +10809,13 @@ markers, which become a description list (~<dl>~ and ~</dl>~) instead.
 | ~LItemEnd~            | ~</li>~                                                     |
 | ~LGlossaryGroupStart~ | ~<dl>~                                                      |
 | ~LGlossaryGroupEnd~   | ~</dl>~                                                     |
-| ~LGlossaryItemStart~  | ~<dt>~ and ~</dt>~ for the term, ~<dd>~ for the definition body |
-| ~LGlossaryItemEnd~    | ~</dd>~                                                     |
+| ~LGlossaryItemStart~  | Nothing (see below)                                       |
+| ~LGlossaryItemEnd~    | ~</dd>~, then two closing ~</div>~ tags                       |
+
+The glossary item markers don't map one to one to HTML tags. Instead,
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveGlossaryTerm][f:weaveGlossaryTerm]] weaves the term, the opening ~<dd>~, and two wrapping ~<div>~
+elements, because only it knows the link anchor of the term. The end marker
+then closes all three. See [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveListMarker][f:weaveListMarker]] for the exact output.
 
 In summary when we parse a list item, we parse it as a combination of ~CListItem~
 and other cell types for the list structure and content, respectively. This lets
