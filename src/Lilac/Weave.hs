@@ -1237,10 +1237,12 @@ getTableCellsFromRow table n =
       [] -> []
       (((_row, _col), prose) : cells)
         | prose == tableHorizontalLine -> [Prose []]
-        | markingCharExistsInFirstColumn -> map snd cells
+        | hasMarkingColumn table -> map snd cells
         | otherwise -> prose : map snd cells
-    markingCharExistsInFirstColumn =
-      any (not . tableCellLacks markingChars) $ getFirstColumnCells table --
+
+hasMarkingColumn :: Table -> Bool
+hasMarkingColumn table =
+  any (not . tableCellLacks markingChars) $ getFirstColumnCells table --
 
 getFirstColumnCells :: Table -> [((Int, Int), Prose)]
 getFirstColumnCells table =
@@ -1298,7 +1300,7 @@ weaveTableBody table columnNames = do
             forM_ (zip [1 ..] row) $ \(colNum, prose) -> do
               let tdAttrs
                     --
-                    | Just ta <- lookup colNum table.textAlign =
+                    | Just ta <- lookup (colNum + gridColOffset) table.textAlign =
                         case ta of
                           TextAlignLeft -> [class_ "table-cell-text-align-left"]
                           TextAlignCenter -> [class_ "table-cell-text-align-center"]
@@ -1309,6 +1311,8 @@ weaveTableBody table columnNames = do
               td_ tdAttrs $ weaveProse prose
   where
     getRows rowNums = map (getTableCellsFromRow table) rowNums
+    gridColOffset :: Int --
+    gridColOffset = if hasMarkingColumn table then 1 else 0
     isVisible :: ((Int, Int), Prose) -> Bool --
     isVisible = tableCellLacks markingCharsInvisible
     visibleRows =
@@ -1336,8 +1340,12 @@ getHeaderRowIndex table =
   where
     f acc@(Just _) _ = acc
     f acc tableCell@((row, _col), _)
-      | tableCellLacks markingChars tableCell = Just row
+      | tableCellLacks markingChars tableCell,
+        not $ rowHasTextAlignMarkers row =
+          Just row --
       | otherwise = acc
+    rowHasTextAlignMarkers row =
+      any (isJust . isTextAlignMarker) $ getTableCellsFromRow table row
 
 getRootRelativePath :: Text -> HtmlWeaver Text
 getRootRelativePath path = do

@@ -448,6 +448,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:weaveTableCaption>>
 <<f:weaveTableColumnGroups>>
 <<f:getTableCellsFromRow>>
+<<f:hasMarkingColumn>>
 <<f:getFirstColumnCells>>
 <<f:tableCellLacks>>
 <<f:getMaxRow>>
@@ -4071,10 +4072,18 @@ getTableCellsFromRow table n =
       [] -> []
       (((_row, _col), prose) : cells)
         | prose == tableHorizontalLine -> [Prose []]
-        | markingCharExistsInFirstColumn -> map snd cells
+        | hasMarkingColumn table -> map snd cells
         | otherwise -> prose : map snd cells
-    markingCharExistsInFirstColumn =
-      any (not . tableCellLacks markingChars) $ getFirstColumnCells table -- (ref:f:getTableCellsFromRow-markingCharsExistence)
+#+end_src
+
+[[f:hasMarkingColumn]] checks whether the first column of the table is a column of
+marking characters. We never show such a column to the reader.
+
+#+name: f:hasMarkingColumn
+#+begin_src haskell
+hasMarkingColumn :: Table -> Bool
+hasMarkingColumn table =
+  any (not . tableCellLacks markingChars) $ getFirstColumnCells table -- (ref:f:getTableCellsFromRow-markingCharsExistence)
 #+end_src
 
 [[f:tableCellLacks]] just checks whether a table cell does not consist of any one of
@@ -4173,7 +4182,7 @@ weaveTableBody table columnNames = do
             forM_ (zip [1 ..] row) $ \(colNum, prose) -> do
               let tdAttrs
                     -- (ref:f:weaveTableBody-textAlignMarkers)
-                    | Just ta <- lookup colNum table.textAlign =
+                    | Just ta <- lookup (colNum + gridColOffset) table.textAlign =
                         case ta of
                           TextAlignLeft -> [class_ "table-cell-text-align-left"]
                           TextAlignCenter -> [class_ "table-cell-text-align-center"]
@@ -4184,6 +4193,8 @@ weaveTableBody table columnNames = do
               td_ tdAttrs $ weaveProse prose
   where
     getRows rowNums = map (getTableCellsFromRow table) rowNums
+    gridColOffset :: Int -- (ref:f:weaveTableBody-gridColOffset)
+    gridColOffset = if hasMarkingColumn table then 1 else 0
     isVisible :: ((Int, Int), Prose) -> Bool -- (ref:f:weaveTableBody-visibleRow)
     isVisible = tableCellLacks markingCharsInvisible
     visibleRows =
@@ -4210,6 +4221,13 @@ We get all visible rows by looking at all rows (up to the maximum (bottommost)
 row with [[f:getMaxRow]]), and checking with ~isVisible~
 [[(f:weaveTableBody-visibleRow)]].
 
+We key the text alignment of a column by its column number in the raw grid
+(see [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:getTextAlign][f:getTextAlign]]). In that grid, a column of marking characters counts as
+the first column. But [[f:getTableCellsFromRow]] removes that column from the
+cells that we weave. So for a table that has a marking column, we add one to
+the column number before we look up its alignment
+[[(f:weaveTableBody-gridColOffset)]].
+
 #+name: f:getMaxRow
 #+begin_src haskell
 getMaxRow :: Table -> Int
@@ -4219,6 +4237,9 @@ getMaxRow table = foldl' max 0 . map fst $ keys table.grid
 [[f:getHeaderRowIndex]] gets the index of the header row by searching for the first
 row which lacks [[id:3b072b1b-c63e-4fca-ab56-9388d11aa3c0::f:markingChars][f:markingChars]] in the first column; it's not simply 1 (using
 1-based indexing) because there could be invisible rows just above the header.
+It also skips a row of text alignment markers
+[[(f:getHeaderRowIndex-skip-text-align)]]. Such a row only holds settings, so we
+must not weave its cells as column names.
 
 #+name: f:getHeaderRowIndex
 #+begin_src haskell
@@ -4228,8 +4249,35 @@ getHeaderRowIndex table =
   where
     f acc@(Just _) _ = acc
     f acc tableCell@((row, _col), _)
-      | tableCellLacks markingChars tableCell = Just row
+      | tableCellLacks markingChars tableCell,
+        not $ rowHasTextAlignMarkers row =
+          Just row -- (ref:f:getHeaderRowIndex-skip-text-align)
       | otherwise = acc
+    rowHasTextAlignMarkers row =
+      any (isJust . isTextAlignMarker) $ getTableCellsFromRow table row
+#+end_src
+
+[[t:0300-weave-table-text-align-marking-column]] checks both of these with a table
+that has a marking column and its alignment row above the header.
+
+#+name: ti:0300-weave-table-text-align-marking-column
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-table-text-align-marking-column
+#+begin_src org
+| / | <   | <   |
+|   | <l> | <r> |
+|   | A   | B   |
+|---+-----+-----|
+|   | x   | y   |
+#+end_src
+
+#+name: t:0300-weave-table-text-align-marking-column
+#+begin_src haskell
+weaveExpect
+  "0300-weave-table-text-align-marking-column"
+  [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
+    "<td class=\"table-cell-text-align-left\">x</td>",
+    "<td class=\"table-cell-text-align-right\">y</td>"
+  ]
 #+end_src
 
 Below is a table with some special marking characters on the very first column.
@@ -7468,6 +7516,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-lists>>
 <<t:0300-weave-block-unknown-language>>
 <<t:0300-weave-named-unnumbered-equations>>
+<<t:0300-weave-table-text-align-marking-column>>
 <<t:0305-gtoc-ancestor>>
 <<t:0305-gtoc-no-root-index>>
 <<t:0306-root-relative-prefix>>

@@ -126,6 +126,13 @@ spec = do
       "<a href=\"#eq-first\""
     ]
 
+  weaveExpect
+    "0300-weave-table-text-align-marking-column"
+    [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
+      "<td class=\"table-cell-text-align-left\">x</td>",
+      "<td class=\"table-cell-text-align-right\">y</td>"
+    ]
+
   it "0305-gtoc-ancestor" $ do
     mapM_
       ( \(path, originObjectPath, expectation) ->
