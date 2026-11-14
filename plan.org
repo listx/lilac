@@ -184,6 +184,8 @@ are valid Org. The alternatives are a parse error (which the document ID
 already gets, in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaParser][f:docMetaParser]]), a warning, or support for non-UUID IDs in
 [[id:5df15f17-c630-4ddf-bade-66084c430a07::newtype:OID][newtype:OID]].
 
+Decision: only accept UUIDs.
+
 *** TODO tangle: second Noweb reference on a line gets the wrong prefix
 
 /Reproduced./ The tangling prose says that "whenever we expand a Noweb link, we
@@ -233,6 +235,9 @@ Check: the existing tangle tests still pass (in particular
 ~make tangle~ leaves ~git status~ clean, which shows that no file of Lilac itself
 depended on the old behavior.
 
+Decision: do not allow two multi-line references on one line (disqualify all but
+the first reference).
+
 *** TODO weave: citation problems are silent
 
 /By reading./ A citation whose key is misspelled, or a document that cites
@@ -259,6 +264,9 @@ key and the file.
 We fixed the warnings part. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weaveToDisk][f:weaveToDisk]] prints them with the help of
 [[id:7874b9c5-ceac-4820-8804-7732e29f5c60::f:citationWarnings][f:citationWarnings]]. What is left is to decide whether a document with
 citations but without a CSL style should fail to weave.
+
+Decision: a document with citations but without a CSL style should fail to
+weave. Actually it should fail to parse (fail fast).
 
 ** Bugs: errors and data loss
 
@@ -294,6 +302,8 @@ works on files that it did not write. Rewrite the quoted sentence accordingly, a
 Check: the reproduction exits with a failure and both files are unchanged; in
 an empty directory ~lilac init~ behaves as before.
 
+Decision: go with the suggested fix.
+
 *** TODO parse: ~#+begin_src~ rejects language names with uppercase letters, digits, or ~+~
 
 /Reproduced./ ~isSrcLanguageChar~ in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:blockStartParser][f:blockStartParser]] only accepts lowercase ASCII
@@ -322,6 +332,8 @@ places.
 
 Check: the block above compiles and is highlighted as C.
 
+Decision: go with suggested fix.
+
 *** TODO cli: ~lilac archive --out-file~ silently changes the file extension
 
 /By reading./ [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]] passes the ~--out-file~ value through
@@ -336,6 +348,8 @@ already ~out.larc~. Mention in the prose under [[id:f5938bb2-e769-4b55-805c-dee0
 extension is a convention, not something the tool enforces.
 
 Check: ~lilac archive a.lobj --out-file x.bin~ creates ~x.bin~.
+
+Decision: go with suggested fix.
 
 ** Bugs: smaller rough edges
 
@@ -362,6 +376,9 @@ homepage" (as it already does for ~version~) and say so in the prose.
 
 Check: the reproduction links the project name to ~index.html~ and fails with a
 clear message for the ~repo~ value.
+
+Decision: go with suggested fix. Empty string for ~homepage~ should mean "no
+homepage".
 
 *** TODO weave: [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:toSafeHtmlId][f:toSafeHtmlId]] makes different names collide
 
@@ -403,6 +420,10 @@ We fixed the footnote part. Footnote definitions and links to them both use the
 anchor from [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLinkAnchor][f:getLinkAnchor]]. The rest of this item needs a decision about the
 shape of the anchors.
 
+Decision: just fail the weave if we detect that multiple different things will
+resolve to the same HTML ~id~ attribute. Actually, bonus points if we can detect
+this during parsing.
+
 *** TODO parse: a backslash followed by a space inside ~code~ or =verbatim= is a parse error
 
 /Reproduced./ ~escapedSymbol~ in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:verbatimCodeParser][f:verbatimCodeParser]] consumes the backslash and
@@ -423,6 +444,8 @@ surprising behavior inside code. The other way is to keep the rule, and add a
 backslash". Add the case to
 [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::ti:0005-styled-strings-escape-marker][ti:0005-styled-strings-escape-marker]] or a new test next to it.
 
+Decision: Go with the least surprising behavior.
+
 ** Prose and code inconsistencies
 
 *** TODO cli: ~--write-css~ and ~--write-js~ claim to work without input
@@ -437,6 +460,8 @@ Fix: one way is to change ~some~ to ~many~ for the archives of ~weave~, because
 the body of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] already works with an empty list. Then fail when
 there are neither archives nor one of the two flags. The other way is to drop
 the second sentence from both help texts.
+
+Decision: Go with the ~some~ to ~many~ change.
 
 * Backlog
 :PROPERTIES:
