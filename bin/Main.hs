@@ -551,11 +551,7 @@ lilacArchive globalOpts archiveOpts = do
           <> intercalate
             "\n"
             (map show cycles)
-      outPath <- do
-        let base =
-              P.replaceExtension archiveOpts.outFile
-                $ P.unsafeEncodeUtf "larc"
-        P.decodeUtf base
+      outPath <- P.decodeUtf archiveOpts.outFile
       encodeFile outPath archive
   where
     readObjectDirectly :: GPath -> IO (GPath, Object)

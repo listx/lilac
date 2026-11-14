@@ -833,6 +833,11 @@ The act of archiving is pretty simple. It just reads in all of the object files
 and then calls [[id:fb503792-b075-4bd2-a215-8e64b9ee6cb4::f:mkArchive][f:mkArchive]] on them to create an archive, before writing it out
 to disk based on the ~--out-file~ option.
 
+We write the archive to exactly the path given with ~--out-file~. The ~.larc~
+extension is only a convention, which the default value follows. We don't
+enforce it, because if we changed the name behind the user's back, a Makefile
+rule would wait for a target that never appears.
+
 #+name: f:lilacArchive
 #+begin_src haskell
 lilacArchive :: GlobalOpts -> ArchiveOpts -> IO ()
@@ -850,11 +855,7 @@ lilacArchive globalOpts archiveOpts = do
           <> intercalate
             "\n"
             (map show cycles)
-      outPath <- do
-        let base =
-              P.replaceExtension archiveOpts.outFile
-                $ P.unsafeEncodeUtf "larc"
-        P.decodeUtf base
+      outPath <- P.decodeUtf archiveOpts.outFile
       encodeFile outPath archive
   where
     readObjectDirectly :: GPath -> IO (GPath, Object)
