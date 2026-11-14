@@ -402,7 +402,8 @@ The fields are:
   - ~homepage~ :: [[(data:ProjectConf-homepage)]] URL of the homepage. This is used as
     the link target to describe the ~name~ in the navbar. It could very well be
     the case that this target merely points to one of the other woven object
-    files.
+    files, so it may be a relative URL (see [[f:parseProjectConf]]). If it is
+    empty, the ~name~ is not a link.
 
   - ~repo~ :: [[(data:ProjectConf-repo)]] URL of the source code repository (the
     assumption being that the Org docs and tangled files are all open source and
@@ -508,28 +509,59 @@ parseRawProjectConf input =
 #+end_src
 
 [[f:parseProjectConf]] relies on [[f:parseRawProjectConf]] for the initial parse, and
-some additional helpers like ~N.parseURI~.
+some additional helpers like ~N.parseURIReference~.
+
+The ~homepage~ and ~repo~ values are URI references [[(f:parseProjectConf-parseURIReference)]],
+so they can be relative (like ~index.html~ or ~/index.html~) as well as absolute.
+This lets the homepage point to one of the woven pages. The browser resolves a
+relative reference against the page that it appears on, so a root-relative one
+like ~/index.html~ is usually what you want.
+
+If a value is not a URI reference at all, such as one with a space in it, we
+fail with an error that names the key and the value
+[[(f:parseProjectConf-error)]]. This is better than silently dropping the link
+from the navbar.
+
+The ~homepage~ key is required, so we let an empty string mean "no homepage"
+[[(f:parseProjectConf-empty)]], just like an empty ~version~ means no version. The
+same goes for an empty ~repo~, so that it does not turn into a link to the
+current page.
 
 #+name: f:parseProjectConf
 #+begin_src haskell
 parseProjectConf :: Text -> Either String ProjectConf
-parseProjectConf input = case parseRawProjectConf input of
-  Left errMsg -> Left errMsg
-  Right rawProjectConf ->
-    Right
-      ProjectConf
-        { name = rawProjectConf.name,
-          homepage = N.parseURI $ T.unpack rawProjectConf.homepage,
-          repo = N.parseURI . T.unpack =<< rawProjectConf.repo,
-          version =
-            if T.null rawProjectConf.version
-              then Nothing
-              else Just rawProjectConf.version,
-          nonTangledPathspecs = rawProjectConf.nonTangledPathspecs,
-          bibliography = fmap T.unpack $ fromMaybe [] rawProjectConf.bibliography,
-          citationStyle = fmap T.unpack $ rawProjectConf.citationStyle,
-          htmlHead = rawProjectConf.htmlHead
-        }
+parseProjectConf input = do
+  rawProjectConf <- parseRawProjectConf input
+  homepage <- parseUriField "homepage" rawProjectConf.homepage
+  repo <- case rawProjectConf.repo of
+    Nothing -> Right Nothing
+    Just uriText -> parseUriField "repo" uriText
+  Right
+    ProjectConf
+      { name = rawProjectConf.name,
+        homepage = homepage,
+        repo = repo,
+        version =
+          if T.null rawProjectConf.version
+            then Nothing
+            else Just rawProjectConf.version,
+        nonTangledPathspecs = rawProjectConf.nonTangledPathspecs,
+        bibliography = fmap T.unpack $ fromMaybe [] rawProjectConf.bibliography,
+        citationStyle = fmap T.unpack $ rawProjectConf.citationStyle,
+        htmlHead = rawProjectConf.htmlHead
+      }
+  where
+    parseUriField :: String -> Text -> Either String (Maybe N.URI)
+    parseUriField key uriText
+      | T.null uriText = Right Nothing -- (ref:f:parseProjectConf-empty)
+      | otherwise = case N.parseURIReference $ T.unpack uriText of -- (ref:f:parseProjectConf-parseURIReference)
+          Just uri -> Right $ Just uri
+          Nothing ->
+            Left -- (ref:f:parseProjectConf-error)
+              $ "invalid value for "
+              <> key
+              <> " (not a URI reference): "
+              <> show uriText
 #+end_src
 
 *** Blank ~ProjectConf~

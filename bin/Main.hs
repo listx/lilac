@@ -489,23 +489,38 @@ readProjectConf path = do
     Right projectConf -> pure projectConf
 
 parseProjectConf :: Text -> Either String ProjectConf
-parseProjectConf input = case parseRawProjectConf input of
-  Left errMsg -> Left errMsg
-  Right rawProjectConf ->
-    Right
-      ProjectConf
-        { name = rawProjectConf.name,
-          homepage = N.parseURI $ T.unpack rawProjectConf.homepage,
-          repo = N.parseURI . T.unpack =<< rawProjectConf.repo,
-          version =
-            if T.null rawProjectConf.version
-              then Nothing
-              else Just rawProjectConf.version,
-          nonTangledPathspecs = rawProjectConf.nonTangledPathspecs,
-          bibliography = fmap T.unpack $ fromMaybe [] rawProjectConf.bibliography,
-          citationStyle = fmap T.unpack $ rawProjectConf.citationStyle,
-          htmlHead = rawProjectConf.htmlHead
-        }
+parseProjectConf input = do
+  rawProjectConf <- parseRawProjectConf input
+  homepage <- parseUriField "homepage" rawProjectConf.homepage
+  repo <- case rawProjectConf.repo of
+    Nothing -> Right Nothing
+    Just uriText -> parseUriField "repo" uriText
+  Right
+    ProjectConf
+      { name = rawProjectConf.name,
+        homepage = homepage,
+        repo = repo,
+        version =
+          if T.null rawProjectConf.version
+            then Nothing
+            else Just rawProjectConf.version,
+        nonTangledPathspecs = rawProjectConf.nonTangledPathspecs,
+        bibliography = fmap T.unpack $ fromMaybe [] rawProjectConf.bibliography,
+        citationStyle = fmap T.unpack $ rawProjectConf.citationStyle,
+        htmlHead = rawProjectConf.htmlHead
+      }
+  where
+    parseUriField :: String -> Text -> Either String (Maybe N.URI)
+    parseUriField key uriText
+      | T.null uriText = Right Nothing --
+      | otherwise = case N.parseURIReference $ T.unpack uriText of --
+          Just uri -> Right $ Just uri
+          Nothing ->
+            Left --
+              $ "invalid value for "
+              <> key
+              <> " (not a URI reference): "
+              <> show uriText
 
 parseRawProjectConf :: Text -> Either String RawProjectConf
 parseRawProjectConf input =
