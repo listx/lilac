@@ -1456,7 +1456,7 @@ blockStartParser = do
   _ <- char '\n' --
   pure (blockName, finalKVs, blockType, srcLang)
   where
-    isSrcLanguageChar c = isAsciiLower c || c == '-'
+    isSrcLanguageChar c = not $ isSpace c --
 
 bTokenParser :: Bool -> Bool -> Bool -> OrgParser BToken
 bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers

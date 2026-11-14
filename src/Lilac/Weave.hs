@@ -910,9 +910,10 @@ colorizeText lang txt
         $ T.splitOn "\NUL" txt
   where
     targetLang
-      | lang `elem` ["emacs-lisp", "elisp"] = "lisp" --
-      | lang `elem` ["gitconfig"] = "ini" --
-      | otherwise = lang
+      | lowerLang `elem` ["emacs-lisp", "elisp"] = "lisp" --
+      | lowerLang `elem` ["gitconfig"] = "ini" --
+      | otherwise = lowerLang
+    lowerLang = T.toLower lang --
     defaultTokeniserConfig = Sky.TokenizerConfig Sky.defaultSyntaxMap False
 
 spliceLinks :: Text -> [Link] -> Block -> HtmlWeaver Text

@@ -8980,7 +8980,7 @@ blockStartParser = do
   _ <- char '\n' -- (ref:f:blockStartParser-newline)
   pure (blockName, finalKVs, blockType, srcLang)
   where
-    isSrcLanguageChar c = isAsciiLower c || c == '-'
+    isSrcLanguageChar c = not $ isSpace c -- (ref:f:blockStartParser-isSrcLanguageChar)
 #+end_src
 
 We first have to use the same try/lookAhead trick we use in [[f:figureParser]] at
@@ -8990,6 +8990,13 @@ true because other things (like figures) can have a ~#+name~ associated with the
 We fail the parse if we detect a ~#+begin_src~ block without an accompanying
 language [[(f:blockStartParser-require-lang)]]; see [[ti:0007-block-src-without-lang]]
 for an example.
+
+The language itself can be any word without whitespace in it
+[[(f:blockStartParser-isSrcLanguageChar)]]. We don't restrict it further, because
+Org's own names for languages include uppercase letters (~C~, ~R~, ~D~), digits
+(~python3~, ~f90~), and symbols (~c++~). We only use the language to look up the
+syntax highlighter during weaving (see [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:colorizeText][f:colorizeText]]). That lookup falls back
+to plain text for names that it does not know. See [[ti:0007-block-src-lang-names]].
 
 [[(f:blockStartParser-hide-index-block)]] automatically makes "index" blocks
 hidden, because their contents are not very interesting (they can be seen by
@@ -9730,6 +9737,58 @@ shouldFailWithMessage
   "0007-block-src-without-lang"
   "block type src requires a language specifier"
   11
+#+end_src
+
+The language of a ~#+begin_src~ block may use uppercase letters and symbols, as
+Org's own language names do.
+
+#+name: ti:0007-block-src-lang-names
+#+header: :tangle test/Lilac/ParseSpec/0007-block-src-lang-names
+#+begin_src org
+,#+name: c
+,#+begin_src C
+int x;
+,#+end_src
+
+,#+name: cpp
+,#+begin_src c++
+int y;
+,#+end_src
+#+end_src
+
+#+name: t:0007-block-src-lang-names
+#+begin_src haskell
+shouldParseWithState
+  "0007-block-src-lang-names"
+  ( nilOrgDoc
+      [ CBlock
+          Block
+            { parentOid = nilOid,
+              meta =
+                fromList
+                  [ ("__block_type", "src"),
+                    ("__src_language", "C"),
+                    ("name", "c")
+                  ],
+              body = [BTokenString "int x;"]
+            },
+        CBlock
+          Block
+            { parentOid = nilOid,
+              meta =
+                fromList
+                  [ ("__block_type", "src"),
+                    ("__src_language", "c++"),
+                    ("name", "cpp")
+                  ],
+              body = [BTokenString "int y;"]
+            }
+      ]
+      []
+  )
+  defaultOrgParserState
+    { cellNames = Set.fromList ["c", "cpp"]
+    }
 #+end_src
 
 Below we test the edge cases around detecting the end of a block.
@@ -14921,6 +14980,7 @@ Below are all of the individual test cases.
 <<t:0006-links-oids-line-labels>>
 <<t:0006-unique-line-labels>>
 <<t:0007-block-src-without-lang>>
+<<t:0007-block-src-lang-names>>
 <<t:0007-blocks-empty>>
 <<t:0007-blocks-ending>>
 <<t:0007-blocks-noweb-off>>

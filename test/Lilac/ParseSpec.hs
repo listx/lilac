@@ -1349,6 +1349,38 @@ spec = do
     11
 
   shouldParseWithState
+    "0007-block-src-lang-names"
+    ( nilOrgDoc
+        [ CBlock
+            Block
+              { parentOid = nilOid,
+                meta =
+                  fromList
+                    [ ("__block_type", "src"),
+                      ("__src_language", "C"),
+                      ("name", "c")
+                    ],
+                body = [BTokenString "int x;"]
+              },
+          CBlock
+            Block
+              { parentOid = nilOid,
+                meta =
+                  fromList
+                    [ ("__block_type", "src"),
+                      ("__src_language", "c++"),
+                      ("name", "cpp")
+                    ],
+                body = [BTokenString "int y;"]
+              }
+        ]
+        []
+    )
+    defaultOrgParserState
+      { cellNames = Set.fromList ["c", "cpp"]
+      }
+
+  shouldParseWithState
     "0007-blocks-empty"
     ( nilOrgDoc
         [ CBlock

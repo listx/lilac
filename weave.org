@@ -3291,9 +3291,10 @@ colorizeText lang txt
         $ T.splitOn "\NUL" txt
   where
     targetLang
-      | lang `elem` ["emacs-lisp", "elisp"] = "lisp" -- (ref:f:colorizeText-elisp-hack)
-      | lang `elem` ["gitconfig"] = "ini" -- (ref:f:colorizeText-gitconfig)
-      | otherwise = lang
+      | lowerLang `elem` ["emacs-lisp", "elisp"] = "lisp" -- (ref:f:colorizeText-elisp-hack)
+      | lowerLang `elem` ["gitconfig"] = "ini" -- (ref:f:colorizeText-gitconfig)
+      | otherwise = lowerLang
+    lowerLang = T.toLower lang -- (ref:f:colorizeText-toLower)
     defaultTokeniserConfig = Sky.TokenizerConfig Sky.defaultSyntaxMap False
 #+end_src
 
@@ -3302,6 +3303,10 @@ recognize Emacs Lisp (a pity). So we have to make do with a fallback to Common
 Lisp, which Skylighting recognizes as "lisp".
 
 [[(f:colorizeText-gitconfig)]] maps Git configuration to the INI file format syntax.
+
+Org's names for some languages are uppercase (such as ~C~ and ~R~), but
+Skylighting's names are lowercase, so we look up the lowercase name
+[[(f:colorizeText-toLower)]].
 
 If Skylighting doesn't know the language at all (such as ~gitignore~), we fall
 back to the plain text. This text still has to be escaped at
