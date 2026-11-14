@@ -7,6 +7,7 @@ import Lilac.Types (emptyProjectConf)
 import Relude
   ( Either (Left, Right),
     FilePath,
+    String,
     Text,
     first,
     fmap,
@@ -95,6 +96,10 @@ spec = do
           ]
       )
     ]
+
+  checkExpansionFails
+    ["0101-block-expansion-multi-line-not-first"]
+    "block \"a\": the Noweb reference \"c\" expands to more than one line, but only the first Noweb reference on a line may do that"
 
   checkExpansion
     ["0101-block-expansion-complex"]
@@ -249,4 +254,14 @@ checkExpansion paths expectedExpansions = do
     Left errMsg -> it "programmer error" $ expectationFailure errMsg
     Right archive -> it (show paths) $ do
       (LT.expandRootBlocks archive mempty)
-        `shouldBe` (fmap (first P.unsafeEncodeUtf) expectedExpansions)
+        `shouldBe` (Right $ fmap (first P.unsafeEncodeUtf) expectedExpansions)
+
+checkExpansionFails :: [FilePath] -> String -> Spec
+checkExpansionFails paths expectedErrMsg = do
+  pathObjs <- runIO $ LC.readObjectsFrom "test/Lilac/TangleSpec/" paths
+  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  case maybeArchive of
+    Left errMsg -> it "programmer error" $ expectationFailure errMsg
+    Right archive -> it (show paths) $ do
+      (LT.expandRootBlocks archive mempty)
+        `shouldBe` Left expectedErrMsg

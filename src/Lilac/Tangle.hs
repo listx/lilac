@@ -15,16 +15,26 @@ import Lilac.Types
   )
 import Relude
   ( Bool (False, True),
+    Either (Left, Right),
     Maybe (Just),
+    String,
     Text,
     concat,
+    fmap,
     foldl',
+    foldlM,
+    fromMaybe,
     fst,
     map,
+    mapM,
+    not,
     otherwise,
     reverse,
+    show,
+    when,
     (!!?),
     ($),
+    (&&),
     (.),
     (/=),
     (<>),
@@ -34,9 +44,9 @@ import Relude.Extra.Map (lookup)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
 
-expandRootBlocks :: Archive -> OsPath -> [(OsPath, Text)]
+expandRootBlocks :: Archive -> OsPath -> Either String [(OsPath, Text)]
 expandRootBlocks archive outDir =
-  map (expandRootBlock archive) rootBlocks
+  mapM (expandRootBlock archive) rootBlocks
   where
     rootBlocks =
       concat $ foldl' getRootBlocksFromObject [] archive.objects
@@ -53,13 +63,15 @@ expandRootBlocks archive outDir =
           (P.combine outDir tOsPath, b) : acc
       | otherwise = acc
 
-expandRootBlock :: Archive -> (OsPath, Block) -> (OsPath, Text)
-expandRootBlock archive (tanglePath, rootBlock) =
-  ( tanglePath,
-    maybeAddShebang rootBlock --
-      . trimTrailingSpaces --
-      $ expandBlock archive rootBlock ""
-  )
+expandRootBlock :: Archive -> (OsPath, Block) -> Either String (OsPath, Text)
+expandRootBlock archive (tanglePath, rootBlock) = do
+  expanded <- expandBlock archive rootBlock ""
+  Right
+    ( tanglePath,
+      maybeAddShebang rootBlock --
+        . trimTrailingSpaces --
+        $ expanded
+    )
   where
     trimTrailingSpaces :: Text -> Text
     trimTrailingSpaces text =
@@ -72,30 +84,45 @@ expandRootBlock archive (tanglePath, rootBlock) =
           shebang <> "\n" <> text
       | otherwise = text
 
-expandBlock :: Archive -> Block -> Text -> Text
+expandBlock :: Archive -> Block -> Text -> Either String Text
 expandBlock archive block existingPrefix =
   let acc = "" :: Text
       prefix = "" :: Text
-   in fst $ foldl' expand (acc, prefix) block.body
+      linkOnLine = False
+   in fmap (\(text, _, _) -> text)
+        $ foldlM expand (acc, prefix, linkOnLine) block.body
   where
-    expand (acc, _) BTokenPadding =
-      (acc <> "\n", "")
-    expand (acc, _) (BTokenString text) =
-      (acc <> prependExistingPrefix existingPrefix text, getPrefix text) --
-    expand (acc, prefix) (BTokenLinkTarget (LinkTargetOid linkOid)) --
+    expand (acc, _, _) BTokenPadding =
+      Right (acc <> "\n", "", False)
+    expand (acc, _, linkOnLine) (BTokenString text) =
+      Right
+        ( acc <> prependExistingPrefix existingPrefix text,
+          getPrefix text, --
+          linkOnLine && not (T.any (== '\n') text) --
+        )
+    expand (acc, prefix, linkOnLine) (BTokenLinkTarget (LinkTargetOid linkOid)) --
       | Just gci <- lookup linkOid archive.symbols,
-        Just (_, (CBlock targetBlock)) <- gciToObjCell archive gci =
-          ( acc <> (expandBlock archive targetBlock $ existingPrefix <> prefix),
-            prefix
-          )
-      | otherwise = (acc, prefix)
-    expand (acc, prefix) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))
+        Just (_, (CBlock targetBlock)) <- gciToObjCell archive gci = do
+          expanded <- expandBlock archive targetBlock $ existingPrefix <> prefix
+          when (linkOnLine && T.any (== '\n') expanded) --
+            . Left
+            $ "block "
+            <> show (fromMaybe "(anonymous)" $ lookup "name" block.meta)
+            <> ": the Noweb reference "
+            <> show linkOid.name
+            <> " expands to more than one line, but only the first Noweb"
+            <> " reference on a line may do that"
+          Right (acc <> expanded, prefix, True)
+      | otherwise = Right (acc, prefix, linkOnLine)
+    expand (acc, prefix, linkOnLine) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))
       | Just "tangle" <- lookup "line-label" block.meta =
-          ( acc <> "(ref:" <> (T.drop 1 $ T.dropEnd 1 lineLabel.name) <> ")",
-            prefix
-          )
-      | otherwise = (acc, prefix)
-    expand (acc, prefix) _ = (acc, prefix)
+          Right
+            ( acc <> "(ref:" <> (T.drop 1 $ T.dropEnd 1 lineLabel.name) <> ")",
+              prefix,
+              linkOnLine
+            )
+      | otherwise = Right (acc, prefix, linkOnLine)
+    expand state _ = Right state
 
 getPrefix :: Text -> Text
 getPrefix text = T.takeWhileEnd (/= '\n') text

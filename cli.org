@@ -992,7 +992,9 @@ updated. However, we always do write the file if it doesn't exist on disk.
 #+begin_src haskell
 tangle :: GlobalOpts -> TangleOpts -> Archive -> IO ()
 tangle globalOpts tangleOpts archive = do
-  let blocks = sort $ LT.expandRootBlocks archive tangleOpts.outDir
+  blocks <- case LT.expandRootBlocks archive tangleOpts.outDir of
+    Left errMsg -> die errMsg -- (ref:f:tangle-expansion-error)
+    Right blocks -> pure $ sort blocks
   putStrLn' $ "Blocks to process: " <> (show $ length blocks)
   (tangled, tangledPaths, skipped) <- foldlM f (0, [], 0) blocks
   putStrLn' $ "Tangled: " <> (show tangled)
@@ -1024,6 +1026,8 @@ tangle globalOpts tangleOpts archive = do
 Most of the heavy lifting around determining /what/ to tangle is done by
 [[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:expandRootBlocks][f:expandRootBlocks]]. We sort the paths so that the output is less confusing. Only
 tangled paths are printed, because otherwise the output can be overly verbose.
+If any block cannot be expanded, we exit with the error before writing anything
+[[(f:tangle-expansion-error)]], so that we never write only some of the files.
 
 The function [[id:85a464eb-e220-40d7-ae49-5edc349ee6b4::f:readFileRobustly][f:readFileRobustly]] will return the empty string if there was any
 error encountered while reading the file. One common scenario is if the file

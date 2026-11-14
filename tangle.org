@@ -38,16 +38,26 @@ import Lilac.Types
   )
 import Relude
   ( Bool (False, True),
+    Either (Left, Right),
     Maybe (Just),
+    String,
     Text,
     concat,
+    fmap,
     foldl',
+    foldlM,
+    fromMaybe,
     fst,
     map,
+    mapM,
+    not,
     otherwise,
     reverse,
+    show,
+    when,
     (!!?),
     ($),
+    (&&),
     (.),
     (/=),
     (<>),
@@ -92,13 +102,14 @@ they use those timestamps to determine whether a rule needs to be run again).
 We examine the given [[id:25827c17-2015-434b-b686-db3d72b2ee4d::data:Archive][data:Archive]] for all of the root blocks in it, and expand
 each one in [[f:expandRootBlocks]]. The output is a list of tuples, where each tuple
 encodes the filesystem path where we want to write content (text), and the
-contents themselves --- hence the type is ~(OsPath, Text)~.
+contents themselves --- hence the type is ~(OsPath, Text)~. Expanding a block can
+fail (see [[f:expandBlock]]). In that case, we get the first error instead.
 
 #+name: f:expandRootBlocks
 #+begin_src haskell
-expandRootBlocks :: Archive -> OsPath -> [(OsPath, Text)]
+expandRootBlocks :: Archive -> OsPath -> Either String [(OsPath, Text)]
 expandRootBlocks archive outDir =
-  map (expandRootBlock archive) rootBlocks
+  mapM (expandRootBlock archive) rootBlocks
   where
     rootBlocks =
       concat $ foldl' getRootBlocksFromObject [] archive.objects
@@ -124,13 +135,15 @@ block).
 
 #+name: f:expandRootBlock
 #+begin_src haskell
-expandRootBlock :: Archive -> (OsPath, Block) -> (OsPath, Text)
-expandRootBlock archive (tanglePath, rootBlock) =
-  ( tanglePath,
-    maybeAddShebang rootBlock -- (ref:f:expandRootBlock-maybeAddShebang)
-      . trimTrailingSpaces -- (ref:f:expandRootBlock-trimTrailingSpaces)
-      $ expandBlock archive rootBlock ""
-  )
+expandRootBlock :: Archive -> (OsPath, Block) -> Either String (OsPath, Text)
+expandRootBlock archive (tanglePath, rootBlock) = do
+  expanded <- expandBlock archive rootBlock ""
+  Right
+    ( tanglePath,
+      maybeAddShebang rootBlock -- (ref:f:expandRootBlock-maybeAddShebang)
+        . trimTrailingSpaces -- (ref:f:expandRootBlock-trimTrailingSpaces)
+        $ expanded
+    )
   where
     trimTrailingSpaces :: Text -> Text
     trimTrailingSpaces text =
@@ -157,30 +170,45 @@ there are none [[(f:expandBlock-recursion)]].
 
 #+name: f:expandBlock
 #+begin_src haskell
-expandBlock :: Archive -> Block -> Text -> Text
+expandBlock :: Archive -> Block -> Text -> Either String Text
 expandBlock archive block existingPrefix =
   let acc = "" :: Text
       prefix = "" :: Text
-   in fst $ foldl' expand (acc, prefix) block.body
+      linkOnLine = False
+   in fmap (\(text, _, _) -> text)
+        $ foldlM expand (acc, prefix, linkOnLine) block.body
   where
-    expand (acc, _) BTokenPadding =
-      (acc <> "\n", "")
-    expand (acc, _) (BTokenString text) =
-      (acc <> prependExistingPrefix existingPrefix text, getPrefix text) -- (ref:f:expandBlock-getPrefix)
-    expand (acc, prefix) (BTokenLinkTarget (LinkTargetOid linkOid)) -- (ref:f:expandBlock-recursion)
+    expand (acc, _, _) BTokenPadding =
+      Right (acc <> "\n", "", False)
+    expand (acc, _, linkOnLine) (BTokenString text) =
+      Right
+        ( acc <> prependExistingPrefix existingPrefix text,
+          getPrefix text, -- (ref:f:expandBlock-getPrefix)
+          linkOnLine && not (T.any (== '\n') text) -- (ref:f:expandBlock-linkOnLine)
+        )
+    expand (acc, prefix, linkOnLine) (BTokenLinkTarget (LinkTargetOid linkOid)) -- (ref:f:expandBlock-recursion)
       | Just gci <- lookup linkOid archive.symbols,
-        Just (_, (CBlock targetBlock)) <- gciToObjCell archive gci =
-          ( acc <> (expandBlock archive targetBlock $ existingPrefix <> prefix),
-            prefix
-          )
-      | otherwise = (acc, prefix)
-    expand (acc, prefix) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))
+        Just (_, (CBlock targetBlock)) <- gciToObjCell archive gci = do
+          expanded <- expandBlock archive targetBlock $ existingPrefix <> prefix
+          when (linkOnLine && T.any (== '\n') expanded) -- (ref:f:expandBlock-multi-line-error)
+            . Left
+            $ "block "
+            <> show (fromMaybe "(anonymous)" $ lookup "name" block.meta)
+            <> ": the Noweb reference "
+            <> show linkOid.name
+            <> " expands to more than one line, but only the first Noweb"
+            <> " reference on a line may do that"
+          Right (acc <> expanded, prefix, True)
+      | otherwise = Right (acc, prefix, linkOnLine)
+    expand (acc, prefix, linkOnLine) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))
       | Just "tangle" <- lookup "line-label" block.meta =
-          ( acc <> "(ref:" <> (T.drop 1 $ T.dropEnd 1 lineLabel.name) <> ")",
-            prefix
-          )
-      | otherwise = (acc, prefix)
-    expand (acc, prefix) _ = (acc, prefix)
+          Right
+            ( acc <> "(ref:" <> (T.drop 1 $ T.dropEnd 1 lineLabel.name) <> ")",
+              prefix,
+              linkOnLine
+            )
+      | otherwise = Right (acc, prefix, linkOnLine)
+    expand state _ = Right state
 #+end_src
 
 The other main concern of [[f:expandBlock]] is the business around prefixes.
@@ -210,6 +238,30 @@ examples using indentation as prefixes, and
 [[ti:0101-block-expansion-prefix-nonspace]] and
 [[ti:0101-block-expansion-prefix-nonspace-nested]] for examples of non-space-based
 prefixes.
+
+The prefix only makes sense for the first Noweb reference on a line. In a line
+like
+
+#+header: :noweb off
+#+begin_src txt
+foo(<<a>>, <<b>>)
+#+end_src
+
+the text before ~<<b>>~ is ~foo(~, then the expansion of ~<<a>>~, and then ~, ~. If
+~<<a>>~ spans several lines, there is no sensible prefix for the lines of ~<<b>>~,
+because the text before ~<<b>>~ is no longer on one line. So we only allow the
+first Noweb reference on a line to expand to more than one line.
+
+You can still use later references on the same line, as long as each of them
+expands to a single line. This is common, for example in ~<<a>>, <<b>>~ to build
+a list of names.
+
+We use ~linkOnLine~ to keep track of whether we have already seen a reference on
+the current line. We reset it whenever a newline goes by
+[[(f:expandBlock-linkOnLine)]]. If a later reference on the line expands to
+several lines, we fail with an error that names the block and the reference
+[[(f:expandBlock-multi-line-error)]]. See
+[[ti:0101-block-expansion-multi-line-not-first]].
 
 [[f:prependExistingPrefix]] splits up the given text, and injects the
 prefix on every line in the text except the very first line.
@@ -541,6 +593,43 @@ checkExpansion
         ]
     )
   ]
+#+end_src
+
+Only the first Noweb reference on a line may expand to more than one line. Here
+the second reference on the line of ~a~ fails, even though the first one is a
+single line.
+
+#+name: ti:0101-block-expansion-multi-line-not-first
+#+header: :tangle test/Lilac/TangleSpec/0101-block-expansion-multi-line-not-first
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000e013
+:END:
+
+,#+name: a
+,#+header: :tangle equations.txt
+,#+begin_src haskell
+foo(<<b>>, <<c>>)
+,#+end_src
+
+,#+name: b
+,#+begin_src haskell
+b
+,#+end_src
+
+,#+name: c
+,#+begin_src haskell
+c1
+c2
+,#+end_src
+#+end_src
+
+#+name: t:0101-block-expansion-multi-line-not-first
+#+begin_src haskell
+checkExpansionFails
+  ["0101-block-expansion-multi-line-not-first"]
+  "block \"a\": the Noweb reference \"c\" expands to more than one line, but only the first Noweb reference on a line may do that"
 #+end_src
 
 The following test case has some complex expansions.
@@ -1050,6 +1139,7 @@ import Lilac.Types (emptyProjectConf)
 import Relude
   ( Either (Left, Right),
     FilePath,
+    String,
     Text,
     first,
     fmap,
@@ -1065,6 +1155,8 @@ spec = do
   <<All test cases>>
 
 <<f:checkExpansion>>
+
+<<f:checkExpansionFails>>
 #+end_src
 
 The [[f:checkExpansion]] function expands all source blocks (found in the
@@ -1081,7 +1173,23 @@ checkExpansion paths expectedExpansions = do
     Left errMsg -> it "programmer error" $ expectationFailure errMsg
     Right archive -> it (show paths) $ do
       (LT.expandRootBlocks archive mempty)
-        `shouldBe` (fmap (first P.unsafeEncodeUtf) expectedExpansions)
+        `shouldBe` (Right $ fmap (first P.unsafeEncodeUtf) expectedExpansions)
+#+end_src
+
+[[f:checkExpansionFails]] is like [[f:checkExpansion]], but for cases where expansion
+should fail with the given error.
+
+#+name: f:checkExpansionFails
+#+begin_src haskell
+checkExpansionFails :: [FilePath] -> String -> Spec
+checkExpansionFails paths expectedErrMsg = do
+  pathObjs <- runIO $ LC.readObjectsFrom "test/Lilac/TangleSpec/" paths
+  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  case maybeArchive of
+    Left errMsg -> it "programmer error" $ expectationFailure errMsg
+    Right archive -> it (show paths) $ do
+      (LT.expandRootBlocks archive mempty)
+        `shouldBe` Left expectedErrMsg
 #+end_src
 
 ** All test cases
@@ -1096,6 +1204,7 @@ Below are all of the individual test cases.
 <<t:0101-block-expansion-prefix-nested>>
 <<t:0101-block-expansion-prefix-nonspace>>
 <<t:0101-block-expansion-prefix-nonspace-nested>>
+<<t:0101-block-expansion-multi-line-not-first>>
 <<t:0101-block-expansion-complex>>
 <<t:0101-block-expansion-external>>
 <<t:0101-block-expansion-external-headingchild>>

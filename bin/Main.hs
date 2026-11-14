@@ -604,7 +604,9 @@ lilacTangle globalOpts tangleOpts = do
 
 tangle :: GlobalOpts -> TangleOpts -> Archive -> IO ()
 tangle globalOpts tangleOpts archive = do
-  let blocks = sort $ LT.expandRootBlocks archive tangleOpts.outDir
+  blocks <- case LT.expandRootBlocks archive tangleOpts.outDir of
+    Left errMsg -> die errMsg --
+    Right blocks -> pure $ sort blocks
   putStrLn' $ "Blocks to process: " <> (show $ length blocks)
   (tangled, tangledPaths, skipped) <- foldlM f (0, [], 0) blocks
   putStrLn' $ "Tangled: " <> (show tangled)
