@@ -7,7 +7,82 @@
 
 ** WIP
 
+Changes:
+
+  - Reject an OID that is used more than once. If two documents in an archive
+    had the same ~:ID:~ (easy to do by copying an Org file to start a new one),
+    or two headings had the same one, nothing complained, and every Noweb
+    reference in both documents quietly resolved to the blocks of only one of
+    them. So ~lilac tangle~ wrote the wrong code into files. Now ~lilac archive~
+    fails with ~Found duplicate OIDs:~ and names the files. Archives with such
+    duplicates no longer build. 3de29822 (archive: reject OIDs that are used
+    more than once, 2026-11-14)
+
+  - Normalize the paths given to ~lilac archive~. The paths were used verbatim,
+    so ~./a.lobj~ and ~a.lobj~ were different documents. With a leading ~./~, the
+    breadcrumbs had a "." entry, links between documents contained ~/./~, and an
+    index given as ~index.lobj~ could not find a child given as ~./foo.lobj~.
+    c5f6f046 (cli: normalize the paths of objects and archives, 2026-11-14)
+
+  - Print the warnings from Citeproc, such as for a misspelled citation key, to
+    standard error with the path of the document, for documents that have
+    citations. 7eb96ffc (weave: print citation warnings, 2026-11-14)
+
 Fixes:
+
+  - Apply ~--root-relative-prefix~ to links to whole documents, to line labels
+    in other documents, and to the favicon. Only links to named blocks got the
+    prefix, so a site hosted under a prefix had broken links. 9a84563b (weave:
+    apply the root-relative prefix to all document links, 2026-11-14)
+
+  - Give a named unnumbered equation (written as ~\\[ ... \\]~) an anchor made
+    from its name. Such equations all got the anchor ~eq-num-error~, so links
+    to them jumped to the first one. 4692278d (weave: give named \\[ ... \\]
+    equations their own anchor, 2026-11-14)
+
+  - Don't show a bogus ~.org~ entry under "Site contents" when there is no root
+    ~index.org~. Now no site contents are shown at all. 8ca1fae1 (weave: hide
+    site contents when there is no root index, 2026-11-14)
+
+  - Apply text alignment markers to the right column in tables with a marking
+    column. Every alignment was shifted one column to the right. A row of
+    alignment markers is also no longer taken as the header row, which showed
+    the internal text ~text-align-l~ to readers. 441e1caa (weave: fix table
+    alignment with a marking column, 2026-11-14)
+
+  - Report a missing input file by its path. ~lilac~ read a file that doesn't
+    exist as an empty one, so the user saw a parse error for it, such as
+    ~required document ID property not found~ or ~Unexpected end-of-input~. This
+    applied to every subcommand, and to the project configuration, the
+    bibliography, and the CSL style. An error in the project configuration now
+    also names the file that ~--project-conf~ gave instead of ~Lilac.toml~.
+    989abdfd (cli: report missing input files by name, 2026-11-14)
+
+  - Exit with an error when writing a file fails. A failed write was printed to
+    standard output and otherwise ignored, so ~lilac tangle~ and ~lilac weave~
+    exited with status 0, and a ~make~ build carried on with stale files.
+    2f0a86e5 (util: exit with an error when a write fails, 2026-11-14)
+
+  - Use the parsed caption of a figure as its ~alt~ text. It was the raw Org
+    source of the caption, including link brackets and URLs, which screen
+    readers read aloud. 97b48201 (weave: use the parsed caption as the alt text
+    of figures, 2026-11-14)
+
+  - Fix three problems with the files that ~lilac init --only-local-imports~
+    generates. The ~.gitignore~ didn't ignore the ~vendor~ directory, so ~make
+    lint~ failed after a ~git add~ of everything. The script that downloads
+    MathJax failed when run a second time. And the vendored sections of ~index.org~ were nested
+    under the "Git" heading. dfd82cd4 (init: fix the files made with
+    --only-local-imports, 2026-11-14)
+
+  - Make ~lilac serve~ live reload pages at directory URLs (such as ~/design/~)
+    and pages whose file names have spaces or non-ASCII characters. These pages
+    never reloaded. 112268c1 (serve: match live reload paths like the file
+    server does, 2026-11-14)
+
+  - Make links to a footnote with a space or punctuation in its name work. The
+    footnote and the links to it used different anchors. 3c48fb49 (weave: build
+    footnote anchors in one way, 2026-11-14)
 
   - Download release builds from Cachix instead of compiling them. Our release
     tags are annotated, so ~builtins.fetchGit~ gives the hash of the tag object
@@ -22,6 +97,52 @@ Fixes:
 
       - 73ef5884 (user manual: pass rev to release.nix in the Nix setup,
         2026-11-07)
+
+Documentation:
+
+  - Correct places where the prose disagreed with the code or with other prose.
+
+      - The ~resources/public~ symlink points to the ~site~ directory, not to the
+        project root. e4bc8bdf (index: say that resources/public points to
+        site, 2026-11-13)
+
+      - The project configuration is read by ~lilac archive~, ~lilac weave~, and
+        ~lilac lint~, not only during weaving. 4022d905 (cli: say which
+        subcommands read the project config, 2026-11-14)
+
+      - The table of list markers now gives the HTML that glossary items really
+        get. 089433f9 (parse: correct the HTML for glossary list markers,
+        2026-11-14)
+
+      - Headings reach ~h6~ at 5 asterisks, not 6, because ~h1~ is the document
+        title. 758f944f (parse: say that headings reach <h6> at 5 asterisks,
+        2026-11-14)
+
+      - Say what the "official" ClojureScript tooling is, instead of referring to
+        a description that didn't exist. 30eaffce (fe: say what the official
+        ClojureScript tooling is, 2026-11-14)
+
+      - Say that the live reload script reconnects whenever the WebSocket closes
+        for any reason other than a reload, instead of calling network issues
+        deliberate. c7877906 (serve: describe when the live reload script
+        reconnects, 2026-11-14)
+
+Development:
+
+  - Define ~archive_file~ in the ~Makefile~ before the ~lint~ rule uses it as a
+    prerequisite. The variable was still empty when Make read the rule, so the
+    prerequisite silently vanished. 17b3293d (build: define archive\_file before
+    rules that use it, 2026-11-14)
+
+  - List ~serve.org~ in the Git orderfile. It was the only implementation
+    document that sorted by the catch-all pattern. 2cf1e83c (build: list
+    serve.org in the Git orderfile, 2026-11-14)
+
+  - Make ~tangle-loop.sh~ reset the tangled files when one of them is not
+    tracked by Git yet. ~git checkout~ refused the whole command because of the
+    unknown path, so no file was reset in exactly the case the reset is for (a
+    new module that doesn't compile). 8d5a18ee (build: reset untracked tangled
+    files in tangle-loop.sh, 2026-11-14)
 
 ** v0.3.0.0
 

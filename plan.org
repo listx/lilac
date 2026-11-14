@@ -57,13 +57,16 @@ lists the template, the naming convention table in the introduction has no row
 for the ~text~ prefix, and the ~:paths~ sentence in the frontend document does not
 match ~deps.edn~.
 
-#+caption: Summary of findings.
+The audit found 29 items. We fixed 20 of them and moved them to the
+[[id:1b7255d6-5d8a-4082-8d84-4852f66333dc][release notes]], so only the open ones are left here.
+
+#+caption: Summary of open findings.
 | Group                          | Items | Reproduced | By reading |
 |--------------------------------+-------+------------+------------|
-| Bugs: wrong output             |     7 |          6 |          1 |
-| Bugs: errors and data loss     |     5 |          3 |          2 |
-| Bugs: smaller rough edges      |     8 |          3 |          5 |
-| Prose and code inconsistencies |     9 |          3 |          6 |
+| Bugs: wrong output             |     3 |          2 |          1 |
+| Bugs: errors and data loss     |     3 |          2 |          1 |
+| Bugs: smaller rough edges      |     3 |          2 |          1 |
+| Prose and code inconsistencies |     1 |          1 |          0 |
 
 ** How to reproduce the findings
 
@@ -157,91 +160,20 @@ lilac weave t.larc --out-dir site --root-relative-prefix /docs
 #+end_src
 
 Note that this project has no ~index.org~, that the object paths are given with a
-leading ~./~, and that a root-relative prefix is used. Several findings depend on
-exactly these three details.
+leading ~./~, and that a root-relative prefix is used. We have fixed the findings
+that depended on these three details.
 
 ** Bugs: wrong output
 
 These produce wrong tangled files or wrong HTML without any error or warning.
-
-*** DONE archive: duplicate OIDs across documents silently cross-wire Noweb references
-
-/Reproduced./ This is the most harmful finding, because it makes ~lilac tangle~
-write the wrong code into a file. It is also easy to run into. A very common
-way to start a new Org file is to copy an old one, and it is easy to forget to
-change its ~:ID:~.
-
-If two documents in an archive have the same document OID, nothing complains.
-[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:docOidsToSymbols][f:docOidsToSymbols]] builds its map with ~fromList~, and
-[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:combineSymbolsAndGlossary][f:combineSymbolsAndGlossary]] merges the symbols of all objects with ~<>~, which
-for a ~Map~ quietly keeps one of the two values. So every implicit Noweb
-reference in both documents resolves to the block of only one of them.
-[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]] checks for broken links, broken file links, and duplicate tangle
-paths, but not for this.
-
-To reproduce, save [[ex:audit-duplicate-oid]] twice, as ~a.org~ and as ~b.org~, and
-replace ~NAME~ with ~a~ and ~b~ respectively. Then compile, archive, and tangle both.
-
-#+name: ex:audit-duplicate-oid
-#+header: :noweb off
-#+begin_src org
-:PROPERTIES:
-:ID:       33333333-3333-3333-3333-333333333333
-:END:
-,#+title: NAME
-
-,#+name: piece
-,#+begin_src txt
-piece from NAME
-,#+end_src
-
-,#+header: :tangle out-NAME.txt
-,#+begin_src txt
-<<piece>>
-,#+end_src
-#+end_src
-
-The archive step succeeds, and both ~out-a.txt~ and ~out-b.txt~ contain ~piece from
-b~. The file ~out-a.txt~ should contain ~piece from a~, or better, archiving should
-have failed.
-
-The same hole exists within a single document for headings. Two headings may
-carry the same ~:ID:~, because [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkSymbols][f:mkSymbols]] also uses ~fromList~. A heading whose
-~:ID:~ is not a valid UUID is accepted, and then treated as if it had no ID at all (see
-~recordHeadingOid~ in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:headingParser][f:headingParser]], and the ~otherwise~ branch for ~CHeading~ in
-[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkSymbols][f:mkSymbols]]). The document-level ID, in contrast, is validated by
-[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaParser][f:docMetaParser]]. A document with two headings that share an ID and a third
-heading with ~:ID: not-a-uuid~ compiles with exit status 0.
-
-Suggested fix:
-
-  1) In [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]], add a check next to ~findDuplicateTanglePaths~, modeled on
-     [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]]. Collect, for every object, its document OID
-     and all of its ~headingOids~, group by OID, and report every OID that is
-     claimed by more than one place together with the paths of the objects. Add
-     a new error branch such as ~Found duplicate OIDs:~.
-
-  2) In [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:headingParser][f:headingParser]], fail the parse when the ~ID~ property is present but
-     [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::f:fromText][f:fromText]] rejects it, and when the OID is already in ~headingOids~ or equals
-     ~docOid~. Reuse [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:validateOidText][f:validateOidText]] for the first part.
-
-  3) Add tests: an archive test with ~expectArchiveError~ for two documents with
-     the same ID (in the compile document), and parser tests with
-     ~shouldFailWithMessage~ for the two heading cases.
-
-Check: the reproduction above must fail at ~lilac archive~ with a message naming
-both files.
-
-[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateOids][f:findDuplicateOids]] does steps 1 and 3 (the archive part). It also catches
-two headings that share an ID within one document. Step 2 needs a decision, so
-we leave it for [[id:7b8d939e-e221-49d2-a8ff-d3df5ba1fa9d][a separate item]].
 
 *** TODO parse: a heading ~:ID:~ that is not a UUID is silently ignored
 :PROPERTIES:
 :ID:       7b8d939e-e221-49d2-a8ff-d3df5ba1fa9d
 :END:
 
-/Reproduced./ This is step 2 of the item above. [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:headingParser][f:headingParser]] accepts a
+/Reproduced./ We split this off from the fix for duplicate OIDs, which is in the
+[[id:1b7255d6-5d8a-4082-8d84-4852f66333dc][release notes]]. [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:headingParser][f:headingParser]] accepts a
 heading with ~:ID: not-a-uuid~ and treats it as if it had no ID. Links to it then
 fail as broken links. So the error points the user at the link, instead of at
 the ID.
@@ -300,121 +232,6 @@ Check: the existing tangle tests still pass (in particular
 [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::t:0102-pad-between-consecutive-links][t:0102-pad-between-consecutive-links]], which has a line with two references), and
 ~make tangle~ leaves ~git status~ clean, which shows that no file of Lilac itself
 depended on the old behavior.
-
-*** DONE weave: links to whole documents and to external line labels ignore ~--root-relative-prefix~
-
-/Reproduced./ The user manual recommends ~--root-relative-prefix~ for hosting a
-site in a subdirectory. With it, some links between documents get the prefix
-and some do not, so a site hosted under a prefix has broken links.
-
-There are two functions that build the path of another document.
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getRootRelativeOrgDocLink][f:getRootRelativeOrgDocLink]] combines the prefix into the path.
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getExternalRelPath][f:getExternalRelPath]] does not; it always starts at the server root. The second
-one is used by [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLinkTargetLinkOid][f:weaveLinkTargetLinkOid]] for links to a whole document, and by
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLinkTarget][f:weaveLinkTarget]] for line labels in other documents
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::(f:weaveLinkTarget-external)]].
-
-With the project from [[ex:audit-a.org]] and the prefix ~/docs~, the three links in
-the first paragraph of ~site/a.html~ come out as
-
-#+caption: Link targets woven with a root-relative prefix of ~/docs~.
-| Link in the Org file  | Woven ~href~                  | Has prefix? |
-|-----------------------+-----------------------------+-------------|
-| whole document        | ~/./sub/b.html~               | no          |
-| line label ~(lbl)~      | ~/./sub/b.html#ll--lbl-~      | no          |
-| named block ~blk~       | ~/docs/./sub/b.html#b-blk~    | yes         |
-
-The favicon link ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::load-favicon][load-favicon]]) is also hardcoded to the server root. Its prose
-says so, but for a site under a prefix this means the favicon can only live
-outside of the site's own directory.
-
-Suggested fix: delete the path logic from [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getExternalRelPath][f:getExternalRelPath]] and make it
-call [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getRootRelativeOrgDocLink][f:getRootRelativeOrgDocLink]] (it needs the ~WeaveConf~ as an extra argument;
-both callers already have it from ~ask~). Use [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getRootRelativePath][f:getRootRelativePath]] for the
-favicon and update its prose. Add a weave test that uses a non-default prefix.
-For that, the test helper [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getWovenFromPath][f:getWovenFromPath]] will need a way to set ~rootRelativePrefix~.
-
-Check: in the reproduction, all three ~href~ values start with ~/docs/~.
-
-*** DONE weave: a named ~\[ ... \]~ equation gets the anchor ~eq-num-error~
-
-/Reproduced./ A standalone equation written with the unnumbered form and given a
-~#+name~ cannot be linked to, and two of them produce duplicate HTML IDs.
-
-[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:mathFragmentUnnumberedParser][f:mathFragmentUnnumberedParser]] only stores ~__equation_anon_number~ when the
-equation has /no/ name. The ~CMathFragment~ case of [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLinkAnchor][f:getLinkAnchor]] has three
-guards, and each of them needs either ~__equation_number~ or
-~__equation_anon_number~. A named unnumbered equation has neither, so it falls
-through to the ~eq-num-error~ fallback.
-
-In ~site/a.html~ from [[ex:audit-a.org]], both equations are woven with
-~id="eq-num-error"~, and both links in the paragraph after them point to
-~#eq-num-error~, so the second link jumps to the first equation.
-
-Suggested fix: add a guard to the ~CMathFragment~ case of [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLinkAnchor][f:getLinkAnchor]] for the
-case where only ~name~ is present. It should make an anchor from the name alone,
-for example ~eq-~ followed by the name. This anchor is unique too, because names
-are unique within a document ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:assertUniqueCellName][f:assertUniqueCellName]]). Add a weave test with two named
-unnumbered equations that checks for two different IDs.
-
-Check: the reproduction has two distinct equation IDs and the two links differ.
-
-*** DONE weave: "Site contents" shows a bogus ~.org~ entry when there is no root ~index.org~
-
-/Reproduced./ The compile document says that "GTOC generation is optional", and
-[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkGTOC][f:mkGTOC]] returns a tree with a single empty path when there is no root index
-(see [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0105-gtoc-no-root-index][t:0105-gtoc-no-root-index]]). But [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveGtoc][f:weaveGtoc]] weaves that placeholder node
-like a real document [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::(f:weaveGtoc-root-node)]]. [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getRootRelativeOrgDocLink][f:getRootRelativeOrgDocLink]] turns
-the empty path into the name ~.org~ and the link ~/.html~.
-
-Every page of the reproduction project has this in its sidebar:
-
-#+begin_src html
-<nav class="gtoc"><ul><li><a href="/docs/.html">.org</a></li></ul></nav>
-#+end_src
-
-Suggested fix: in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveGtoc][f:weaveGtoc]], when the root node is [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::f:emptyGPath][f:emptyGPath]], weave neither
-the list nor the "Site contents" title. The grid rows in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::css:tocs][css:tocs]] are ~auto~, so an
-absent element takes no space, but check the result in a browser. Add a
-sentence to the prose of [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveGtoc][f:weaveGtoc]] about this case.
-
-Check: the reproduction has no ~.org~ link, and ~make weave~ for Lilac itself still
-shows the site contents.
-
-*** DONE weave: text alignment markers are applied to the wrong column in tables with a marking column
-
-/Reproduced./ [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:getTextAlign][f:getTextAlign]] records alignment by the column index in the raw
-grid, where a marking column (the first column holding ~/~, ~#~, and so on) counts
-as column 1. [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveTableBody][f:weaveTableBody]] looks the alignment up
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::(f:weaveTableBody-textAlignMarkers)]] with an index that it gets from ~zip [1 ..]~
-over the row /after/ [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getTableCellsFromRow][f:getTableCellsFromRow]] has dropped the marking column. So
-every alignment is shifted one column to the right.
-
-In the table of [[ex:audit-a.org]], column A is marked ~<l>~ and column B is marked
-~<r>~. The woven cells are
-
-#+begin_src html
-<td>A</td><td class="table-cell-text-align-left">B</td>
-#+end_src
-
-so A has no alignment and B got the alignment of A.
-
-A second, related problem shows in the same output: the header row is the
-alignment row itself, shown as the literal text ~text-align-l~ and ~text-align-r~.
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getHeaderRowIndex][f:getHeaderRowIndex]] picks the first row without a marking character, and does
-not skip a row of alignment markers. The example in the parse document
-([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::ex:text-alignment-markers][ex:text-alignment-markers]]) puts that row below the header, where it works.
-But nothing stops it from coming first, and the internal marker text must
-never reach the reader.
-
-Suggested fix: in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveTableBody][f:weaveTableBody]], add 1 to ~colNum~ for the ~textAlign~ lookup
-when the table has a marking column. We already compute that condition as
-~markingCharExistsInFirstColumn~ inside [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getTableCellsFromRow][f:getTableCellsFromRow]], so lift it to a
-top-level helper. In [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getHeaderRowIndex][f:getHeaderRowIndex]], also skip rows where any cell
-satisfies [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:isTextAlignMarker][f:isTextAlignMarker]]. Add a weave test for a table with both features.
-
-Check: in the reproduction, A is left-aligned, B is right-aligned, and the
-header cells read A and B.
 
 *** TODO weave: citation problems are silent
 
@@ -477,60 +294,6 @@ works on files that it did not write. Rewrite the quoted sentence accordingly, a
 Check: the reproduction exits with a failure and both files are unchanged; in
 an empty directory ~lilac init~ behaves as before.
 
-*** DONE cli: a missing input file is reported as a syntax error in that file
-
-/Reproduced./ [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readFileRobustly][f:readFileRobustly]] returns the empty string for any I/O error. Its
-prose presents this as a feature ("This helps us to avoid crashing the program
-if a path doesn't exist"). That is right for its use in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]], where a
-missing output file just means "write it". Every other caller reads an /input/,
-and there the empty string is then parsed, so the user sees a parse error for a
-file that does not exist.
-
-#+caption: What the user sees for a path that does not exist.
-| Command                            | Caller                 | Message                                         |
-|------------------------------------+------------------------+-------------------------------------------------|
-| ~lilac compile nope.org~             | [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]         | ~required document ID property not found~         |
-| ~lilac archive nope.lobj~            | [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]]         | ~Unexpected end-of-input, expecting JSON value~   |
-| ~lilac tangle nope.larc~             | [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]]          | ~Unexpected end-of-input, expecting JSON value~   |
-| any command, no project config     | [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readProjectConf][f:readProjectConf]]      | ~missing key: name in <top-level>~                |
-| archive, CSL style path is wrong   | [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:getCitationStyle][f:getCitationStyle]]     | a "while parsing" error from the XML parser     |
-| archive, bibliography path wrong   | [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:getBibliography][f:getBibliography]]      | a "while parsing" error from the JSON parser    |
-
-The first four rows were reproduced; the last two follow from the same code
-path. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]] read their archives the same way.
-
-[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readProjectConf][f:readProjectConf]] has a second problem: it prints the fixed text ~Could not read
-Lilac.toml~ even when the path came from ~--project-conf~ and has another name.
-
-Suggested fix: add a strict reader to [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Lilac.Util][module:Lilac.Util]], for example
-~readFileOrDie~, which calls ~die~ with the path and the I/O error text. Use it in
-all of the callers in the table and in the archive readers of weave and lint.
-Keep [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readFileRobustly][f:readFileRobustly]] only for [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]], and say in its prose that it is
-only meant for files that may legitimately be absent. Make
-[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readProjectConf][f:readProjectConf]] print the path it was given. The test helper
-[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:readObjectsFrom][f:readObjectsFrom]] also uses the lenient reader and should switch too.
-
-Check: each command in the table prints the missing path and a "does not exist"
-style message.
-
-*** DONE tangle: a failed write is reported as success
-
-/By reading./ [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFileRobustly][f:writeFileRobustly]] catches the ~IOError~ of the write, prints it with
-~putStrLn~ (so to standard output), and returns normally. Its prose says so: "we
-print an error message but otherwise do nothing". [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] then counts the file
-as tangled and lists it, and the process exits with status 0. So if a target is
-read-only or the disk is full, ~make tangle~ still touches the ~tangle~ sentinel,
-and the build carries on with stale sources. The same holds for the HTML, CSS,
-and JS files written by [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weaveToDisk][f:weaveToDisk]].
-
-Suggested fix: let the handler in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFileRobustly][f:writeFileRobustly]] call ~die~ with the path
-and the error. We could also drop the handler, because an uncaught ~IOError~
-already ends the program with a failure status and a message. The directory creation is the
-useful part of this function and stays. Update the prose.
-
-Check: ~chmod a-w~ on a tangled file, change its block, run ~lilac tangle~, and see
-a failure status.
-
 *** TODO parse: ~#+begin_src~ rejects language names with uppercase letters, digits, or ~+~
 
 /Reproduced./ ~isSrcLanguageChar~ in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:blockStartParser][f:blockStartParser]] only accepts lowercase ASCII
@@ -576,38 +339,6 @@ Check: ~lilac archive a.lobj --out-file x.bin~ creates ~x.bin~.
 
 ** Bugs: smaller rough edges
 
-*** DONE cli: object paths are used verbatim, so ~./a.lobj~ and ~a.lobj~ are different documents
-
-/Reproduced./ The path given to ~lilac archive~ becomes the key of the object in
-the archive ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readGPath][f:readGPath]] only validates it). Several places then take that
-string apart. With paths that start with ~./~, as in [[ex:audit-build]]:
-
-  - [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveBreadcrumbs][f:weaveBreadcrumbs]] shows a breadcrumb that is a single dot. Page ~sub/b.html~
-    reads ~T 1 / . / sub / b.org~. The cleanup step
-    [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::(f:weaveBreadcrumbs-inits-cleanup)]] assumes that the first directory
-    component is a real directory, and the prose says the root is excluded.
-
-  - All links between documents contain ~/./~, as in the table of the
-    root-relative prefix finding above.
-
-  - [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:getChildPaths][f:getChildPaths]] builds the paths of child documents by string concatenation
-    and looks them up in the object map. So an index given as ~index.lobj~ does
-    not find a child given as ~./foo.lobj~. The archive then fails with "Invalid
-    GTOC object paths", although the file is there.
-
-Lilac's own build is not affected, because GNU Make strips the leading ~./~ from
-prerequisites before they reach the command line. A user who calls ~lilac
-archive~ from a shell script or with ~find~ output is.
-
-Suggested fix: normalize the path once, in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readGPath][f:readGPath]]. Apply ~P.normalise~ to
-the encoded path before wrapping it, because it removes ~./~ and doubled
-separators. Then state in the prose of the ~objects~ field of [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]] that keys are normalized
-relative paths. The paragraph at the end of the breadcrumbs section, which says
-that the path handling "assumes that the archive has object paths that are
-relative to the repository root", should mention the normalization.
-
-Check: the reproduction shows ~T 1 / sub / b.org~ and no ~/./~ in any ~href~.
-
 *** TODO cli: a ~homepage~ or ~repo~ that is not an absolute URI is dropped without a word
 
 /Reproduced./ [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:parseProjectConf][f:parseProjectConf]] converts both fields with ~N.parseURI~, which only
@@ -631,39 +362,6 @@ homepage" (as it already does for ~version~) and say so in the prose.
 
 Check: the reproduction links the project name to ~index.html~ and fails with a
 clear message for the ~repo~ value.
-
-*** DONE init: ~--only-local-imports~ leaves ~vendor~ unignored, cannot be rerun, and nests its sections under "Git"
-
-/By reading/ (the templates), with the first point confirmed against Lilac's own
-configuration. Three separate problems with the files that ~lilac init
---only-local-imports~ generates:
-
-  1) The generated ~.gitignore~ (inside [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:index.org-after-Lilac.toml][text:index.org-after-Lilac.toml]]) does not
-     ignore the ~vendor~ directory that the two download scripts create, and the
-     ~nonTangledPathspecs~ in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:Lilac.toml][text:Lilac.toml]] do not exclude it either. The
-     final message of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]] tells the user to run ~git add~ and then
-     ~make~. If they add everything, ~make lint~ fails with one "tracked but not
-     tangled" line for each of the many vendored files. Lilac's own ~.gitignore~
-     (block [[id:fd28007a-3f93-4393-979b-30b0d18416ff::.gitignore][.gitignore]] in the build document) does list ~vendor~.
-
-  2) [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::vendor-mathjax.sh][vendor-mathjax.sh]] returns 1 from ~download_tarball~ when the target directory
-     already exists, and the script runs under ~set -e~. So running the script a
-     second time fails, even when only one of its two directories is present.
-     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::vendor-source-fonts.sh][vendor-source-fonts.sh]] has no such check and can be rerun.
-
-  3) [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:mkIndexOrg][f:mkIndexOrg]] appends [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:vendor-mathjax][text:vendor-mathjax]] and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:vendor-source-fonts][text:vendor-source-fonts]] at the
-     end of the generated ~index.org~. Both start with a level-2 heading, and the
-     last level-1 heading before them is "Git". So the generated document has
-     "MathJax" and "Source family of fonts" as subsections of "Git".
-
-Suggested fix: add ~vendor~ to the generated ~.gitignore~ (it is harmless without
-the flag). Make ~download_tarball~ skip an existing directory with a message and
-~return 0~. Add a level-1 heading such as "Vendored assets" in front of the two
-appended parts in ~maybeVendorScripts~ of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:mkIndexOrg][f:mkIndexOrg]].
-
-Check: in a fresh Git repository, run ~lilac init --only-local-imports~, then ~git
-add .~ and ~make~; lint passes, the page contents show the new heading, and a
-second run of ~./vendor-mathjax.sh~ succeeds.
 
 *** TODO weave: [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:toSafeHtmlId][f:toSafeHtmlId]] makes different names collide
 
@@ -705,37 +403,6 @@ We fixed the footnote part. Footnote definitions and links to them both use the
 anchor from [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLinkAnchor][f:getLinkAnchor]]. The rest of this item needs a decision about the
 shape of the anchors.
 
-*** DONE serve: live reload never fires for directory URLs and for paths with escaped characters
-
-/By reading./ Two cases where a page served by ~lilac serve~ does not reload:
-
-  1) A URL that ends in a slash below the root, such as ~/design/~. In
-     [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:liveReloadMiddleware][f:liveReloadMiddleware]], only the empty path is mapped to ~index.html~. For
-     ~/design/~ the path has no ~.html~ extension, so the request goes to the static
-     file server, which does serve ~design/index.html~ but without the injected
-     script. Even with the script, [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:handleClientConnection][f:handleClientConnection]] would turn the
-     location into ~design~, which never equals the changed file ~design/index.html~
-     in [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:waitForMatch][f:waitForMatch]].
-
-  2) A file name with a space or a non-ASCII character. The browser sends
-     ~window.location.pathname~, which is percent-encoded, and [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:waitForMatch][f:waitForMatch]]
-     compares it with the raw relative path from the filesystem event.
-
-Suggested fix: write one helper that turns a request path into the relative
-file path. It should percent-decode the path and strip the outer slashes. It
-should also append ~index.html~ when the result is empty or the original ended
-with a slash. Use this helper both in ~backupApp~ of [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:liveReloadMiddleware][f:liveReloadMiddleware]] and for ~browserLocation~ in
-[[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:handleClientConnection][f:handleClientConnection]].
-
-While you are there, note that [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:readStableHtmlFile][f:readStableHtmlFile]] gives up after 20 attempts
-of 200ms each, and then serves whatever is on disk. It also treats any file
-without a closing ~html~ tag as incomplete. So a hand-written HTML fragment in the served directory
-takes 4 seconds per request. The prose mentions the 200ms but neither the
-limit nor this consequence; add both.
-
-Check: open ~http://localhost:8080/design/~ for Lilac's own site, touch
-~site/design/index.html~, and see the reload.
-
 *** TODO parse: a backslash followed by a space inside ~code~ or =verbatim= is a parse error
 
 /Reproduced./ ~escapedSymbol~ in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:verbatimCodeParser][f:verbatimCodeParser]] consumes the backslash and
@@ -756,62 +423,7 @@ surprising behavior inside code. The other way is to keep the rule, and add a
 backslash". Add the case to
 [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::ti:0005-styled-strings-escape-marker][ti:0005-styled-strings-escape-marker]] or a new test next to it.
 
-*** DONE weave: the ~alt~ text of a figure is the raw Org source of its caption
-
-/By reading./ [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveFigure][f:weaveFigure]] takes the ~alt~ attribute from the ~caption~ entry of the
-figure's metadata map, which is the unparsed text of the ~#+caption:~ line. For
-the sample figure in the parse document ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::fig:PNG image][fig:PNG image]]), whose caption starts
-with a link, the ~alt~ text therefore contains the double brackets and the URL.
-Screen readers read that aloud.
-
-Suggested fix: build the ~alt~ text from the parsed caption with
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getProseContents][f:getProseContents]] applied to ~figure.caption~, and only set the attribute when
-the result is not empty.
-
-*** DONE build: ~tangle-loop.sh~ cannot reset files when a new tangled file is not tracked yet
-
-/By reading./ This only affects people developing Lilac.
-[[id:fd28007a-3f93-4393-979b-30b0d18416ff::f:tangle-loop:reset_tangled_program_files]] passes every path from
-[[id:fd28007a-3f93-4393-979b-30b0d18416ff::f:tangle-loop:get_tangled_program_files]] to a single ~git checkout~. That list
-comes from the ~:tangle~ headers in the Org files, so it includes a file from a
-root block that was just added and never committed. ~git checkout~ refuses the
-whole command when one path is unknown to Git, so none of the files are reset.
-The loop then stays broken in exactly the situation that the function exists
-for, which is a new module that does not compile.
-
-Suggested fix: filter the list through ~git ls-files~ before the checkout, and
-delete the untracked ones among them (they are generated, and the next tangle
-writes them again).
-
 ** Prose and code inconsistencies
-
-*** DONE index: the ~resources/public~ symlink is described as pointing to the project root
-
-/Reproduced/ (by looking at the link). The introduction says, for the pathspec
-at [[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::(tracked_files-figwheel-serve-path)]], that it "skips the symlink which
-points back to the project root" and that Figwheel serves "files from the
-project root". The tracked symlink points to ~../site~, and the frontend document
-says the same under [[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::cfg:lilac-fe-build][cfg:lilac-fe-build]]: "~resources/public~ is a symlink to the
-top-level ~site~ folder".
-
-Fix: change the paragraph in the introduction to say that the symlink points
-to the ~site~ directory, so that Figwheel serves the woven site.
-
-*** DONE build: the ~lint~ rule lists ~$(archive_file)~ as a prerequisite before the variable exists
-
-/Reproduced/ (with ~make -pn lint~, which prints the rule as ~lint: tangle~).
-[[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run linters][make:Run linters]] says ~lint: $(archive_file) tangle~. Make expands prerequisites
-at the moment it reads the rule. In the [[id:fd28007a-3f93-4393-979b-30b0d18416ff::Makefile][Makefile]] block, [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run linters][make:Run linters]] comes
-before [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Compile sources][make:Compile sources]], which is where [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Build archive][make:Build archive]] defines
-~archive_file~ with ~:=~. So the variable is still empty and the prerequisite
-vanishes. The recipe is expanded later and is fine. Nothing breaks today,
-because ~tangle~ depends on the archive. But the rule does not mean what it
-says, and it would break if we ever removed the ~tangle~ prerequisite.
-
-Fix: in the [[id:fd28007a-3f93-4393-979b-30b0d18416ff::Makefile][Makefile]] block, move the reference to [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Compile sources][make:Compile sources]] up, to
-just after [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Org files][make:Org files]], and add a sentence there about why the order
-matters. Check with ~make -pn lint~ that the rule now reads ~lint: lilac.larc
-tangle~.
 
 *** TODO cli: ~--write-css~ and ~--write-js~ claim to work without input
 
@@ -825,73 +437,6 @@ Fix: one way is to change ~some~ to ~many~ for the archives of ~weave~, because
 the body of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] already works with an empty list. Then fail when
 there are neither archives nor one of the two flags. The other way is to drop
 the second sentence from both help texts.
-
-*** DONE cli: [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:RawProjectConf][data:RawProjectConf]] is said to be parsed "during weaving"
-
-/By reading./ The paragraph above [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:RawProjectConf][data:RawProjectConf]] ends with "During weaving
-we parse this and convert it to" the precise type. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readProjectConf][f:readProjectConf]] is called
-by [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]], [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]], and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]]. This matters to users. It
-means that ~lilac archive~ fails without a ~Lilac.toml~, because archiving reads
-the citation settings (see [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:getCitationDeps][f:getCitationDeps]]).
-
-Fix: name the three subcommands in that sentence, and say why archiving needs
-the configuration.
-
-*** DONE parse: [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::tbl:List markers][tbl:List markers]] does not match [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveListMarker][f:weaveListMarker]] for glossary items
-
-/By reading./ The table gives ~LGlossaryItemStart~ as the term and definition tags
-and ~LGlossaryItemEnd~ as the closing definition tag. In [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveListMarker][f:weaveListMarker]], the
-start marker weaves nothing at all. The end marker weaves the closing
-definition tag, followed by two closing ~div~ tags. These close the two ~div~
-elements that [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveGlossaryTerm][f:weaveGlossaryTerm]] opens.
-
-Fix: correct the two rows (start: nothing, the tags come from
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveGlossaryTerm][f:weaveGlossaryTerm]]; end: closes the definition and the two wrappers), or add
-a sentence under the table that it shows the idea and link to
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveListMarker][f:weaveListMarker]] for the exact output.
-
-*** DONE parse: the advice on heading depth does not match how levels map to HTML
-
-/By reading./ The headings section says "there should be probably no more than 6
-asterisks for a heading because HTML heading tags" only go up to ~h6~. But
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveHeading][f:weaveHeading]] starts at ~h2~ for one asterisk, because ~h1~ is the document
-title. So five asterisks already reach ~h6~, and every deeper level is also
-woven as ~h6~.
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::css:Headings][css:Headings]] has no separate size for anything deeper either.
-
-Fix: change the number to 5 and mention the offset by one, with a link to the
-weave section about headings starting at ~h2~.
-
-*** DONE fe: "This is what was described above" refers to nothing
-
-/By reading./ The list of ClojureScript tech stacks starts with: 'The "official"
-tooling. This is what was described above.' The introduction above it only
-defines Clojure, ClojureScript, and Closure. It does not describe any tooling.
-
-Fix: replace the second sentence with one that says what the official tooling
-is (the ~cljs.main~ command line interface that ships with ClojureScript).
-
-*** DONE serve: "deliberately closed (due to network issues and whatnot)"
-
-/By reading./ Item 3 of the list above [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::js:live-reload][js:live-reload]] says that the reconnect
-logic handles the case "When the WebSocket is deliberately closed (due to
-network issues and whatnot)". A network issue is not deliberate. The handler at
-[[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::(js:live-reload-reconnect)]] runs for every close that is not part of a reload,
-which includes the one deliberate case, where the server closes the connection
-because the first message was a heartbeat.
-
-Fix: say "closed for any reason other than a reload (network issues, or the
-server closing it because it expected a path)".
-
-*** DONE build: ~.git-orderfile~ names every implementation document except ~serve.org~
-
-/By reading./ [[id:fd28007a-3f93-4393-979b-30b0d18416ff::git-orderfile][git-orderfile]] lists the Org files one by one in reading order and
-ends with a catch-all pattern. ~serve.org~ is not in the list, so it is the only
-implementation document that sorts after ~cli.org~ by the catch-all instead of
-next to its neighbors.
-
-Fix: add ~serve.org~ after ~fe.org~, which is where the site contents (the ~index~
-block of the introduction) have it.
 
 * Backlog
 :PROPERTIES:
