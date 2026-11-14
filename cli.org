@@ -136,6 +136,7 @@ import Options.Applicative
     info,
     infoOption,
     long,
+    many,
     metavar,
     option,
     prefs,
@@ -196,6 +197,7 @@ import Relude
     stderr,
     takeMVar,
     toString,
+    unless,
     when,
     ($),
     (&&),
@@ -1154,12 +1156,16 @@ production), because this option makes Lilac just write the hardcoded JavaScript
 it has embedded inside itself (see [[id:e31aed94-98f5-4c47-b9ab-e82a529e5be7][JavaScript injection]] and [[id:6edfd979-a0d1-4f87-bfa7-129db7a3025b][Weave Lilac with
 Lilac]]).
 
+The archives are optional [[(f:weaveOptsHandler-many)]], so that ~lilac weave
+--write-css~ (or ~--write-js~) can write the CSS or JavaScript on its own, as the
+help texts of the two flags promise.
+
 #+name: f:weaveOptsHandler
 #+begin_src haskell
 weaveOptsHandler :: OptionHandler WeaveOpts
 weaveOptsHandler =
   WeaveOpts
-    <$> (some $ argument readOsPath (metavar "ARCHIVES..."))
+    <$> (many $ argument readOsPath (metavar "ARCHIVES...")) -- (ref:f:weaveOptsHandler-many)
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -1222,14 +1228,24 @@ of your server root (instead of the root).
 The [[f:lilacWeave]] function weaves all objects (Org files) it finds inside an
 archive to HTML.
 
+Because the archives are optional, a bare ~lilac weave~ would silently do
+nothing. So we fail in that case instead [[(f:lilacWeave-nothing-to-do)]]. We also only
+read the project configuration when there are archives to weave
+[[(f:lilacWeave-read-conf)]], because the CSS and JavaScript do not depend on it.
+This way ~--write-css~ and ~--write-js~ also work in a directory without a
+~Lilac.toml~.
+
 #+name: f:lilacWeave
 #+begin_src haskell
 lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
 lilacWeave globalOpts weaveOpts = do
-  projectConf <- readProjectConf globalOpts.projectConf
+  when (null weaveOpts.inputs && not (weaveOpts.writeCss || weaveOpts.writeJs)) -- (ref:f:lilacWeave-nothing-to-do)
+    $ die "Nothing to do: give at least one archive, --write-css, or --write-js."
   when weaveOpts.writeCss writeCssFile
   when weaveOpts.writeJs writeJsFile
-  mapM_ (weaveArchiveFile projectConf weaveOpts.outDir) $ weaveOpts.inputs
+  unless (null weaveOpts.inputs) $ do
+    projectConf <- readProjectConf globalOpts.projectConf -- (ref:f:lilacWeave-read-conf)
+    mapM_ (weaveArchiveFile projectConf weaveOpts.outDir) $ weaveOpts.inputs
   where
     writeCssFile = do
       cssPath <- do

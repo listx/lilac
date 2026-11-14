@@ -116,6 +116,7 @@ import Options.Applicative
     info,
     infoOption,
     long,
+    many,
     metavar,
     option,
     prefs,
@@ -176,6 +177,7 @@ import Relude
     stderr,
     takeMVar,
     toString,
+    unless,
     when,
     ($),
     (&&),
@@ -328,7 +330,7 @@ tangleOptsHandler =
 weaveOptsHandler :: OptionHandler WeaveOpts
 weaveOptsHandler =
   WeaveOpts
-    <$> (some $ argument readOsPath (metavar "ARCHIVES..."))
+    <$> (many $ argument readOsPath (metavar "ARCHIVES...")) --
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -615,10 +617,13 @@ tangle globalOpts tangleOpts archive = do
 
 lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
 lilacWeave globalOpts weaveOpts = do
-  projectConf <- readProjectConf globalOpts.projectConf
+  when (null weaveOpts.inputs && not (weaveOpts.writeCss || weaveOpts.writeJs)) --
+    $ die "Nothing to do: give at least one archive, --write-css, or --write-js."
   when weaveOpts.writeCss writeCssFile
   when weaveOpts.writeJs writeJsFile
-  mapM_ (weaveArchiveFile projectConf weaveOpts.outDir) $ weaveOpts.inputs
+  unless (null weaveOpts.inputs) $ do
+    projectConf <- readProjectConf globalOpts.projectConf --
+    mapM_ (weaveArchiveFile projectConf weaveOpts.outDir) $ weaveOpts.inputs
   where
     writeCssFile = do
       cssPath <- do
