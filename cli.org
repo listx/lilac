@@ -166,6 +166,7 @@ import Relude
     concatMap,
     decodeUtf8,
     fail,
+    filterM,
     fmap,
     foldlM,
     forM_,
@@ -1554,14 +1555,42 @@ files we need to write:
      Source Serif, and Source Code Pro fonts locally.
 
 Only the first two files need to be written by us. The others can be written by
-Lilac itself (by making Lilac call itself, with [[f:bootstrapLilac]]). If the first
-two files already exist though, we skip them with a warning and carry on.
+Lilac itself (by making Lilac call itself, with [[f:bootstrapLilac]]).
+
+If any of these files already exists, we list all of the existing ones, and exit
+with a failure before writing anything [[(f:lilacInit-check-existing)]].
+
+You may think that we could just skip the existing files. However, that would
+not work, for two reasons. First, tangling the new ~index.org~ overwrites the
+~Lilac.toml~, ~Makefile~, and Git files anyway. Second, if we skipped ~index.org~
+or ~Lilac.toml~, the bootstrap would work on files that we did not write.
+
+With this check, running ~lilac init~ by accident in an existing project cannot
+destroy anything. The same goes for a repository where you just want to try
+Lilac out.
 
 #+name: f:lilacInit
 #+begin_src haskell
 lilacInit :: GlobalOpts -> InitOpts -> IO ()
 lilacInit globalOpts initOpts = do
-  let write p = LU.writeOrWarn (P.unsafeEncodeUtf p) -- (ref:f:lilacInit-writeOrWarn)
+  let filesToWrite =
+        [ "index.org",
+          "Lilac.toml",
+          "Makefile",
+          ".gitignore",
+          ".gitattributes",
+          ".git-orderfile"
+        ]
+          <> if initOpts.onlyLocalImports
+            then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
+            else []
+  existingFiles <- filterM (D.doesPathExist . P.unsafeEncodeUtf) filesToWrite
+  unless (null existingFiles) -- (ref:f:lilacInit-check-existing)
+    . die
+    . intercalate "\n"
+    $ "lilac init would overwrite these existing files, so it did not write anything:"
+    : map ("  " <>) existingFiles
+  let write p = LU.writeFileRobustly (P.unsafeEncodeUtf p) -- (ref:f:lilacInit-write)
   uuid <- nextRandom -- (ref:f:lilacInit-uuid)
   when (globalOpts.verbose) $ do
     putStrLn $ "Using UUID " <> show uuid <> " for index.org"
@@ -1592,18 +1621,8 @@ lilacInit globalOpts initOpts = do
   bootstrapLilac initOpts -- (ref:f:lilacInit-bootstrapLilac)
 #+end_src
 
-[[f:writeOrWarn]] [[(f:lilacInit-writeOrWarn)]] uses [[f:writeFileRobustly]] to either write
-the file content or skip if the file path already exists.
-
-#+name: f:writeOrWarn
-#+begin_src haskell
-writeOrWarn :: OsPath -> Text -> IO ()
-writeOrWarn path contentToWrite = do
-  fileExists <- D.doesFileExist path
-  if fileExists
-    then T.hPutStrLn stderr $ "path " <> T.show path <> " already exists, skipping"
-    else writeFileRobustly path contentToWrite
-#+end_src
+Because we have already checked that none of the files exist, we can write them
+with plain [[f:writeFileRobustly]] [[(f:lilacInit-write)]].
 
 [[f:mkIndexOrg]] [[(f:lilacInit-mkIndexOrg)]] constructs the all-important ~index.org~
 file. The vendoring scripts ([[text:vendor-mathjax]] and [[text:vendor-source-fonts]])
@@ -2269,14 +2288,11 @@ module Lilac.Util
     readFileOrDie,
     readFileRobustly,
     writeFileRobustly,
-    writeOrWarn,
   )
 where
 
 import Control.Exception (catch)
-import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Data.Text.IO qualified as T
 import Relude
   ( Bool (True),
     FilePath,
@@ -2285,7 +2301,6 @@ import Relude
     otherwise,
     pure,
     show,
-    stderr,
     ($),
     (<$>),
     (<>),
@@ -2302,7 +2317,6 @@ import System.OsPath qualified as P
 <<f:readFileOrDie>>
 <<f:readFileRobustly>>
 <<f:writeFileRobustly>>
-<<f:writeOrWarn>>
 #+end_src
 
 [[f:readFrom]] reads a path from the given prefix, and returns a =Text=.

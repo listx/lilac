@@ -270,12 +270,12 @@ weave. Actually it should fail to parse (fail fast).
 
 ** Bugs: errors and data loss
 
-*** TODO init: ~lilac init~ overwrites an existing ~Lilac.toml~, ~Makefile~, and Git files
+*** DONE init: ~lilac init~ overwrites an existing ~Lilac.toml~, ~Makefile~, and Git files
 
 /Reproduced./ The prose for [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]] says about ~index.org~ and ~Lilac.toml~: "If
 the first two files already exist though, we skip them with a warning and carry
-on." That is what [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeOrWarn][f:writeOrWarn]] does
-[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacInit-writeOrWarn)]]. But right afterwards [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]] tangles the new
+on." That is what ~writeOrWarn~ does
+in ~lilacInit~. But right afterwards [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]] tangles the new
 ~index.org~ [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:bootstrapLilac-tangle)]], and that document has root blocks for
 ~Lilac.toml~, ~Makefile~, ~.gitignore~, ~.gitattributes~, and ~.git-orderfile~ (see
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:index.org][text:index.org]] and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:index.org-after-Lilac.toml][text:index.org-after-Lilac.toml]]). Tangling overwrites all five
@@ -296,7 +296,7 @@ them exists, print all of the existing ones and exit with a failure, without
 writing anything. This replaces the skip-and-continue behavior. That behavior
 cannot work, because if we skip ~index.org~ or ~Lilac.toml~, the bootstrap then
 works on files that it did not write. Rewrite the quoted sentence accordingly, and
-[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeOrWarn][f:writeOrWarn]] can then be removed if nothing else uses it (it is exported from
+~writeOrWarn~ can then be removed if nothing else uses it (it is exported from
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Lilac.Util][module:Lilac.Util]]).
 
 Check: the reproduction exits with a failure and both files are unchanged; in

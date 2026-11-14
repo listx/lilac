@@ -146,6 +146,7 @@ import Relude
     concatMap,
     decodeUtf8,
     fail,
+    filterM,
     fmap,
     foldlM,
     forM_,
@@ -751,7 +752,24 @@ lilacServe globalOpts serveOpts = do
 
 lilacInit :: GlobalOpts -> InitOpts -> IO ()
 lilacInit globalOpts initOpts = do
-  let write p = LU.writeOrWarn (P.unsafeEncodeUtf p) --
+  let filesToWrite =
+        [ "index.org",
+          "Lilac.toml",
+          "Makefile",
+          ".gitignore",
+          ".gitattributes",
+          ".git-orderfile"
+        ]
+          <> if initOpts.onlyLocalImports
+            then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
+            else []
+  existingFiles <- filterM (D.doesPathExist . P.unsafeEncodeUtf) filesToWrite
+  unless (null existingFiles) --
+    . die
+    . intercalate "\n"
+    $ "lilac init would overwrite these existing files, so it did not write anything:"
+    : map ("  " <>) existingFiles
+  let write p = LU.writeFileRobustly (P.unsafeEncodeUtf p) --
   uuid <- nextRandom --
   when (globalOpts.verbose) $ do
     putStrLn $ "Using UUID " <> show uuid <> " for index.org"
