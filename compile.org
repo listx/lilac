@@ -104,7 +104,7 @@ import Lilac.Types
     MathFragment (meta, parentOid),
     OID,
     Object (Object, externalOids, orgDoc, symbols),
-    OrgDoc (bibPaths, cells, cslPath, glossary, headingOids, oid, pseudoEdges),
+    OrgDoc (bibPaths, cells, citations, cslPath, glossary, headingOids, oid, pseudoEdges),
     PToken
       ( PTokenLink
       ),
@@ -150,6 +150,7 @@ import Relude
     get,
     hashNub,
     intercalate,
+    isNothing,
     length,
     map,
     mapAccumL,
@@ -221,6 +222,7 @@ import System.OsPath qualified as P
 <<f:isIndexObjPath>>
 <<f:getChildPaths>>
 <<f:getCitationStyles>>
+<<f:findCitationsWithoutStyle>>
 <<f:getCitationStyle>>
 <<f:parseCitationStyle>>
 <<f:getBibliographies>>
@@ -856,6 +858,7 @@ mkArchive projectConf pathObjs = do
       brokenLinks = findBrokenLinks pathObjsNonEmpty symbols -- (ref:f:mkArchive-brokenLinks)
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty -- (ref:f:mkArchive-findDuplicateTanglePaths)
       duplicateOids = findDuplicateOids pathObjs -- (ref:f:mkArchive-findDuplicateOids)
+      citationsWithoutStyle = findCitationsWithoutStyle projectConf pathObjsNonEmpty -- (ref:f:mkArchive-findCitationsWithoutStyle)
   brokenFileLinks <- findBrokenFileLinks pathObjs
   (csls, bibs) <- getCitationDeps projectConf pathObjsNonEmpty
   if
@@ -887,6 +890,13 @@ mkArchive projectConf pathObjs = do
           <> intercalate
             "\n"
             (map showDuplicateTanglePaths duplicateTanglePaths)
+    | citationsWithoutStyle /= [] ->
+        pure
+          . Left
+          $ "Found citations without a CSL style (set citationStyle in the project configuration, or use #+cite_export):\n"
+          <> intercalate
+            "\n"
+            (map (\gPath -> "  " <> decodeGPath gPath) citationsWithoutStyle)
     | otherwise ->
         case mkGTOC pathObjs of
           Left err -> pure $ Left err
@@ -934,6 +944,9 @@ Before that, we check that no OID is used twice [[(f:mkArchive-findDuplicateOids
 (see [[id:ac9d4f4c-be76-44e0-86b4-0435663d71b6][Duplicate OID detection]]). We report this first, because a duplicate OID
 makes the other checks unreliable. It makes symbols from two different places
 look like one.
+
+We also fail for documents that have citations but no CSL style to format them
+with [[(f:mkArchive-findCitationsWithoutStyle)]] (see [[f:findCitationsWithoutStyle]]).
 
 [[(f:mkArchive-combineSymbolsAndGlossary)]] and [[(f:mkArchive-mkBacklinks)]] are the
 exceptions, and get all objects. Each document gets a negative ~GCI~ from its
@@ -2835,6 +2848,28 @@ we do a lookup into this ~Map~.
 [[(f:getCitationStyles-default-csl-path)]] inserts the default CSL path, if any,
 into the response. This is used as a fallback in [[id:7874b9c5-ceac-4820-8804-7732e29f5c60::f:prepareCitations][f:prepareCitations]] if an Org
 doc does not specify a CSL style.
+
+If a document has citations but neither of these two styles, there is nothing
+to format them with. [[id:7874b9c5-ceac-4820-8804-7732e29f5c60::f:prepareCitations][f:prepareCitations]] would then return an empty result,
+and every citation would silently disappear from the woven page.
+[[f:findCitationsWithoutStyle]] finds such documents, so that [[f:mkArchive]] can
+fail. We do this when archiving, because archiving is the first step that knows
+both places where a style can come from. One is the document, with its
+~#+cite_export~, which the parser sees. The other is the project configuration,
+with its ~citationStyle~, which ~lilac compile~ never reads.
+
+#+name: f:findCitationsWithoutStyle
+#+begin_src haskell
+findCitationsWithoutStyle :: ProjectConf -> [(GPath, Object)] -> [GPath]
+findCitationsWithoutStyle projectConf pathObjs
+  | Just _ <- projectConf.citationStyle = []
+  | otherwise =
+      [ gPath
+      | (gPath, obj) <- pathObjs,
+        not $ null obj.orgDoc.citations,
+        isNothing obj.orgDoc.cslPath
+      ]
+#+end_src
 
 [[f:makeRelativeToObjectPath]] [[(f:getCitationStyles-makeRelativeToObjectPath)]] gets a
 ~[FilePath]~ and makes them relative to the given ~GPath~ (by just combining the

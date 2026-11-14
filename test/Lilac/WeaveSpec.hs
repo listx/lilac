@@ -396,6 +396,10 @@ spec = do
         }
 
   expectCiteprocResult
+    "0400-citeproc-no-style"
+    $ Left "Found citations without a CSL style"
+
+  expectCiteprocResult
     "0400-citeproc-superscript"
     $ Right
       CP.Result

@@ -75,7 +75,7 @@ import Lilac.Types
     MathFragment (meta, parentOid),
     OID,
     Object (Object, externalOids, orgDoc, symbols),
-    OrgDoc (bibPaths, cells, cslPath, glossary, headingOids, oid, pseudoEdges),
+    OrgDoc (bibPaths, cells, citations, cslPath, glossary, headingOids, oid, pseudoEdges),
     PToken
       ( PTokenLink
       ),
@@ -121,6 +121,7 @@ import Relude
     get,
     hashNub,
     intercalate,
+    isNothing,
     length,
     map,
     mapAccumL,
@@ -275,6 +276,7 @@ mkArchive projectConf pathObjs = do
       brokenLinks = findBrokenLinks pathObjsNonEmpty symbols --
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty --
       duplicateOids = findDuplicateOids pathObjs --
+      citationsWithoutStyle = findCitationsWithoutStyle projectConf pathObjsNonEmpty --
   brokenFileLinks <- findBrokenFileLinks pathObjs
   (csls, bibs) <- getCitationDeps projectConf pathObjsNonEmpty
   if
@@ -306,6 +308,13 @@ mkArchive projectConf pathObjs = do
           <> intercalate
             "\n"
             (map showDuplicateTanglePaths duplicateTanglePaths)
+    | citationsWithoutStyle /= [] ->
+        pure
+          . Left
+          $ "Found citations without a CSL style (set citationStyle in the project configuration, or use #+cite_export):\n"
+          <> intercalate
+            "\n"
+            (map (\gPath -> "  " <> decodeGPath gPath) citationsWithoutStyle)
     | otherwise ->
         case mkGTOC pathObjs of
           Left err -> pure $ Left err
@@ -922,6 +931,16 @@ getCitationStyles projectConf pathObjs = do
       pure $ insert cslPath text m --
     Nothing -> do
       pure m
+
+findCitationsWithoutStyle :: ProjectConf -> [(GPath, Object)] -> [GPath]
+findCitationsWithoutStyle projectConf pathObjs
+  | Just _ <- projectConf.citationStyle = []
+  | otherwise =
+      [ gPath
+      | (gPath, obj) <- pathObjs,
+        not $ null obj.orgDoc.citations,
+        isNothing obj.orgDoc.cslPath
+      ]
 
 getCitationStyle :: FilePath -> IO (Text, (CP.Style (CslJson Text)))
 getCitationStyle filePath = do

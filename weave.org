@@ -5457,6 +5457,25 @@ expectCiteprocResult
       }
 #+end_src
 
+A document with citations but without any CSL style fails to archive (see
+[[id:4194fc81-a28d-451f-b4bd-f2f522b5a750::f:findCitationsWithoutStyle][f:findCitationsWithoutStyle]]), because there would be nothing to format the
+citations with.
+
+#+name: ti:0400-citeproc-no-style
+#+header: :tangle test/Lilac/WeaveSpec/0400-citeproc-no-style
+#+begin_src org
+,#+bibliography: bib.json
+
+[cite:@a]
+#+end_src
+
+#+name: t:0400-citeproc-no-style
+#+begin_src haskell
+expectCiteprocResult
+  "0400-citeproc-no-style"
+  $ Left "Found citations without a CSL style"
+#+end_src
+
 #+name: Expected citations for 0400-citeproc-basic
 #+begin_src haskell
 [ Prose
@@ -7715,6 +7734,7 @@ expectHtmlIdCollisions path expected = do
 <<t:0305-gtoc-no-root-index>>
 <<t:0306-root-relative-prefix>>
 <<t:0400-citeproc-basic>>
+<<t:0400-citeproc-no-style>>
 <<t:0400-citeproc-superscript>>
 <<t:0400-citeproc-smallcaps>>
 <<t:0400-citeproc-multiline>>

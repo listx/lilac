@@ -238,7 +238,7 @@ depended on the old behavior.
 Decision: do not allow two multi-line references on one line (disqualify all but
 the first reference).
 
-*** TODO weave: citation problems are silent
+*** DONE weave: citation problems are silent
 
 /By reading./ A citation whose key is misspelled, or a document that cites
 something while no CSL style is configured, produces no error and no warning.
@@ -267,6 +267,28 @@ citations but without a CSL style should fail to weave.
 
 Decision: a document with citations but without a CSL style should fail to
 weave. Actually it should fail to parse (fail fast).
+
+It's unclear how to do this, because we can't fail to parse as things are. A
+document can get its style in two ways: from its own ~#+cite_export~, or from ~citationStyle~ in
+~Lilac.toml~ (the fallback in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:prepareCitations][f:prepareCitations]]). The parser (~lilac compile~)
+only sees the first one, because it never reads ~Lilac.toml~. So these are the
+options:
+
+  1) Fail in ~lilac archive~. [[id:fb503792-b075-4bd2-a215-8e64b9ee6cb4::f:mkArchive][f:mkArchive]] has the project configuration
+     and every document. It is the first step that knows both. It already reads
+     the styles (in [[id:4194fc81-a28d-451f-b4bd-f2f522b5a750::f:getCitationStyles][f:getCitationStyles]]) and already fails on broken links. With
+     ~make~ it runs before tangling and weaving, so it fails almost as early as
+     parsing would. This is what we recommend.
+
+  2) Fail to parse a document that has citations but no ~#+cite_export~. This
+     breaks every project that sets ~citationStyle~ in ~Lilac.toml~ instead,
+     unless they remove ~citationStyle~.
+
+  3) Make ~lilac compile~ read ~Lilac.toml~ too, so that the parser can see
+     ~citationStyle~. Then ~compile~ needs a project configuration, as ~archive~,
+     ~weave~, and ~lint~ already do.
+
+Decision: option 1, fail in ~lilac archive~ (see [[id:4194fc81-a28d-451f-b4bd-f2f522b5a750::f:findCitationsWithoutStyle][f:findCitationsWithoutStyle]]).
 
 ** Bugs: errors and data loss
 
