@@ -7887,7 +7887,12 @@ headingParser = do
   when (pState.activeRichBlock /= "") $ do
     MP.setOffset o
     fail "headings are not allowed inside rich blocks"
+  propsOffset <- MP.getOffset
   props <- propertiesDrawerParser
+  forM_ (lookup "ID" props) $ \headingOidText ->
+    when (isNothing $ Lilac.Types.fromText headingOidText) $ do
+      MP.setOffset propsOffset
+      fail $ "heading ID " <> show headingOidText <> " is not a UUID" -- (ref:f:headingParser-validate-id)
   let maybeHeadingOid = lookup "ID" props
       newHeadingSection = genSectionNumber lenStars pState.headingSectionNumber
       newHeadingOidStack =
@@ -7930,6 +7935,13 @@ extensions]]).
 We also fail if we try to nest the heading too much in
 [[f:failIfHeadingNestsWithoutDirectParent]]. See [[ti:0004-headings-cannot-skip-level]]
 for an example.
+
+A heading's ~:ID:~ must be a UUID [[(f:headingParser-validate-id)]], just like the
+document ID in [[f:docMetaParser]], because that is what [[id:5df15f17-c630-4ddf-bade-66084c430a07::newtype:OID][newtype:OID]] holds. Org mode
+itself allows other IDs, so here we deviate from Org. But the alternative would
+be worse. If we ignored the ID of a heading, the heading would not be a link
+target. Every link to it would then fail as a broken link, and that error
+points at the link instead of at the ID that is wrong. See [[ti:0004-headings-id-not-uuid]].
 
 #+name: f:failIfHeadingNestsWithoutDirectParent
 #+begin_src haskell
@@ -8250,6 +8262,25 @@ shouldFailWithMessage
   "0004-headings-cannot-skip-level"
   "headings may not skip levels (expected to see level 1 or 2, not 4)"
   35
+#+end_src
+
+A heading's ~:ID:~ must be a UUID.
+
+#+name: ti:0004-headings-id-not-uuid
+#+header: :tangle test/Lilac/ParseSpec/0004-headings-id-not-uuid
+#+begin_src org
+,* a
+:PROPERTIES:
+:ID:       not-a-uuid
+:END:
+#+end_src
+
+#+name: t:0004-headings-id-not-uuid
+#+begin_src haskell
+shouldFailWithMessage
+  "0004-headings-id-not-uuid"
+  "heading ID \"not-a-uuid\" is not a UUID"
+  4
 #+end_src
 
 * Drawers
@@ -14943,6 +14974,7 @@ Below are all of the individual test cases.
 <<t:0004-headings-limited>>
 <<t:0004-headings-prohibited>>
 <<t:0004-headings-cannot-skip-level>>
+<<t:0004-headings-id-not-uuid>>
 <<t:Generate headings>>
 <<t:Generate Org ID stack>>
 <<t:0004-properties-drawer-empty>>

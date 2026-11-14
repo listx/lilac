@@ -329,6 +329,11 @@ spec = do
     "headings may not skip levels (expected to see level 1 or 2, not 4)"
     35
 
+  shouldFailWithMessage
+    "0004-headings-id-not-uuid"
+    "heading ID \"not-a-uuid\" is not a UUID"
+    4
+
   describe "genSectionNumber" $ do
     it "gets the base case" $ do
       L.genSectionNumber 2 [] `shouldBe` [1, 0]

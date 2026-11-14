@@ -600,7 +600,12 @@ headingParser = do
   when (pState.activeRichBlock /= "") $ do
     MP.setOffset o
     fail "headings are not allowed inside rich blocks"
+  propsOffset <- MP.getOffset
   props <- propertiesDrawerParser
+  forM_ (lookup "ID" props) $ \headingOidText ->
+    when (isNothing $ Lilac.Types.fromText headingOidText) $ do
+      MP.setOffset propsOffset
+      fail $ "heading ID " <> show headingOidText <> " is not a UUID" --
   let maybeHeadingOid = lookup "ID" props
       newHeadingSection = genSectionNumber lenStars pState.headingSectionNumber
       newHeadingOidStack =
