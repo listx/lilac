@@ -1,5 +1,6 @@
 module Lilac.Weave
   ( citationWarnings,
+    findHtmlIdCollisions,
     isGtocAncestor,
     prepareCitations,
     renderAsText,
@@ -619,6 +620,41 @@ getLinkAnchor maybeLCI = \case
        in toSafeHtmlId ref
     Nothing -> ""
   CCommand {} -> ""
+
+findHtmlIdCollisions :: Object -> [(Text, [Text])]
+findHtmlIdCollisions object =
+  filter (\(_, sources) -> length sources > 1)
+    . M.toList
+    . M.fromListWith (flip (<>))
+    $ map (\(anchor, source) -> (anchor, [source])) anchors
+  where
+    anchors =
+      filter (\(anchor, _) -> not $ T.null anchor) cellAnchors
+        <> lineLabelAnchors
+    cellAnchors =
+      [ (getLinkAnchor (Just lci) cell, describeCell cell)
+      | (lci, cell) <- zip (map LCI [0 :: Int ..]) object.orgDoc.cells,
+        not $ isRichBlockEnd cell --
+      ]
+    isRichBlockEnd = \case
+      CRichBlock richBlock | RBEnd <- richBlock.marker -> True
+      _ -> False
+    lineLabelAnchors =
+      map
+        (\name -> ("ll-" <> toSafeHtmlId name, "line label " <> name))
+        $ keys object.orgDoc.lineLabels
+    describeCell :: Cell -> Text
+    describeCell = \case
+      CHeading heading -> "heading " <> show (getProseContents heading.body)
+      CBlock block -> "block " <> describeName block.meta
+      CRichBlock richBlock -> "rich block " <> describeName richBlock.meta
+      CMathFragment mathFragment -> "equation " <> describeName mathFragment.meta
+      CFigure figure -> "figure " <> describeName figure.meta
+      CTable table -> "table " <> describeName table.meta
+      CFootnote footnote -> "footnote " <> show footnote.name
+      _ -> "cell"
+    describeName :: Map Text Text -> Text
+    describeName meta = maybe "(unnamed)" show $ lookup "name" meta
 
 lciAttrs :: LCI -> [Attributes]
 lciAttrs lci = [id_ ("c-" <> T.show lci.unLCI), class_ "cell-idx"]

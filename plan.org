@@ -424,6 +424,20 @@ Decision: just fail the weave if we detect that multiple different things will
 resolve to the same HTML ~id~ attribute. Actually, bonus points if we can detect
 this during parsing.
 
+We fixed this for weaving. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] fails before writing any HTML if
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]] finds cell anchors or line label IDs that collide. We
+don't check the duplicate link IDs from [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLink][f:weaveLink]], because Lilac's own
+documents have them, and nothing links to them. For example, every citation
+link has the ID ~linkNumber--1~.
+
+This item is still open, because we haven't done the parse-time check (the
+"bonus points" part). The parser cannot compute the anchors, because
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLinkAnchor][f:getLinkAnchor]] and [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:toSafeHtmlId][f:toSafeHtmlId]] live in ~Lilac.Weave~, which imports
+~Lilac.Parse~. For a parse-time check, we would move these two functions and
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]] into ~Lilac.Types~, and run the check at the end of
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:orgDocParser][f:orgDocParser]]. Then ~lilac compile~ would fail, and we could drop the check in
+weaving. We still need to decide whether that move is worth it.
+
 *** DONE parse: a backslash followed by a space inside ~code~ or =verbatim= is a parse error
 
 /Reproduced./ ~escapedSymbol~ in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:verbatimCodeParser][f:verbatimCodeParser]] consumes the backslash and

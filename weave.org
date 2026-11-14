@@ -49,6 +49,7 @@ This module is responsible for generating the HTML from a [[id:25827c17-2015-434
 #+begin_src haskell
 module Lilac.Weave
   ( citationWarnings,
+    findHtmlIdCollisions,
     isGtocAncestor,
     prepareCitations,
     renderAsText,
@@ -416,6 +417,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:weaveDocMeta>>
 <<f:weaveHeading>>
 <<f:getLinkAnchor>>
+<<f:findHtmlIdCollisions>>
 <<f:lciAttrs>>
 <<f:wrapWith>>
 <<f:wrapWithDiv>>
@@ -1865,6 +1867,93 @@ weaveExpect
   [ "<p id=\"eq-first\">",
     "<a href=\"#eq-first\""
   ]
+#+end_src
+
+*** Colliding anchors
+
+[[f:toSafeHtmlId]] replaces every character it does not keep with a dash, so
+different names can end up as the same anchor. Blocks named ~a b~, ~a-b~, and ~a+b~
+all get the anchor ~b-a-b~. Names written in a non-Latin script lose every
+character. The same goes for line labels, because we make their ~id~ from their
+name too (see [[(line label self-link)]]). Two elements with the same ~id~ break every link to
+the second one, because the browser jumps to the first.
+
+You may think that we could make the anchors unique, for example by appending
+a hash of the original name. However, that makes them harder to read. It would
+also change anchors that people may already link to from outside. Instead, we
+use [[f:findHtmlIdCollisions]] to find out whether any anchors in a document
+collide, and refuse to weave if they do (see [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]]). The author can
+then fix it by renaming one of the two things.
+
+#+name: f:findHtmlIdCollisions
+#+begin_src haskell
+findHtmlIdCollisions :: Object -> [(Text, [Text])]
+findHtmlIdCollisions object =
+  filter (\(_, sources) -> length sources > 1)
+    . M.toList
+    . M.fromListWith (flip (<>))
+    $ map (\(anchor, source) -> (anchor, [source])) anchors
+  where
+    anchors =
+      filter (\(anchor, _) -> not $ T.null anchor) cellAnchors
+        <> lineLabelAnchors
+    cellAnchors =
+      [ (getLinkAnchor (Just lci) cell, describeCell cell)
+      | (lci, cell) <- zip (map LCI [0 :: Int ..]) object.orgDoc.cells,
+        not $ isRichBlockEnd cell -- (ref:f:findHtmlIdCollisions-RBEnd)
+      ]
+    isRichBlockEnd = \case
+      CRichBlock richBlock | RBEnd <- richBlock.marker -> True
+      _ -> False
+    lineLabelAnchors =
+      map
+        (\name -> ("ll-" <> toSafeHtmlId name, "line label " <> name))
+        $ keys object.orgDoc.lineLabels
+    describeCell :: Cell -> Text
+    describeCell = \case
+      CHeading heading -> "heading " <> show (getProseContents heading.body)
+      CBlock block -> "block " <> describeName block.meta
+      CRichBlock richBlock -> "rich block " <> describeName richBlock.meta
+      CMathFragment mathFragment -> "equation " <> describeName mathFragment.meta
+      CFigure figure -> "figure " <> describeName figure.meta
+      CTable table -> "table " <> describeName table.meta
+      CFootnote footnote -> "footnote " <> show footnote.name
+      _ -> "cell"
+    describeName :: Map Text Text -> Text
+    describeName meta = maybe "(unnamed)" show $ lookup "name" meta
+#+end_src
+
+The result lists each anchor that is used more than once, together with a
+description of every element that uses it. This way, the error message can
+point at the names to change. We skip the cells that end a rich block
+[[(f:findHtmlIdCollisions-RBEnd)]]. Only the start of a rich block gets an ~id~ (see
+[[f:weaveRichBlock]]), and the end has no metadata to make an anchor from.
+[[t:0300-weave-colliding-anchors]] checks this.
+
+#+name: ti:0300-weave-colliding-anchors
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-colliding-anchors
+#+begin_src org
+,#+name: a b
+,#+begin_src txt
+1
+,#+end_src
+
+,#+name: a-b
+,#+begin_src txt
+2
+,#+end_src
+
+,#+name: c
+,#+begin_src txt
+3
+,#+end_src
+#+end_src
+
+#+name: t:0300-weave-colliding-anchors
+#+begin_src haskell
+expectHtmlIdCollisions
+  "0300-weave-colliding-anchors"
+  [("b-a-b", ["block \"a b\"", "block \"a-b\""])]
 #+end_src
 
 ** Numeric cell indexes
@@ -7427,6 +7516,7 @@ spec = do
 <<f:weaveExpect>>
 <<f:getCiteprocResultFromPath>>
 <<f:expectCiteprocResult>>
+<<f:expectHtmlIdCollisions>>
 #+end_src
 
 [[f:getWovenFromPath]] weaves the given Org file to a =Text=, by first compiling
@@ -7587,6 +7677,28 @@ expectCiteprocResult path expected = do
             result `shouldBe` expected
 #+end_src
 
+[[f:expectHtmlIdCollisions]] parses the given Org doc and checks the result of
+[[f:findHtmlIdCollisions]] for it.
+
+#+name: f:expectHtmlIdCollisions
+#+begin_src haskell
+expectHtmlIdCollisions :: FilePath -> [(Text, [Text])] -> Spec
+expectHtmlIdCollisions path expected = do
+  inputOrgFile <- runIO $ LU.readFrom "test/Lilac/WeaveSpec/" path
+  let parseResult =
+        MP.runParser
+          (runStateT LP.orgDocParser defaultOrgParserState)
+          path
+          (nilOidOrgDocPrefix <> inputOrgFile)
+  describe path $ do
+    case parseResult of
+      Left errBundle ->
+        it "programmer error" . expectationFailure $ MP.errorBundlePretty errBundle
+      Right (orgDoc, _) ->
+        it "finds colliding anchors" $ do
+          LW.findHtmlIdCollisions (LC.mkObject orgDoc) `shouldBe` expected
+#+end_src
+
 ** All test cases
 
 #+name: All test cases
@@ -7595,6 +7707,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-lists>>
 <<t:0300-weave-block-unknown-language>>
 <<t:0300-weave-named-unnumbered-equations>>
+<<t:0300-weave-colliding-anchors>>
 <<t:0300-weave-table-text-align-marking-column>>
 <<t:0300-weave-figure-alt>>
 <<t:0300-weave-footnote-anchor>>

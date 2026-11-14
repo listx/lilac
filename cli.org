@@ -1272,6 +1272,10 @@ read the project configuration when there are archives to weave
 This way ~--write-css~ and ~--write-js~ also work in a directory without a
 ~Lilac.toml~.
 
+Before weaving an archive, we check all of its documents for elements that would
+get the same HTML ~id~ [[(f:lilacWeave-collisions)]] (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]]). If there are any, we fail without writing any HTML.
+
 #+name: f:lilacWeave
 #+begin_src haskell
 lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
@@ -1306,6 +1310,21 @@ lilacWeave globalOpts weaveOpts = do
           rootRelativePrefix <-
             encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
           putStrLn $ "Weaving " <> fp
+          let collisions =
+                [ "  "
+                    <> decodeGPath objPath
+                    <> ": "
+                    <> T.unpack anchor
+                    <> " is used by "
+                    <> T.unpack (T.intercalate ", " sources)
+                | (objPath, obj) <- M.toList archive.objects,
+                  (anchor, sources) <- LW.findHtmlIdCollisions obj -- (ref:f:lilacWeave-collisions)
+                ]
+          unless (null collisions)
+            . die
+            . intercalate "\n"
+            $ "Found HTML ids used by more than one element (rename one of them):"
+            : collisions
           sequence_
             $ M.foldlWithKey'
               ( weaveToDisk

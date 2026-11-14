@@ -665,6 +665,21 @@ lilacWeave globalOpts weaveOpts = do
           rootRelativePrefix <-
             encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
           putStrLn $ "Weaving " <> fp
+          let collisions =
+                [ "  "
+                    <> decodeGPath objPath
+                    <> ": "
+                    <> T.unpack anchor
+                    <> " is used by "
+                    <> T.unpack (T.intercalate ", " sources)
+                | (objPath, obj) <- M.toList archive.objects,
+                  (anchor, sources) <- LW.findHtmlIdCollisions obj --
+                ]
+          unless (null collisions)
+            . die
+            . intercalate "\n"
+            $ "Found HTML ids used by more than one element (rename one of them):"
+            : collisions
           sequence_
             $ M.foldlWithKey'
               ( weaveToDisk

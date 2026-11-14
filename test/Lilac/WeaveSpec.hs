@@ -126,6 +126,10 @@ spec = do
       "<a href=\"#eq-first\""
     ]
 
+  expectHtmlIdCollisions
+    "0300-weave-colliding-anchors"
+    [("b-a-b", ["block \"a b\"", "block \"a-b\""])]
+
   weaveExpect
     "0300-weave-table-text-align-marking-column"
     [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
@@ -902,3 +906,19 @@ expectCiteprocResult path expected = do
       | otherwise ->
           it "unexpected type mismatch" $ do
             result `shouldBe` expected
+
+expectHtmlIdCollisions :: FilePath -> [(Text, [Text])] -> Spec
+expectHtmlIdCollisions path expected = do
+  inputOrgFile <- runIO $ LU.readFrom "test/Lilac/WeaveSpec/" path
+  let parseResult =
+        MP.runParser
+          (runStateT LP.orgDocParser defaultOrgParserState)
+          path
+          (nilOidOrgDocPrefix <> inputOrgFile)
+  describe path $ do
+    case parseResult of
+      Left errBundle ->
+        it "programmer error" . expectationFailure $ MP.errorBundlePretty errBundle
+      Right (orgDoc, _) ->
+        it "finds colliding anchors" $ do
+          LW.findHtmlIdCollisions (LC.mkObject orgDoc) `shouldBe` expected
