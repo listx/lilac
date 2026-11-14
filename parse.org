@@ -2408,6 +2408,12 @@ to stylize a single tilde with the code style. The disadvantage is that we have
 to always escape a backslash ~\\~ if we want just a single backslash without doing
 any escaping.
 
+There is one exception. A backslash followed by whitespace stands for itself
+[[(verbatimCodeParser-lone-backslash)]], because there is nothing there that it
+could escape. This way, you can write a shell line continuation, or a Windows
+path with a space in it, in code style as is. Otherwise it would fail to parse.
+See [[ti:0005-styled-strings-escaping-backslash-space]].
+
 #+name: f:verbatimCodeParser
 #+begin_src haskell
 verbatimCodeParser :: StyleMask -> OrgParser Text
@@ -2423,11 +2429,12 @@ verbatimCodeParser styleMask = do
     escapedSymbol :: OrgParser Text
     escapedSymbol = do
       _ <- char '\\'
-      c <- MP.satisfy (\c -> not $ isSpace c)
-      if
-        | isVerbatim styleMask && c `elem` ['=', '\\'] -> pure $ T.singleton c
-        | isCode styleMask && c `elem` ['~', '\\'] -> pure $ T.singleton c
-        | otherwise -> pure $ "\\" <> T.singleton c
+      MP.option "\\" $ do
+        c <- MP.satisfy (\c -> not $ isSpace c) -- (ref:verbatimCodeParser-lone-backslash)
+        if
+          | isVerbatim styleMask && c `elem` ['=', '\\'] -> pure $ T.singleton c
+          | isCode styleMask && c `elem` ['~', '\\'] -> pure $ T.singleton c
+          | otherwise -> pure $ "\\" <> T.singleton c
     isNotClosingOrEscape c
       | isVerbatim styleMask = c /= '=' && c /= '\\'
       | otherwise = c /= '~' && c /= '\\'
@@ -3080,6 +3087,30 @@ shouldParseWith
         ptext "\\(" [Code]
       ]
 ]
+#+end_src
+
+[[ti:0005-styled-strings-escaping-backslash-space]] checks that a backslash
+followed by a space stands for itself in both styles.
+
+#+name: ti:0005-styled-strings-escaping-backslash-space
+#+header: :tangle test/Lilac/ParseSpec/0005-styled-strings-escaping-backslash-space
+#+begin_src org
+~a \ b~ =c:\ d=
+#+end_src
+
+#+name: t:0005-styled-strings-escaping-backslash-space
+#+begin_src haskell
+shouldParseWith
+  "0005-styled-strings-escaping-backslash-space"
+  $ nilOrgDoc
+    [ CParagraph
+        $ Prose
+          [ ptext "a \\ b" [Code],
+            ptext " " [],
+            ptext "c:\\ d" [Verbatim]
+          ]
+    ]
+    []
 #+end_src
 
 * Links
@@ -14878,6 +14909,7 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-verbatim-precedence>>
 <<t:0005-styled-strings-verbatim>>
 <<t:0005-styled-strings-escaping>>
+<<t:0005-styled-strings-escaping-backslash-space>>
 <<t:0006-links-inside-parentheses>>
 <<t:0006-links-nonlink>>
 <<t:0006-links-slashSeparatedWords>>

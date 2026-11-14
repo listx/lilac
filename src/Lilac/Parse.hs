@@ -928,11 +928,12 @@ verbatimCodeParser styleMask = do
     escapedSymbol :: OrgParser Text
     escapedSymbol = do
       _ <- char '\\'
-      c <- MP.satisfy (\c -> not $ isSpace c)
-      if
-        | isVerbatim styleMask && c `elem` ['=', '\\'] -> pure $ T.singleton c
-        | isCode styleMask && c `elem` ['~', '\\'] -> pure $ T.singleton c
-        | otherwise -> pure $ "\\" <> T.singleton c
+      MP.option "\\" $ do
+        c <- MP.satisfy (\c -> not $ isSpace c) --
+        if
+          | isVerbatim styleMask && c `elem` ['=', '\\'] -> pure $ T.singleton c
+          | isCode styleMask && c `elem` ['~', '\\'] -> pure $ T.singleton c
+          | otherwise -> pure $ "\\" <> T.singleton c
     isNotClosingOrEscape c
       | isVerbatim styleMask = c /= '=' && c /= '\\'
       | otherwise = c /= '~' && c /= '\\'

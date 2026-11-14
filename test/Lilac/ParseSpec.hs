@@ -730,6 +730,18 @@ spec = do
       []
 
   shouldParseWith
+    "0005-styled-strings-escaping-backslash-space"
+    $ nilOrgDoc
+      [ CParagraph
+          $ Prose
+            [ ptext "a \\ b" [Code],
+              ptext " " [],
+              ptext "c:\\ d" [Verbatim]
+            ]
+      ]
+      []
+
+  shouldParseWith
     "0006-links-inside-parentheses"
     $ nilOrgDoc
       [ CParagraph
