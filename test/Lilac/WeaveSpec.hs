@@ -141,7 +141,6 @@ spec = do
     it "escapes each UTF-8 byte" $ do
       LW.encodeHtmlIdPart "é" `shouldBe` "_C3_A9"
 
-  expectHtmlIdCollisions "0300-weave-colliding-anchors" []
   weaveExpect
     "0300-weave-colliding-anchors"
     [ "id=\"b-a_20b\"",
@@ -916,6 +915,8 @@ weaveExpect path needles = do
       Right haystack -> do
         let (name, expectations) = searchOrderedNeedles haystack needles
         it name $ sequence_ expectations
+        it "has unique HTML ids" $ do
+          LW.findDuplicateHtmlIds haystack `shouldBe` [] --
       Left errMsg -> it "programmer error" $ expectationFailure errMsg
 
 getCiteprocResultFromPath :: FilePath -> IO (Either String (CP.Result Prose))
@@ -961,19 +962,3 @@ expectCiteprocResult path expected = do
       | otherwise ->
           it "unexpected type mismatch" $ do
             result `shouldBe` expected
-
-expectHtmlIdCollisions :: FilePath -> [(Text, [Text])] -> Spec
-expectHtmlIdCollisions path expected = do
-  inputOrgFile <- runIO $ LU.readFrom "test/Lilac/WeaveSpec/" path
-  let parseResult =
-        MP.runParser
-          (runStateT LP.orgDocParser defaultOrgParserState)
-          path
-          (nilOidOrgDocPrefix <> inputOrgFile)
-  describe path $ do
-    case parseResult of
-      Left errBundle ->
-        it "programmer error" . expectationFailure $ MP.errorBundlePretty errBundle
-      Right (orgDoc, _) ->
-        it "finds colliding anchors" $ do
-          LW.findHtmlIdCollisions (LC.mkObject orgDoc) `shouldBe` expected

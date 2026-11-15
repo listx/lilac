@@ -50,7 +50,7 @@ This module is responsible for generating the HTML from a [[id:25827c17-2015-434
 module Lilac.Weave
   ( citationWarnings,
     encodeHtmlIdPart,
-    findHtmlIdCollisions,
+    findDuplicateHtmlIds,
     isGtocAncestor,
     prepareCitations,
     renderAsText,
@@ -429,7 +429,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:getLineLabelAnchor>>
 <<f:getBibRefAnchor>>
 <<f:getChildLinkId>>
-<<f:findHtmlIdCollisions>>
+<<f:findDuplicateHtmlIds>>
 <<f:lciAttrs>>
 <<f:wrapWith>>
 <<f:wrapWithDiv>>
@@ -2030,55 +2030,37 @@ weaveExpect
 
 With [[f:encodeHtmlIdPart]] and the tags above, two different elements cannot get
 the same anchor. Blocks named ~a b~, ~a-b~, and ~a+b~ get ~b-a_20b~, ~b-a-b~, and
-~b-a_2Bb~. Still, a mistake in the weaver, such as a new kind of ~id~ that does
-not follow the rule, would break links without anyone noticing. So we keep a
-check as a safety net. [[f:findHtmlIdCollisions]] finds the anchors in a
-document that are used more than once, and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] refuses to weave if there are
-any. Such a collision is a bug in Lilac, not something the author has to fix.
+~b-a_2Bb~. We weave some elements more than once on the same page, such as a
+heading in the table of contents, or a glossary definition in the collected
+glossary. We weave those copies without IDs (see [[f:withoutHtmlIds]]).
 
-#+name: f:findHtmlIdCollisions
+Still, a mistake in the weaver would break links without anyone noticing. Such
+a mistake could be a new kind of ~id~ that does not follow the rule, or a new
+kind of copy that keeps its IDs. So we keep a check as a safety net.
+
+You may think that we could predict the IDs from the document. However, that
+would repeat the logic of the weaver, and it could miss what the weaver gets
+wrong. So [[f:findDuplicateHtmlIds]] looks at the woven page itself instead. It
+collects the value of every ~id~ attribute (see [[f:htmlIdStart]]), and returns the
+ones that appear more than once. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] refuses to write any HTML if a
+page has such an ~id~. Such an ~id~ is a bug in Lilac, not something that the
+author has to fix.
+
+#+name: f:findDuplicateHtmlIds
 #+begin_src haskell
-findHtmlIdCollisions :: Object -> [(Text, [Text])]
-findHtmlIdCollisions object =
-  filter (\(_, sources) -> length sources > 1)
-    . M.toList
-    . M.fromListWith (flip (<>))
-    $ map (\(anchor, source) -> (anchor, [source])) anchors
+findDuplicateHtmlIds :: Text -> [Text]
+findDuplicateHtmlIds html =
+  M.keys
+    . M.filter (> 1)
+    . M.fromListWith (+)
+    . map (\(_, rest) -> (getIdValue rest, 1 :: Int))
+    $ T.breakOnAll htmlIdStart html
   where
-    anchors =
-      filter (\(anchor, _) -> not $ T.null anchor) cellAnchors
-        <> lineLabelAnchors
-    cellAnchors =
-      [ (getLinkAnchor (Just lci) cell, describeCell cell)
-      | (lci, cell) <- zip (map LCI [0 :: Int ..]) object.orgDoc.cells,
-        not $ isRichBlockEnd cell -- (ref:f:findHtmlIdCollisions-RBEnd)
-      ]
-    isRichBlockEnd = \case
-      CRichBlock richBlock | RBEnd <- richBlock.marker -> True
-      _ -> False
-    lineLabelAnchors =
-      map
-        (\name -> (getLineLabelAnchor name, "line label " <> name))
-        $ keys object.orgDoc.lineLabels
-    describeCell :: Cell -> Text
-    describeCell = \case
-      CHeading heading -> "heading " <> show (getProseContents heading.body)
-      CBlock block -> "block " <> describeName block.meta
-      CRichBlock richBlock -> "rich block " <> describeName richBlock.meta
-      CMathFragment mathFragment -> "equation " <> describeName mathFragment.meta
-      CFigure figure -> "figure " <> describeName figure.meta
-      CTable table -> "table " <> describeName table.meta
-      CFootnote footnote -> "footnote " <> show footnote.name
-      _ -> "cell"
-    describeName :: Map Text Text -> Text
-    describeName meta = maybe "(unnamed)" show $ lookup "name" meta
+    getIdValue = T.takeWhile (/= '"') . T.drop (T.length htmlIdStart)
 #+end_src
 
-The result lists each anchor that is used more than once, together with a
-description of every element that uses it. This way, the error message can
-point at the names to change. We skip the cells that end a rich block
-[[(f:findHtmlIdCollisions-RBEnd)]]. Only the start of a rich block gets an ~id~ (see
-[[f:weaveRichBlock]]), and the end has no metadata to make an anchor from.
+The test helper [[f:weaveExpect]] runs this check on every page that the weave
+tests produce, so all of them check that the IDs are unique.
 
 [[ti:0300-weave-colliding-anchors]] has pairs of elements whose anchors would be
 easy to confuse: blocks named ~a b~ and ~a-b~, the third anonymous block and a block
@@ -2143,7 +2125,6 @@ c
 
 #+name: t:0300-weave-colliding-anchors
 #+begin_src haskell
-expectHtmlIdCollisions "0300-weave-colliding-anchors" []
 weaveExpect
   "0300-weave-colliding-anchors"
   [ "id=\"b-a_20b\"",
@@ -7942,7 +7923,6 @@ spec = do
 <<f:weaveExpect>>
 <<f:getCiteprocResultFromPath>>
 <<f:expectCiteprocResult>>
-<<f:expectHtmlIdCollisions>>
 #+end_src
 
 [[f:getWovenFromPath]] weaves the given Org file to a =Text=, by first compiling
@@ -8030,7 +8010,9 @@ complicated haystack (with nested structures) and we only want to check some
 key structures within it.
 
 [[f:weaveExpect]] takes a path to an Org file and the list of expected substrings
-inside the woven result.
+inside the woven result. It also checks that no HTML ~id~ appears twice in the
+result [[(f:weaveExpect-unique-ids)]] (see [[f:findDuplicateHtmlIds]]), so every weave test
+also checks this.
 
 #+name: f:weaveExpect
 #+begin_src haskell
@@ -8042,6 +8024,8 @@ weaveExpect path needles = do
       Right haystack -> do
         let (name, expectations) = searchOrderedNeedles haystack needles
         it name $ sequence_ expectations
+        it "has unique HTML ids" $ do
+          LW.findDuplicateHtmlIds haystack `shouldBe` [] -- (ref:f:weaveExpect-unique-ids)
       Left errMsg -> it "programmer error" $ expectationFailure errMsg
 #+end_src
 
@@ -8101,28 +8085,6 @@ expectCiteprocResult path expected = do
       | otherwise ->
           it "unexpected type mismatch" $ do
             result `shouldBe` expected
-#+end_src
-
-[[f:expectHtmlIdCollisions]] parses the given Org doc and checks the result of
-[[f:findHtmlIdCollisions]] for it.
-
-#+name: f:expectHtmlIdCollisions
-#+begin_src haskell
-expectHtmlIdCollisions :: FilePath -> [(Text, [Text])] -> Spec
-expectHtmlIdCollisions path expected = do
-  inputOrgFile <- runIO $ LU.readFrom "test/Lilac/WeaveSpec/" path
-  let parseResult =
-        MP.runParser
-          (runStateT LP.orgDocParser defaultOrgParserState)
-          path
-          (nilOidOrgDocPrefix <> inputOrgFile)
-  describe path $ do
-    case parseResult of
-      Left errBundle ->
-        it "programmer error" . expectationFailure $ MP.errorBundlePretty errBundle
-      Right (orgDoc, _) ->
-        it "finds colliding anchors" $ do
-          LW.findHtmlIdCollisions (LC.mkObject orgDoc) `shouldBe` expected
 #+end_src
 
 ** All test cases

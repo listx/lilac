@@ -192,12 +192,12 @@ import Relude
     readMaybe,
     reverse,
     runStateT,
-    sequence_,
     show,
     sort,
     stderr,
     takeMVar,
     toString,
+    uncurry,
     unless,
     when,
     ($),
@@ -241,7 +241,7 @@ import Toml.Schema
 <<f:lilacTangle>>
 <<f:tangle>>
 <<f:lilacWeave>>
-<<f:weaveToDisk>>
+<<f:weavePage>>
 <<f:lilacJs>>
 <<f:lilacServe>>
 <<f:lilacInit>>
@@ -1275,11 +1275,12 @@ read the project configuration when there are archives to weave
 This way ~--write-css~ and ~--write-js~ also work in a directory without a
 ~Lilac.toml~.
 
-Before weaving an archive, we check all of its documents for elements that would
-get the same HTML ~id~ [[(f:lilacWeave-collisions)]] (see
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]]). If there are any, we fail without writing any HTML.
+We weave all pages of an archive before writing any of them, and check each page
+for HTML ~id~ values that appear more than once [[(f:lilacWeave-duplicate-ids)]] (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]]). If there are any, we fail without writing any HTML.
 The way the weaver makes IDs should rule this out, so the message says that
-this is a bug in Lilac.
+this is a bug in Lilac. Keeping all pages in memory at once is fine, because
+they are only a few hundred kilobytes each.
 
 #+name: f:lilacWeave
 #+begin_src haskell
@@ -1315,77 +1316,69 @@ lilacWeave globalOpts weaveOpts = do
           rootRelativePrefix <-
             encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
           putStrLn $ "Weaving " <> fp
-          let collisions =
-                [ "  "
-                    <> decodeGPath objPath
-                    <> ": "
-                    <> T.unpack anchor
-                    <> " is used by "
-                    <> T.unpack (T.intercalate ", " sources)
-                | (objPath, obj) <- M.toList archive.objects,
-                  (anchor, sources) <- LW.findHtmlIdCollisions obj -- (ref:f:lilacWeave-collisions)
+          pages <-
+            mapM
+              (uncurry $ weavePage projectConf outDir' rootRelativePrefix archive)
+              $ M.toList archive.objects
+          let duplicates =
+                [ "  " <> pageFp <> ": " <> T.unpack htmlId
+                | (pageFp, _, html) <- pages,
+                  htmlId <- LW.findDuplicateHtmlIds html -- (ref:f:lilacWeave-duplicate-ids)
                 ]
-          unless (null collisions)
+          unless (null duplicates)
             . die
             . intercalate "\n"
             $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
-            : collisions
-          sequence_
-            $ M.foldlWithKey'
-              ( weaveToDisk
-                  projectConf
-                  outDir'
-                  rootRelativePrefix
-                  archive
-              )
-              []
-              archive.objects
+            : duplicates
+          forM_ pages $ \(_, outPath, html) -> LU.writeFileRobustly outPath html
           putStrLn "Finished weaving."
 #+end_src
 
-Weaving to disk is used when we want to choose where to write the HTML. It's
+[[f:weavePage]] weaves one object into the HTML of its page, and returns the page
+together with where to write it (and the path of the object, for messages). It's
 just a thin wrapper around [[id:891f2674-2be9-4e63-b0f8-7ca43f1354fb::f:weaveObject][f:weaveObject]] which does most of the work.
+It does not write the page itself, because [[f:lilacWeave]] first checks all pages
+for duplicate IDs [[(f:lilacWeave-duplicate-ids)]], and writes none of them if it
+finds any.
 
-#+name: f:weaveToDisk
+#+name: f:weavePage
 #+begin_src haskell
-weaveToDisk ::
+weavePage ::
   ProjectConf ->
   GPath ->
   GPath ->
   Archive ->
-  [IO ()] ->
   GPath ->
   Object ->
-  [IO ()]
-weaveToDisk projectConf outDir rootRelativePrefix archive acc objPath obj =
+  IO (FilePath, P.OsPath, Text)
+weavePage projectConf outDir rootRelativePrefix archive objPath obj = do
   let fp = decodeGPath objPath
       ext = P.unsafeEncodeUtf "html"
       outPath = P.replaceExtension (P.unsafeEncodeUtf fp) ext
-      action = do
-        outDirOsPath <- P.encodeUtf $ decodeGPath outDir
-        result <- LW.prepareCitations projectConf objPath obj archive
-        forM_ (LW.citationWarnings obj result) $ \warning ->
-          T.hPutStrLn stderr $ "warning: " <> T.pack fp <> ": " <> warning -- (ref:f:weaveToDisk-citationWarnings)
-        let weaveConf =
-              WeaveConf
-                { projectConf = projectConf,
-                  archive = archive,
-                  originObjectPath = objPath,
-                  rootRelativePrefix = rootRelativePrefix,
-                  citeprocResult = result
-                }
-            outPathFinal = P.combine outDirOsPath outPath
-        LU.writeFileRobustly outPathFinal
-          . LW.renderAsText weaveConf
-          $ LW.weaveObject obj
-   in action : acc
+  outDirOsPath <- P.encodeUtf $ decodeGPath outDir
+  result <- LW.prepareCitations projectConf objPath obj archive
+  forM_ (LW.citationWarnings obj result) $ \warning ->
+    T.hPutStrLn stderr $ "warning: " <> T.pack fp <> ": " <> warning -- (ref:f:weavePage-citationWarnings)
+  let weaveConf =
+        WeaveConf
+          { projectConf = projectConf,
+            archive = archive,
+            originObjectPath = objPath,
+            rootRelativePrefix = rootRelativePrefix,
+            citeprocResult = result
+          }
+  pure
+    ( fp,
+      P.combine outDirOsPath outPath,
+      LW.renderAsText weaveConf $ LW.weaveObject obj
+    )
 #+end_src
 
 The path of each HTML file is the path of its object file with the extension
 changed to ~.html~, placed under the directory given by ~--out-dir~.
 
 We print any problems with the citations of a document to standard error
-[[(f:weaveToDisk-citationWarnings)]]. One such problem is a cite of an id that is
+[[(f:weavePage-citationWarnings)]]. One such problem is a cite of an id that is
 not in any bibliography. See [[id:7874b9c5-ceac-4820-8804-7732e29f5c60::f:citationWarnings][f:citationWarnings]] for why.
 
 ** JavaScript injection

@@ -172,12 +172,12 @@ import Relude
     readMaybe,
     reverse,
     runStateT,
-    sequence_,
     show,
     sort,
     stderr,
     takeMVar,
     toString,
+    uncurry,
     unless,
     when,
     ($),
@@ -665,64 +665,52 @@ lilacWeave globalOpts weaveOpts = do
           rootRelativePrefix <-
             encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
           putStrLn $ "Weaving " <> fp
-          let collisions =
-                [ "  "
-                    <> decodeGPath objPath
-                    <> ": "
-                    <> T.unpack anchor
-                    <> " is used by "
-                    <> T.unpack (T.intercalate ", " sources)
-                | (objPath, obj) <- M.toList archive.objects,
-                  (anchor, sources) <- LW.findHtmlIdCollisions obj --
+          pages <-
+            mapM
+              (uncurry $ weavePage projectConf outDir' rootRelativePrefix archive)
+              $ M.toList archive.objects
+          let duplicates =
+                [ "  " <> pageFp <> ": " <> T.unpack htmlId
+                | (pageFp, _, html) <- pages,
+                  htmlId <- LW.findDuplicateHtmlIds html --
                 ]
-          unless (null collisions)
+          unless (null duplicates)
             . die
             . intercalate "\n"
             $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
-            : collisions
-          sequence_
-            $ M.foldlWithKey'
-              ( weaveToDisk
-                  projectConf
-                  outDir'
-                  rootRelativePrefix
-                  archive
-              )
-              []
-              archive.objects
+            : duplicates
+          forM_ pages $ \(_, outPath, html) -> LU.writeFileRobustly outPath html
           putStrLn "Finished weaving."
 
-weaveToDisk ::
+weavePage ::
   ProjectConf ->
   GPath ->
   GPath ->
   Archive ->
-  [IO ()] ->
   GPath ->
   Object ->
-  [IO ()]
-weaveToDisk projectConf outDir rootRelativePrefix archive acc objPath obj =
+  IO (FilePath, P.OsPath, Text)
+weavePage projectConf outDir rootRelativePrefix archive objPath obj = do
   let fp = decodeGPath objPath
       ext = P.unsafeEncodeUtf "html"
       outPath = P.replaceExtension (P.unsafeEncodeUtf fp) ext
-      action = do
-        outDirOsPath <- P.encodeUtf $ decodeGPath outDir
-        result <- LW.prepareCitations projectConf objPath obj archive
-        forM_ (LW.citationWarnings obj result) $ \warning ->
-          T.hPutStrLn stderr $ "warning: " <> T.pack fp <> ": " <> warning --
-        let weaveConf =
-              WeaveConf
-                { projectConf = projectConf,
-                  archive = archive,
-                  originObjectPath = objPath,
-                  rootRelativePrefix = rootRelativePrefix,
-                  citeprocResult = result
-                }
-            outPathFinal = P.combine outDirOsPath outPath
-        LU.writeFileRobustly outPathFinal
-          . LW.renderAsText weaveConf
-          $ LW.weaveObject obj
-   in action : acc
+  outDirOsPath <- P.encodeUtf $ decodeGPath outDir
+  result <- LW.prepareCitations projectConf objPath obj archive
+  forM_ (LW.citationWarnings obj result) $ \warning ->
+    T.hPutStrLn stderr $ "warning: " <> T.pack fp <> ": " <> warning --
+  let weaveConf =
+        WeaveConf
+          { projectConf = projectConf,
+            archive = archive,
+            originObjectPath = objPath,
+            rootRelativePrefix = rootRelativePrefix,
+            citeprocResult = result
+          }
+  pure
+    ( fp,
+      P.combine outDirOsPath outPath,
+      LW.renderAsText weaveConf $ LW.weaveObject obj
+    )
 
 lilacJs :: Text
 lilacJs = TE.decodeUtf8 $(embedFile "lilac.js.injectme")

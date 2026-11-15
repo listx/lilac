@@ -244,13 +244,13 @@ the first reference).
 something while no CSL style is configured, produces no error and no warning.
 
 [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:prepareCitations][f:prepareCitations]] copies the warnings from Citeproc into the result, but
-nothing ever reads ~resultWarnings~ outside of tests; [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weaveToDisk][f:weaveToDisk]] passes the
+nothing ever reads ~resultWarnings~ outside of tests; ~weaveToDisk~ (now [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]]) passes the
 result straight into the ~WeaveConf~. When there is no usable style, the function
 returns ~blankResult~ with an empty list of citations, and then [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveCitation][f:weaveCitation]]
 finds nothing at the citation's index and weaves nothing at all. The text
 of the citation simply disappears from the page.
 
-Suggested fix: in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weaveToDisk][f:weaveToDisk]], after [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:prepareCitations][f:prepareCitations]] returns, print each
+Suggested fix: in ~weaveToDisk~ (now [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]]), after [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:prepareCitations][f:prepareCitations]] returns, print each
 warning to standard error together with the path of the object. Only do this
 for documents that actually have citations (~object.orgDoc.citations~ is not
 empty), because ~blankResult~ carries a placeholder warning for every document
@@ -261,7 +261,7 @@ should be a hard error; the prose for the ~citationStyle~ field of
 Check: weave a document with ~[cite:@nosuchkey]~ and see a warning that names the
 key and the file.
 
-We fixed the warnings part. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weaveToDisk][f:weaveToDisk]] prints them with the help of
+We fixed the warnings part. ~weaveToDisk~ (now [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]]) prints them with the help of
 [[id:7874b9c5-ceac-4820-8804-7732e29f5c60::f:citationWarnings][f:citationWarnings]]. What is left is to decide whether a document with
 citations but without a CSL style should fail to weave.
 
@@ -402,7 +402,7 @@ clear message for the ~repo~ value.
 Decision: go with suggested fix. Empty string for ~homepage~ should mean "no
 homepage".
 
-*** TODO weave: [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:toSafeHtmlId][f:toSafeHtmlId]] makes different names collide
+*** DONE weave: [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:toSafeHtmlId][f:toSafeHtmlId]] makes different names collide
 
 /By reading./ The prose introduces the function with "Generating a unique name
 suitable for being used as the ~id~ attribute", but the function maps every
@@ -447,7 +447,7 @@ resolve to the same HTML ~id~ attribute. Actually, bonus points if we can detect
 this during parsing.
 
 We fixed this for weaving. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] fails before writing any HTML if
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]] finds cell anchors or line label IDs that collide. We
+~findHtmlIdCollisions~ finds cell anchors or line label IDs that collide. We
 don't check the duplicate link IDs from [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLink][f:weaveLink]], because Lilac's own
 documents have them, and nothing links to them. For example, every citation
 link has the ID ~linkNumber--1~.
@@ -456,7 +456,7 @@ This item is still open, because we haven't done the parse-time check (the
 "bonus points" part). The parser cannot compute the anchors, because
 [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLinkAnchor][f:getLinkAnchor]] and [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:toSafeHtmlId][f:toSafeHtmlId]] live in ~Lilac.Weave~, which imports
 ~Lilac.Parse~. For a parse-time check, we would move these two functions and
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]] into ~Lilac.Types~, and run the check at the end of
+~findHtmlIdCollisions~ into ~Lilac.Types~, and run the check at the end of
 [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:orgDocParser][f:orgDocParser]]. Then ~lilac compile~ would fail, and we could drop the check in
 weaving. We still need to decide whether that move is worth it.
 
@@ -578,7 +578,7 @@ needs a new tag.
 Some IDs are built in more than one place, and the copies can drift apart:
 
   - We build the line label ID in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLink][f:weaveLink]] (the ~id~), in
-    [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLinkTarget][f:weaveLinkTarget]] (the ~href~), and in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]].
+    [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLinkTarget][f:weaveLinkTarget]] (the ~href~), and in ~findHtmlIdCollisions~.
 
   - We build the footnote ID in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLinkAnchor][f:getLinkAnchor]] and in the
     ~LinkTargetFootnote~ case of [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLinkTarget][f:weaveLinkTarget]].
@@ -606,7 +606,7 @@ The two cases that the earlier note left alone also get unique IDs, so that
 
 **** What happens to the collision check
 
-Keep [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]] and the check in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] as a safety net,
+Keep ~findHtmlIdCollisions~ and the check in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] as a safety net,
 but rewrite its prose. A collision then means a bug in Lilac, such as a new
 kind of ID that breaks the rule in Part 2. It is no longer something that the
 author has to fix, and the error message should say so. Also extend the check
@@ -644,7 +644,7 @@ be unique.
     and anonymous ones, and a link from ~foo~ to ~bar~ next to a block named
     ~foo-b-bar~.
 
-  - Check that [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]] finds nothing for the existing test
+  - Check that ~findHtmlIdCollisions~ finds nothing for the existing test
     ~ti:0300-weave-colliding-anchors~ (blocks ~a b~ and ~a-b~). That test then
     becomes a test that they get different IDs.
 
@@ -654,6 +654,39 @@ be unique.
 
   - Check that heading anchors in Lilac's own woven pages are the same as
     before the change.
+
+**** Done
+
+We implemented the plan, with these differences:
+
+  - Line labels keep their ~ll--<label>-~ shape. The parser stores the name of a
+    label with parentheses around it (~(foo)~), and the old anchors showed them
+    as dashes. Every label has these parentheses, so they cannot make two
+    labels look the same.
+    [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLineLabelAnchor][f:getLineLabelAnchor]] encodes only the part inside the parentheses, so the
+    anchors of labels made only of kept characters do not change.
+
+  - Links from citation processing get no ~id~ at all, instead of ~cite-<n>~
+    numbers. Nothing links to them, and numbering them would have meant
+    threading a counter through the citation processing.
+
+  - Two more places, which the plan did not know about, repeated IDs. The
+    collected glossary weaves the cells of each definition a second time. The
+    table of contents weaves the body of each heading a second time, so a link
+    in a heading got the same ~id~ twice. We weave both copies without IDs (see
+    [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:withoutHtmlIds][f:withoutHtmlIds]]).
+
+  - The safety net is not ~findHtmlIdCollisions~, which predicted the IDs from
+    the document. Instead, it is [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]], which looks at the
+    woven page.
+    That covers every ~id~ in the page, including the link IDs and the copies
+    above, without repeating the logic of the weaver. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] weaves all
+    pages, checks them, and only then writes them. Every weave test also runs
+    this check.
+
+None of the woven pages of Lilac's own documents has a repeated ID. Every
+~href="#..."~ points at an ~id~ that exists in its page, and heading anchors did
+not change.
 
 *** DONE parse: a backslash followed by a space inside ~code~ or =verbatim= is a parse error
 
