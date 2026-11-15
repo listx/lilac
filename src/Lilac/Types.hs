@@ -933,6 +933,7 @@ data LintOpts = LintOpts
 type ServeOpts :: Type
 data ServeOpts = ServeOpts
   { dir :: OsPath,
+    host :: Text,
     port :: Int
   }
 

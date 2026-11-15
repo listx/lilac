@@ -78,7 +78,7 @@ import Lilac.Types
         repo,
         version
       ),
-    ServeOpts (ServeOpts, dir, port),
+    ServeOpts (ServeOpts, dir, host, port),
     Subcommand
       ( ComArchive,
         ComCompile,
@@ -118,6 +118,7 @@ import Network.Wai.Application.Static (defaultFileServerSettings, staticApp)
 import Network.Wai.Handler.Warp
   ( defaultSettings,
     runSettings,
+    setHost,
     setPort,
   )
 import Options.Applicative
@@ -146,6 +147,7 @@ import Options.Applicative
     showHelpOnEmpty,
     some,
     str,
+    strOption,
     value,
   )
 import Options.Applicative.Builder (InfoMod)
@@ -171,6 +173,7 @@ import Relude
     foldlM,
     forM_,
     fromMaybe,
+    fromString,
     intercalate,
     length,
     map,
@@ -1419,11 +1422,20 @@ See [[f:lilacServe]] to see the entrypoint, and [[id:06715aa0-a6f2-4a1f-8079-b25
 type ServeOpts :: Type
 data ServeOpts = ServeOpts
   { dir :: OsPath,
+    host :: Text,
     port :: Int
   }
 #+end_src
 
 [[f:serveOptsHandler]] performs some additional validation on the provided options.
+
+By default we only listen on the loopback address
+[[(f:serveOptsHandler-host)]], so that only programs on the same machine can reach
+the server. Warp's own default is to listen on every IPv4 interface, which would
+serve the directory to everyone on the local network. That is a lot to give away
+for a command whose job is to preview a site while writing it. If you do want
+to share the site, for example to look at it from a phone, you can ask for it
+with ~--host 0.0.0.0~.
 
 #+name: f:serveOptsHandler
 #+begin_src haskell
@@ -1431,6 +1443,15 @@ serveOptsHandler :: OptionHandler ServeOpts
 serveOptsHandler =
   ServeOpts
     <$> (argument readOsPath (metavar "DIR"))
+    <*> ( strOption
+            ( long "host"
+                <> metavar "HOST"
+                <> value "127.0.0.1" -- (ref:f:serveOptsHandler-host)
+                <> showDefault
+                <> help
+                  "Address to listen on. Use 0.0.0.0 to also serve to other machines on the network."
+            )
+        )
     <*> ( option
             portReader
             ( long "port"
@@ -1454,7 +1475,8 @@ serveOptsHandler =
 [[(f:lilacServe-fsWatcher)]], before starting the Warp HTTP server
 [[(f:lilacServe-server)]]. There's some extra work done to shut down the ~fsWatcher~
 thread [[(f:lilacServe-fsWatcher)]] gracefully at the end, as part of teardown
-[[(f:lilacServe-teardown)]].
+[[(f:lilacServe-teardown)]]. The server listens on the address from ~--host~
+[[(f:lilacServe-setHost)]].
 
 #+name: f:lilacServe
 #+begin_src haskell
@@ -1478,10 +1500,16 @@ lilacServe globalOpts serveOpts = do
         logLock
         globalOpts.verbose
 
-  putTextLn $ "Serving Lilac at http://localhost:" <> show serveOpts.port
+  putTextLn
+    $ "Serving Lilac at http://"
+    <> serveOpts.host
+    <> ":"
+    <> show serveOpts.port
   putTextLn "Press Ctrl-C to shut down."
 
-  let settings = setPort serveOpts.port defaultSettings
+  let settings =
+        setHost (fromString $ toString serveOpts.host) -- (ref:f:lilacServe-setHost)
+          $ setPort serveOpts.port defaultSettings
       server =
         liveReloadMiddleware
           targetDir

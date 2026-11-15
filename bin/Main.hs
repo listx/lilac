@@ -58,7 +58,7 @@ import Lilac.Types
         repo,
         version
       ),
-    ServeOpts (ServeOpts, dir, port),
+    ServeOpts (ServeOpts, dir, host, port),
     Subcommand
       ( ComArchive,
         ComCompile,
@@ -98,6 +98,7 @@ import Network.Wai.Application.Static (defaultFileServerSettings, staticApp)
 import Network.Wai.Handler.Warp
   ( defaultSettings,
     runSettings,
+    setHost,
     setPort,
   )
 import Options.Applicative
@@ -126,6 +127,7 @@ import Options.Applicative
     showHelpOnEmpty,
     some,
     str,
+    strOption,
     value,
   )
 import Options.Applicative.Builder (InfoMod)
@@ -151,6 +153,7 @@ import Relude
     foldlM,
     forM_,
     fromMaybe,
+    fromString,
     intercalate,
     length,
     map,
@@ -411,6 +414,15 @@ serveOptsHandler :: OptionHandler ServeOpts
 serveOptsHandler =
   ServeOpts
     <$> (argument readOsPath (metavar "DIR"))
+    <*> ( strOption
+            ( long "host"
+                <> metavar "HOST"
+                <> value "127.0.0.1" --
+                <> showDefault
+                <> help
+                  "Address to listen on. Use 0.0.0.0 to also serve to other machines on the network."
+            )
+        )
     <*> ( option
             portReader
             ( long "port"
@@ -735,10 +747,16 @@ lilacServe globalOpts serveOpts = do
         logLock
         globalOpts.verbose
 
-  putTextLn $ "Serving Lilac at http://localhost:" <> show serveOpts.port
+  putTextLn
+    $ "Serving Lilac at http://"
+    <> serveOpts.host
+    <> ":"
+    <> show serveOpts.port
   putTextLn "Press Ctrl-C to shut down."
 
-  let settings = setPort serveOpts.port defaultSettings
+  let settings =
+        setHost (fromString $ toString serveOpts.host) --
+          $ setPort serveOpts.port defaultSettings
       server =
         liveReloadMiddleware
           targetDir
