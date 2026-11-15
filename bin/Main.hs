@@ -1,11 +1,11 @@
 module Main (main) where
 
-import Control.Concurrent (forkIO)
+import Control.Concurrent (forkIO, myThreadId, throwTo)
 import Control.Concurrent.STM
   ( newBroadcastTChanIO,
     newTVarIO,
   )
-import Control.Exception (finally)
+import Control.Exception (SomeException, catch, finally)
 import Data.Aeson (ToJSON, eitherDecodeStrictText, encodeFile)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
@@ -730,11 +730,18 @@ lilacJs = TE.decodeUtf8 $(embedFile "lilac.js.injectme")
 lilacServe :: GlobalOpts -> ServeOpts -> IO ()
 lilacServe globalOpts serveOpts = do
   targetDir <- P.decodeUtf =<< D.makeAbsolute serveOpts.dir
+  isDir <- D.doesDirectoryExist serveOpts.dir
+  unless isDir --
+    . die
+    $ "cannot serve "
+    <> show targetDir
+    <> ": not a directory"
   fsChan <- newBroadcastTChanIO
   activePaths <- newTVarIO mempty
   shutdownSignal <- newEmptyMVar
   fsWatcherDone <- newEmptyMVar
   logLock <- newMVar ()
+  mainThread <- myThreadId
 
   _ <-
     forkIO
@@ -746,7 +753,7 @@ lilacServe globalOpts serveOpts = do
         fsWatcherDone
         logLock
         globalOpts.verbose
-
+      `catch` \(e :: SomeException) -> throwTo mainThread e --
   putTextLn
     $ "Serving Lilac at http://"
     <> serveOpts.host

@@ -20,12 +20,12 @@ The boilerplate involves [[id:ce9af5ef-6559-4ffb-82c1-a439214eda6d][option handl
 #+begin_src haskell
 module Main (main) where
 
-import Control.Concurrent (forkIO)
+import Control.Concurrent (forkIO, myThreadId, throwTo)
 import Control.Concurrent.STM
   ( newBroadcastTChanIO,
     newTVarIO,
   )
-import Control.Exception (finally)
+import Control.Exception (SomeException, catch, finally)
 import Data.Aeson (ToJSON, eitherDecodeStrictText, encodeFile)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
@@ -1478,16 +1478,35 @@ thread [[(f:lilacServe-fsWatcher)]] gracefully at the end, as part of teardown
 [[(f:lilacServe-teardown)]]. The server listens on the address from ~--host~
 [[(f:lilacServe-setHost)]].
 
+We check that there is a directory to serve before starting either of them
+[[(f:lilacServe-isDir)]]. Without the check, the ~fsWatcher~ thread would die with an
+exception about the missing directory, while the server would carry on and
+answer every request with a 404.
+
+The ~fsWatcher~ thread can die for other reasons too, such as when the system runs
+out of the file watches that the kernel allows. Nothing would reload after that,
+so the server would have lost the one thing that sets it apart from any other
+static file server. So if the thread dies with an exception, we throw that
+exception to the main thread [[(f:lilacServe-fsWatcher-died)]], which stops the
+server, runs the teardown, and exits with the error.
+
 #+name: f:lilacServe
 #+begin_src haskell
 lilacServe :: GlobalOpts -> ServeOpts -> IO ()
 lilacServe globalOpts serveOpts = do
   targetDir <- P.decodeUtf =<< D.makeAbsolute serveOpts.dir
+  isDir <- D.doesDirectoryExist serveOpts.dir
+  unless isDir -- (ref:f:lilacServe-isDir)
+    . die
+    $ "cannot serve "
+    <> show targetDir
+    <> ": not a directory"
   fsChan <- newBroadcastTChanIO
   activePaths <- newTVarIO mempty
   shutdownSignal <- newEmptyMVar
   fsWatcherDone <- newEmptyMVar
   logLock <- newMVar ()
+  mainThread <- myThreadId
 
   _ <-
     forkIO
@@ -1499,7 +1518,7 @@ lilacServe globalOpts serveOpts = do
         fsWatcherDone
         logLock
         globalOpts.verbose
-
+      `catch` \(e :: SomeException) -> throwTo mainThread e -- (ref:f:lilacServe-fsWatcher-died)
   putTextLn
     $ "Serving Lilac at http://"
     <> serveOpts.host
