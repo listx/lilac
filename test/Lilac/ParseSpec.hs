@@ -1667,10 +1667,14 @@ spec = do
                           ",#+",
                           "Special commas may have leading whitespace:",
                           " *",
+                          "The rest of the line may have commas of its own:",
+                          "* a, b",
+                          "#+foo: a, b",
                           "Non-special commas stay put:",
                           ",",
                           ",.",
-                          ", x"
+                          ", x",
+                          "a, * b"
                         ]
                   ]
               }

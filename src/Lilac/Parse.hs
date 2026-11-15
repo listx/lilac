@@ -1697,20 +1697,12 @@ ignoreSpecialCommas = reverse . foldl' f []
         . map removeSpecialComma
         $ T.split (== '\n') text
     removeSpecialComma line
-      | hasSpecialComma line = dropLeadingComma line
-      | otherwise = line
-    hasSpecialComma line
-      | (indentAndCommas, rest) <- T.breakOnEnd "," line,
-        (indent, commas) <- T.breakOn "," indentAndCommas,
-        T.stripStart indent == "",
+      | (indent, afterIndent) <- T.span isSpace line,
+        (commas, rest) <- T.span (== ',') afterIndent, --
         not $ T.null commas,
-        T.all (== ',') commas,
-        T.take 1 rest == "*" || T.take 2 rest == "#+" =
-          True
-      | otherwise = False
-    dropLeadingComma line =
-      let (indent, commas) = T.breakOn "," line
-       in indent <> T.drop 1 commas
+        T.isPrefixOf "*" rest || T.isPrefixOf "#+" rest =
+          indent <> T.drop 1 commas <> rest
+      | otherwise = line
 
 compressBTokens :: [BToken] -> [BToken]
 compressBTokens = reverse . foldl' f []

@@ -9175,6 +9175,13 @@ our parser about this behavior here so that we can remain compatible with
 confused why we don't escape such leading commas --- not to mention the likely
 breakage of Emacs's syntax highlighting for these areas).
 
+A line has a special comma if it is made up of some indentation (possibly none),
+one or more commas, and then ~*~ or ~#+~. We drop the first of these commas. We
+only look at the commas that the line starts with
+[[(f:ignoreSpecialCommas-leading-commas)]]. The text after the ~*~ or ~#+~ can have
+commas of its own, as in ~,* foo, bar~, and these have nothing to do with the
+escaping.
+
 #+name: f:ignoreSpecialCommas
 #+begin_src haskell
 ignoreSpecialCommas :: [BToken] -> [BToken]
@@ -9188,20 +9195,12 @@ ignoreSpecialCommas = reverse . foldl' f []
         . map removeSpecialComma
         $ T.split (== '\n') text
     removeSpecialComma line
-      | hasSpecialComma line = dropLeadingComma line
-      | otherwise = line
-    hasSpecialComma line
-      | (indentAndCommas, rest) <- T.breakOnEnd "," line,
-        (indent, commas) <- T.breakOn "," indentAndCommas,
-        T.stripStart indent == "",
+      | (indent, afterIndent) <- T.span isSpace line,
+        (commas, rest) <- T.span (== ',') afterIndent, -- (ref:f:ignoreSpecialCommas-leading-commas)
         not $ T.null commas,
-        T.all (== ',') commas,
-        T.take 1 rest == "*" || T.take 2 rest == "#+" =
-          True
-      | otherwise = False
-    dropLeadingComma line =
-      let (indent, commas) = T.breakOn "," line
-       in indent <> T.drop 1 commas
+        T.isPrefixOf "*" rest || T.isPrefixOf "#+" rest =
+          indent <> T.drop 1 commas <> rest
+      | otherwise = line
 #+end_src
 
 #+name: ti:0007-blocks-special-commas
@@ -9215,10 +9214,14 @@ Special commas get removed:
 ,,,#+
 Special commas may have leading whitespace:
  ,,*
+The rest of the line may have commas of its own:
+,,* a, b
+,,#+foo: a, b
 Non-special commas stay put:
 ,
 ,.
 , x
+a, * b
 ,#+end_src
 #+end_src
 
@@ -9263,10 +9266,14 @@ shouldParseWithState
                   ",#+",
                   "Special commas may have leading whitespace:",
                   " *",
+                  "The rest of the line may have commas of its own:",
+                  "* a, b",
+                  "#+foo: a, b",
                   "Non-special commas stay put:",
                   ",",
                   ",.",
-                  ", x"
+                  ", x",
+                  "a, * b"
                 ]
           ]
       }
