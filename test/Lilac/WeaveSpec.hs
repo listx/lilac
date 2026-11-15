@@ -176,6 +176,14 @@ spec = do
       "id=\"footnote-a_20b\""
     ]
 
+  weaveExpect
+    "0300-weave-citation-links"
+    [ "<a href=\"#ref-a\">",
+      "<a href=\"#ref-b\">",
+      "id=\"ref-a\"",
+      "id=\"ref-b\""
+    ]
+
   it "0305-gtoc-ancestor" $ do
     mapM_
       ( \(path, originObjectPath, expectation) ->

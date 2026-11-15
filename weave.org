@@ -2562,14 +2562,16 @@ weaveLink maybeParent link linkNumber = do
           LinkTargetLineLabel lineLabel ->
             if isJust maybeParent
               then [id_ $ getLineLabelAnchor lineLabel.name] -- (ref:line label self-link)
-              else [id_ proseLinkId]
+              else proseLinkId
           _ -> case maybeParent of
             Just (parentBlock, occurrence) ->
               let parentBlockId = getLinkAnchor Nothing $ CBlock parentBlock
                   childBlockId = T.takeWhileEnd (/= '#') wovenLinkTarget
                in [id_ $ getChildLinkId parentBlockId childBlockId occurrence]
-            Nothing -> [id_ proseLinkId]
-      proseLinkId = "linkNumber-" <> show linkNumber
+            Nothing -> proseLinkId
+      proseLinkId
+        | linkNumber < 0 = [] -- (ref:f:weaveLink-no-link-number)
+        | otherwise = [id_ $ "linkNumber-" <> show linkNumber]
   a_
     attrs
     $ sequence_
@@ -2616,6 +2618,40 @@ getChildLinkId parentAnchor childAnchor occurrence
   | otherwise = linkId
   where
     linkId = "lb-" <> parentAnchor <> "~" <> childAnchor
+#+end_src
+
+Links in prose get their ~id~ from their link number, which the parser counts
+for each document (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:OrgParserState][data:OrgParserState]]). The links that come out of citation
+processing have no such number. [[f:cslJsonTextToProse]] gives them all ~-1~. The
+links inside citations get numbers that start at ~-1000~ for each citation (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::instance:CiteprocOutput Prose:fromText][instance:CiteprocOutput Prose:fromText]]). If we made ~id~ values from these
+numbers, the same ~id~ would appear many times. But nothing links to them,
+because precise backlinks only point at links that the parser numbered. So
+they get no ~id~ at all [[(f:weaveLink-no-link-number)]].
+[[t:0300-weave-citation-links]] checks this for the links of two citations and their
+bibliography entries.
+
+#+name: ti:0300-weave-citation-links
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-citation-links
+#+begin_src org
+,#+bibliography: bib.json
+,#+cite_export: csl ../../../csl-styles/ieee.csl
+
+First [cite:@a] and second [cite:@b].
+
+,#+print_bibliography:
+#+end_src
+
+#+name: t:0300-weave-citation-links
+#+begin_src haskell
+weaveExpect
+  "0300-weave-citation-links"
+  [ "<a href=\"#ref-a\">",
+    "<a href=\"#ref-b\">",
+    "id=\"ref-a\"",
+    "id=\"ref-b\""
+  ]
 #+end_src
 
 Let's look at link display names first before looking at how we get the link
@@ -8004,6 +8040,7 @@ expectHtmlIdCollisions path expected = do
 <<t:0300-weave-table-text-align-marking-column>>
 <<t:0300-weave-figure-alt>>
 <<t:0300-weave-footnote-anchor>>
+<<t:0300-weave-citation-links>>
 <<t:0305-gtoc-ancestor>>
 <<t:0305-gtoc-no-root-index>>
 <<t:0306-root-relative-prefix>>

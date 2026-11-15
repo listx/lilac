@@ -1041,14 +1041,16 @@ weaveLink maybeParent link linkNumber = do
           LinkTargetLineLabel lineLabel ->
             if isJust maybeParent
               then [id_ $ getLineLabelAnchor lineLabel.name] --
-              else [id_ proseLinkId]
+              else proseLinkId
           _ -> case maybeParent of
             Just (parentBlock, occurrence) ->
               let parentBlockId = getLinkAnchor Nothing $ CBlock parentBlock
                   childBlockId = T.takeWhileEnd (/= '#') wovenLinkTarget
                in [id_ $ getChildLinkId parentBlockId childBlockId occurrence]
-            Nothing -> [id_ proseLinkId]
-      proseLinkId = "linkNumber-" <> show linkNumber
+            Nothing -> proseLinkId
+      proseLinkId
+        | linkNumber < 0 = [] --
+        | otherwise = [id_ $ "linkNumber-" <> show linkNumber]
   a_
     attrs
     $ sequence_
