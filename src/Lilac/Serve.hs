@@ -45,6 +45,7 @@ import Relude
     Type,
     atomically,
     not,
+    notElem,
     null,
     otherwise,
     pure,
@@ -75,6 +76,7 @@ import System.FSNotify
 import System.FilePath
   ( dropTrailingPathSeparator,
     makeRelative,
+    splitDirectories,
     takeExtension,
     (</>),
   )
@@ -97,7 +99,7 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
             T.unpack . urlPathToHtmlPath . TE.decodeUtf8Lenient $ rawPathInfo req' --
           fullPath = dropTrailingPathSeparator root </> relPath
       isHtmlFile <-
-        if takeExtension fullPath == ".html"
+        if takeExtension fullPath == ".html" && staysInRoot relPath --
           then doesFileExist fullPath
           else pure False
       if isHtmlFile
@@ -119,6 +121,9 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
        in if BS.null after
             then body
             else LBS.fromStrict before <> script <> LBS.fromStrict after
+
+staysInRoot :: FilePath -> Bool
+staysInRoot = notElem ".." . splitDirectories
 
 urlPathToHtmlPath :: Text -> Text
 urlPathToHtmlPath urlPath

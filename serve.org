@@ -73,6 +73,7 @@ import Relude
     Type,
     atomically,
     not,
+    notElem,
     null,
     otherwise,
     pure,
@@ -103,6 +104,7 @@ import System.FSNotify
 import System.FilePath
   ( dropTrailingPathSeparator,
     makeRelative,
+    splitDirectories,
     takeExtension,
     (</>),
   )
@@ -110,6 +112,7 @@ import System.IO (stderr)
 
 <<type:GenMap>>
 <<f:liveReloadMiddleware>>
+<<f:staysInRoot>>
 <<f:urlPathToHtmlPath>>
 <<f:readStableHtmlFile>>
 <<f:fsWatcher>>
@@ -232,7 +235,7 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
             T.unpack . urlPathToHtmlPath . TE.decodeUtf8Lenient $ rawPathInfo req' -- (ref:f:liveReloadMiddleware-urlPathToHtmlPath)
           fullPath = dropTrailingPathSeparator root </> relPath
       isHtmlFile <-
-        if takeExtension fullPath == ".html"
+        if takeExtension fullPath == ".html" && staysInRoot relPath -- (ref:f:liveReloadMiddleware-staysInRoot)
           then doesFileExist fullPath
           else pure False
       if isHtmlFile
@@ -261,6 +264,22 @@ The middleware decides which file a request is for with [[f:urlPathToHtmlPath]]
 page that the browser shows in the same way
 [[(f:handleClientConnection-urlPathToHtmlPath)]]. So both sides agree on the name
 of the file that has to change for a reload.
+
+We read the HTML files ourselves, instead of leaving them to the static file
+server. So, like that server, we have to make sure that we only read files
+inside of the served directory. Otherwise, a path such as ~/../secret.html~ would
+leave the served directory. The same goes for ~/%2e%2e/secret.html~, which is
+the same path once decoded. Anyone could then request any HTML file that the
+user can read. [[f:staysInRoot]] [[(f:liveReloadMiddleware-staysInRoot)]] turns down every
+path with a ~..~ part. Such a request then goes to the static file server like
+any request for something other than an HTML file, and that server answers with
+a 403.
+
+#+name: f:staysInRoot
+#+begin_src haskell
+staysInRoot :: FilePath -> Bool
+staysInRoot = notElem ".." . splitDirectories
+#+end_src
 
 #+name: f:urlPathToHtmlPath
 #+begin_src haskell
