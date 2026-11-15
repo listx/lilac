@@ -132,6 +132,7 @@ import Relude
     Int,
     Map,
     Maybe (Just, Nothing),
+    Set,
     State,
     String,
     Text,
@@ -146,6 +147,7 @@ import Relude
     foldl',
     foldlM,
     fromList,
+    fromMaybe,
     fst,
     get,
     hashNub,
@@ -200,6 +202,7 @@ import System.OsPath qualified as P
 <<f:mkOffsets>>
 <<f:prependOffsets>>
 <<f:findBrokenLinks>>
+<<f:findNowebLinksToNonBlocks>>
 <<f:findDuplicateTanglePaths>>
 <<f:findDuplicateOids>>
 <<f:findBrokenFileLinks>>
@@ -856,6 +859,7 @@ mkArchive projectConf pathObjs = do
       preciseBacklinks = mkPreciseBacklinks pathObjsNonEmpty oidAliases
       oidAliases = mkOidAliases pathObjsNonEmpty
       brokenLinks = findBrokenLinks pathObjsNonEmpty symbols -- (ref:f:mkArchive-brokenLinks)
+      nowebLinksToNonBlocks = findNowebLinksToNonBlocks pathObjs symbols -- (ref:f:mkArchive-nowebLinksToNonBlocks)
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty -- (ref:f:mkArchive-findDuplicateTanglePaths)
       duplicateOids = findDuplicateOids pathObjs -- (ref:f:mkArchive-findDuplicateOids)
       citationsWithoutStyle = findCitationsWithoutStyle projectConf pathObjsNonEmpty -- (ref:f:mkArchive-findCitationsWithoutStyle)
@@ -876,6 +880,13 @@ mkArchive projectConf pathObjs = do
           <> intercalate
             "\n"
             (map showBrokenLink brokenLinks)
+    | nowebLinksToNonBlocks /= [] ->
+        pure
+          . Left
+          $ "Found Noweb references to something other than a block:\n"
+          <> intercalate
+            "\n"
+            (map showNowebLinkToNonBlock nowebLinksToNonBlocks)
     | brokenFileLinks /= [] ->
         pure
           . Left
@@ -923,6 +934,15 @@ mkArchive projectConf pathObjs = do
     showBrokenLink :: (GPath, LinkOid) -> String
     showBrokenLink (gPath, link) =
       "  " <> (T.unpack $ show link) <> " (" <> (decodeGPath gPath) <> ")"
+    showNowebLinkToNonBlock :: (GPath, Text, LinkOid) -> String
+    showNowebLinkToNonBlock (gPath, blockName, link) =
+      "  "
+        <> (T.unpack $ show link)
+        <> " in block "
+        <> show blockName
+        <> " ("
+        <> (decodeGPath gPath)
+        <> ")"
     showBrokenFileLink :: (GPath, FilePath) -> String
     showBrokenFileLink (gPath, filePath) =
       "  " <> (filePath) <> " (" <> (decodeGPath gPath) <> ")"
@@ -939,6 +959,10 @@ The first thing we do is remove any empty objects that don't have any content
 probably introduce bugs into offset calculation in [[f:mkOffsets]]. Then the main
 thing is to see that there are no broken links within this collection of objects
 [[(f:mkArchive-brokenLinks)]]; see [[id:a9bad6d4-5b1c-48de-8f09-178724859381][Broken link detection]] and [[f:findBrokenLinks]].
+A Noweb link must also lead to a block, and not to some other kind of cell
+[[(f:mkArchive-nowebLinksToNonBlocks)]] (see [[f:findNowebLinksToNonBlocks]]). This
+check gets all objects, because it works with the same offsets as the symbols,
+as we explain below.
 
 Before that, we check that no OID is used twice [[(f:mkArchive-findDuplicateOids)]]
 (see [[id:ac9d4f4c-be76-44e0-86b4-0435663d71b6][Duplicate OID detection]]). We report this first, because a duplicate OID
@@ -1402,6 +1426,102 @@ expectArchiveOk
   [ "0401-broken-links-multi-ok-alternates-parent",
     "0401-broken-links-multi-ok-alternates-child"
   ]
+#+end_src
+
+** Noweb links to cells that are not blocks
+
+Blocks are not the only cells that can have a name. Tables, figures, and
+equations can have one too, and all of them end up in the symbols (see
+[[f:mkSymbols]]). So does every document and every heading with an ID. A Noweb link
+to any of these is not a broken link as far as [[f:findBrokenLinks]] is concerned,
+but there is nothing to expand it with. When we tangle, such a link would
+quietly turn into nothing (see [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandBlock][f:expandBlock]]), and the tangled file would be
+missing some text.
+
+[[f:findNowebLinksToNonBlocks]] looks at every Noweb link in every block. It
+reports the ones whose target is not a block, along with the path of the object
+and the name of the block that the link is in. We leave out links without a
+target, because [[f:findBrokenLinks]] reports those. To tell if a target is a block, we
+first collect the ~GCI~ of every block [[(f:findNowebLinksToNonBlocks-blockGCIs)]],
+with the same offsets that the symbols use. The ~GCI~ of a document is negative,
+so it is never among them.
+
+#+name: f:findNowebLinksToNonBlocks
+#+begin_src haskell
+findNowebLinksToNonBlocks ::
+  [(GPath, Object)] ->
+  Map LinkOid GCI ->
+  [(GPath, Text, LinkOid)]
+findNowebLinksToNonBlocks pathObjs symbols =
+  sort
+    [ (gPath, fromMaybe "(anonymous)" $ lookup "name" block.meta, linkOid)
+    | (gPath, obj) <- pathObjs,
+      CBlock block <- obj.orgDoc.cells,
+      BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
+      Just gci <- [lookup linkOid symbols],
+      not $ member gci blockGCIs
+    ]
+  where
+    blockGCIs :: Set GCI
+    blockGCIs =
+      fromList -- (ref:f:findNowebLinksToNonBlocks-blockGCIs)
+        [ GCI $ offset + i
+        | (offset, (_, obj)) <- prependOffsets pathObjs,
+          (i, CBlock _) <- zip [0 ..] obj.orgDoc.cells
+        ]
+#+end_src
+
+*** Tests
+
+Below, ~<<tbl>>~ links to a table, ~<<eq>>~ to an equation, and the last link to
+the document itself. Only ~<<b>>~ links to a block.
+
+#+name: ti:0405-noweb-links-to-non-blocks
+#+header: :tangle test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d050
+:END:
+
+,#+name: a
+,#+header: :tangle a.txt
+,#+begin_src txt
+<<b>>
+<<tbl>>
+<<eq>>
+<<id:00000000-0000-0000-0000-00000000d050>>
+,#+end_src
+
+,#+name: b
+,#+begin_src txt
+b
+,#+end_src
+
+,#+name: tbl
+| a | b |
+|---+---|
+| 1 | 2 |
+
+,#+name: eq
+\[
+x
+\]
+#+end_src
+
+#+name: t:0405-noweb-links-to-non-blocks
+#+begin_src haskell
+expectArchiveError
+  ["0405-noweb-links-to-non-blocks"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found Noweb references to something other than a block:",
+          "  id:00000000-0000-0000-0000-00000000d050 in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
+          "  id:00000000-0000-0000-0000-00000000d050::eq in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
+          "  id:00000000-0000-0000-0000-00000000d050::tbl in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)"
+        ]
+  )
 #+end_src
 
 ** Broken file link detection
@@ -3941,6 +4061,7 @@ Below are all of the individual test cases.
 <<t:0401-broken-links-line-label>>
 <<t:0401-broken-links-multi-ok>>
 <<t:0401-broken-links-multi-ok-alternates>>
+<<t:0405-noweb-links-to-non-blocks>>
 <<t:0402-doc-symbols-empty-object>>
 <<t:0403-backlinks-empty-object>>
 <<t:0007-blocks-duplicate-tangle-paths-across-objs>>

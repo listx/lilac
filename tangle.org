@@ -166,7 +166,11 @@ We also trim trailing spaces from all lines
 can happen from the ~prependExistingPrefix~ function in [[f:expandBlock]].
 
 Finally in [[f:expandBlock]], we recursively expand all Noweb links (~linkOid~) until
-there are none [[(f:expandBlock-recursion)]].
+there are none [[(f:expandBlock-recursion)]]. A link that doesn't lead to a block
+expands to nothing [[(f:expandBlock-no-block)]]. This doesn't happen with an
+archive from ~lilac archive~, which fails for links that lead nowhere
+([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenLinks][f:findBrokenLinks]]) and for links to cells that are not blocks
+([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findNowebLinksToNonBlocks][f:findNowebLinksToNonBlocks]]).
 
 #+name: f:expandBlock
 #+begin_src haskell
@@ -199,7 +203,7 @@ expandBlock archive block existingPrefix =
             <> " expands to more than one line, but only the first Noweb"
             <> " reference on a line may do that"
           Right (acc <> expanded, prefix, True)
-      | otherwise = Right (acc, prefix, linkOnLine)
+      | otherwise = Right (acc, prefix, linkOnLine) -- (ref:f:expandBlock-no-block)
     expand (acc, prefix, linkOnLine) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))
       | Just "tangle" <- lookup "line-label" block.meta =
           Right

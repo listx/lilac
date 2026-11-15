@@ -143,6 +143,18 @@ spec = do
       "0401-broken-links-multi-ok-alternates-child"
     ]
 
+  expectArchiveError
+    ["0405-noweb-links-to-non-blocks"]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found Noweb references to something other than a block:",
+            "  id:00000000-0000-0000-0000-00000000d050 in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
+            "  id:00000000-0000-0000-0000-00000000d050::eq in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
+            "  id:00000000-0000-0000-0000-00000000d050::tbl in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)"
+          ]
+    )
+
   checkDocSymbols
     [ "0402-doc-symbols-empty-object-a",
       "0402-doc-symbols-empty-object-b"

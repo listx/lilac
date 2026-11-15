@@ -113,7 +113,7 @@ expandBlock archive block existingPrefix =
             <> " expands to more than one line, but only the first Noweb"
             <> " reference on a line may do that"
           Right (acc <> expanded, prefix, True)
-      | otherwise = Right (acc, prefix, linkOnLine)
+      | otherwise = Right (acc, prefix, linkOnLine) --
     expand (acc, prefix, linkOnLine) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))
       | Just "tangle" <- lookup "line-label" block.meta =
           Right
