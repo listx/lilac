@@ -278,6 +278,19 @@ tangled but not tracked.
 Normalize tangle paths when parsing them, like we already do for the object
 paths given to ~lilac archive~.
 
+*** DONE parse: a block without a name and with a bad header becomes a paragraph
+
+We found this one while fixing the items above. When a ~#+header:~ line fails to
+parse (for a tangle path that is not unique, for example), the block parser
+gives up on the block without consuming input. For a block with a ~#+name~ the
+error still reached the user, but only by accident. A block without one was
+parsed as a paragraph from its ~#+header:~ line on, and the document compiled. So
+two blocks without a name could tangle to the same path after all, with the
+second one shown as prose on the woven page.
+
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfBlockHeadersWithoutBlock][f:failIfBlockHeadersWithoutBlock]] reports the error of the ~#+header:~ line, or
+says that the lines are not followed by a block.
+
 *** TODO weave: a citation in a glossary definition is lost in the global glossary
 
 A citation in prose is stored as an index into the citations of its own

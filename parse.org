@@ -979,6 +979,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:newlineAndIndentParser>>
 <<f:cellBoundary>>
 <<f:blockMetaEntryParser>>
+<<f:failIfBlockHeadersWithoutBlock>>
 <<f:assertUniqueTanglePath>>
 <<f:blockParser>>
 <<f:firstParentOid>>
@@ -1573,6 +1574,7 @@ cellParser = do
           toggle False False True $ resetIndent richBlockStartParser,
           toggle False False True $ resetIndent richBlockEndParser,
           toggle False False True $ resetIndent blockParser,
+          failIfBlockHeadersWithoutBlock,
           toggle False False True $ resetIndent figureParser,
           toggle False False True $ resetIndent tableParser,
           toggle False False True $ resetIndent mathFragmentStandaloneParser,
@@ -7628,6 +7630,7 @@ start of a block, so that we can let the nesting error at
 block, then the paragraph parser will greedily parse it, preventing the nesting
 error from getting triggered.
 
+
 The check at [[(check-for-glossaryTerm)]] is for seeing if the current paragraph
 qualifies as a [[id:73acf466-6941-4c3b-9d6d-e0843d9b0480][glossary term]]. If not, we parse it as a normal paragraph.
 
@@ -8891,6 +8894,31 @@ shouldFailWithMessage
   101
 #+end_src
 
+The blocks don't need a name for this check.
+
+#+name: ti:0007-blocks-duplicate-tangle-paths-anonymous
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-duplicate-tangle-paths-anonymous
+#+header: :noweb off
+#+begin_src org
+,#+header: :tangle some/path.sh
+,#+begin_src sh
+a
+,#+end_src
+
+,#+header: :tangle some/path.sh
+,#+begin_src sh
+b
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-duplicate-tangle-paths-anonymous
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-duplicate-tangle-paths-anonymous"
+  "tangle path \"some/path.sh\" is not unique"
+  77
+#+end_src
+
 #+name: ti:0007-blocks-duplicate-tangle-paths-normalized
 #+header: :tangle test/Lilac/ParseSpec/0007-blocks-duplicate-tangle-paths-normalized
 #+header: :noweb off
@@ -9077,6 +9105,48 @@ perceive text that looks like ~<<foo>>~; if we've disabled Noweb references, the
 Blocks that don't have a name are assigned a ~__anon_block_number~ metadata
 property [[(f:blockParser-anonBlockMeta)]], so that we can use this information to
 generate a link anchor for it during weaving.
+
+The lookahead at the start of [[f:blockStartParser]] has a cost. If anything in it
+fails, such as [[f:blockMetaEntryParser]] for a tangle path that is not unique, the
+block parser fails without having consumed any input. [[f:cellParser]] then moves
+on to its other parsers, and the error is forgotten. A block without a name
+would even be parsed as a paragraph from its ~#+header:~ line on, ~#+begin_src~ and
+all, as if nothing was wrong.
+
+No other kind of cell has ~#+header:~ lines. So [[f:cellParser]] tries
+[[f:failIfBlockHeadersWithoutBlock]] right after the block parser. It only does
+something if there are ~#+header:~ lines here. In that case it parses them again,
+this time for real, so that an error from [[f:blockMetaEntryParser]] is the error
+that the user gets [[(f:failIfBlockHeadersWithoutBlock-headers)]]. If the lines are
+fine, then what is wrong is that no block starts after them, and we say so. See
+[[ti:0007-blocks-duplicate-tangle-paths-anonymous]] and
+[[ti:0007-blocks-headers-without-block]].
+
+#+name: f:failIfBlockHeadersWithoutBlock
+#+begin_src haskell
+failIfBlockHeadersWithoutBlock :: OrgParser Cell
+failIfBlockHeadersWithoutBlock = do
+  _ <- MP.try . MP.lookAhead $ metaParser >> string "#+header:"
+  _ <- metaParser
+  _ <- MP.some $ lexeme blockMetaEntryParser -- (ref:f:failIfBlockHeadersWithoutBlock-headers)
+  fail "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
+#+end_src
+
+#+name: ti:0007-blocks-headers-without-block
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-headers-without-block
+#+header: :noweb off
+#+begin_src org
+,#+header: :tangle some/path.sh
+Hello.
+#+end_src
+
+#+name: t:0007-blocks-headers-without-block
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-headers-without-block"
+  "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
+  31
+#+end_src
 
 The call to [[f:firstParentOid]] [[(f:blockParser-firstParentOid)]] gets the first
 available [[newtype:OID]] we can find, going up the ~headingOidStack~ in
@@ -15063,6 +15133,8 @@ Below are all of the individual test cases.
 <<t:0007-blocks-noweb-intraline>>
 <<t:0007-blocks-duplicate-names>>
 <<t:0007-blocks-duplicate-tangle-paths>>
+<<t:0007-blocks-duplicate-tangle-paths-anonymous>>
+<<t:0007-blocks-headers-without-block>>
 <<t:0007-blocks-duplicate-tangle-paths-normalized>>
 <<t:0007-blocks-special-commas>>
 <<t:0007-blocks-no-name-with-opening-parenthesis>>

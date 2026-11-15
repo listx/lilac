@@ -1645,6 +1645,16 @@ spec = do
     101
 
   shouldFailWithMessage
+    "0007-blocks-duplicate-tangle-paths-anonymous"
+    "tangle path \"some/path.sh\" is not unique"
+    77
+
+  shouldFailWithMessage
+    "0007-blocks-headers-without-block"
+    "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
+    31
+
+  shouldFailWithMessage
     "0007-blocks-duplicate-tangle-paths-normalized"
     "tangle path \"some/path.sh\" is not unique"
     101

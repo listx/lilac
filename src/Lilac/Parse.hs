@@ -533,6 +533,7 @@ cellParser = do
           toggle False False True $ resetIndent richBlockStartParser,
           toggle False False True $ resetIndent richBlockEndParser,
           toggle False False True $ resetIndent blockParser,
+          failIfBlockHeadersWithoutBlock,
           toggle False False True $ resetIndent figureParser,
           toggle False False True $ resetIndent tableParser,
           toggle False False True $ resetIndent mathFragmentStandaloneParser,
@@ -1351,6 +1352,13 @@ blockMetaEntryParser = do
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] --
+
+failIfBlockHeadersWithoutBlock :: OrgParser Cell
+failIfBlockHeadersWithoutBlock = do
+  _ <- MP.try . MP.lookAhead $ metaParser >> string "#+header:"
+  _ <- metaParser
+  _ <- MP.some $ lexeme blockMetaEntryParser --
+  fail "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
 
 assertUniqueTanglePath :: Text -> Text -> Int -> OrgParser ()
 assertUniqueTanglePath "tangle" path offset = do
