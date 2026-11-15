@@ -332,6 +332,7 @@ import Relude.Extra.Map
     notMember,
   )
 import Relude.Unsafe (fromJust)
+import System.FilePath (normalise)
 import System.OsPath qualified as P
 import Text.Megaparsec qualified as MP
 import Text.Megaparsec.Char (char, string)
@@ -1341,8 +1342,11 @@ blockMetaEntryParser = do
   key <- MP.takeWhile1P (Just "(block meta) keyword letter") isKeywordLetter
   _ <- char ' '
   o <- MP.getOffset
-  value <- MP.takeWhile1P (Just "value letter") (\c -> c /= '\n')
+  rawValue <- MP.takeWhile1P (Just "value letter") (\c -> c /= '\n')
   _ <- char '\n'
+  let value
+        | key == "tangle" = T.pack . normalise $ T.unpack rawValue --
+        | otherwise = rawValue
   assertUniqueTanglePath key value o --
   pure (key, value)
   where

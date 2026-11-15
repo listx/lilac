@@ -1644,6 +1644,11 @@ spec = do
     "tangle path \"some/path.sh\" is not unique"
     101
 
+  shouldFailWithMessage
+    "0007-blocks-duplicate-tangle-paths-normalized"
+    "tangle path \"some/path.sh\" is not unique"
+    101
+
   shouldParseWithState
     "0007-blocks-special-commas"
     ( nilOrgDoc

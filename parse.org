@@ -918,6 +918,7 @@ import Relude.Extra.Map
     notMember,
   )
 import Relude.Unsafe (fromJust)
+import System.FilePath (normalise)
 import System.OsPath qualified as P
 import Text.Megaparsec qualified as MP
 import Text.Megaparsec.Char (char, string)
@@ -8817,8 +8818,11 @@ blockMetaEntryParser = do
   key <- MP.takeWhile1P (Just "(block meta) keyword letter") isKeywordLetter
   _ <- char ' '
   o <- MP.getOffset
-  value <- MP.takeWhile1P (Just "value letter") (\c -> c /= '\n')
+  rawValue <- MP.takeWhile1P (Just "value letter") (\c -> c /= '\n')
   _ <- char '\n'
+  let value
+        | key == "tangle" = T.pack . normalise $ T.unpack rawValue -- (ref:blockMetaEntryParser-normalise)
+        | otherwise = rawValue
   assertUniqueTanglePath key value o -- (ref:blockMetaEntryParser-assertUniqueTanglePath)
   pure (key, value)
   where
@@ -8855,6 +8859,13 @@ which blocks actually get written to disk. Forcing tangle paths to be
 unique guarantees that there are no clashes (one block may not overwrite
 another).
 
+Tangle paths are compared as text, so we normalize them first
+[[(blockMetaEntryParser-normalise)]]. Otherwise, ~./some/path.sh~ and ~some/path.sh~
+would count as two different paths, here and in every later step, such as
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]] and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]]. But both blocks would be written
+to the same file. See [[ti:0007-blocks-duplicate-tangle-paths-normalized]]. We do
+the same for the paths of objects, in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readGPath][f:readGPath]].
+
 #+name: ti:0007-blocks-duplicate-tangle-paths
 #+header: :tangle test/Lilac/ParseSpec/0007-blocks-duplicate-tangle-paths
 #+header: :noweb off
@@ -8876,6 +8887,31 @@ b
 #+begin_src haskell
 shouldFailWithMessage
   "0007-blocks-duplicate-tangle-paths"
+  "tangle path \"some/path.sh\" is not unique"
+  101
+#+end_src
+
+#+name: ti:0007-blocks-duplicate-tangle-paths-normalized
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-duplicate-tangle-paths-normalized
+#+header: :noweb off
+#+begin_src org
+,#+name: foo
+,#+header: :tangle some/path.sh
+,#+begin_src sh
+a
+,#+end_src
+
+,#+name: bar
+,#+header: :tangle ./some//path.sh
+,#+begin_src sh
+b
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-duplicate-tangle-paths-normalized
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-duplicate-tangle-paths-normalized"
   "tangle path \"some/path.sh\" is not unique"
   101
 #+end_src
@@ -15027,6 +15063,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-noweb-intraline>>
 <<t:0007-blocks-duplicate-names>>
 <<t:0007-blocks-duplicate-tangle-paths>>
+<<t:0007-blocks-duplicate-tangle-paths-normalized>>
 <<t:0007-blocks-special-commas>>
 <<t:0007-blocks-no-name-with-opening-parenthesis>>
 <<t:0007-blocks-non-rich>>
