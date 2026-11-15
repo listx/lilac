@@ -191,6 +191,13 @@ spec = do
       "<a href=\"#b-x\" class=\"internal-link\">x</a>"
     ]
 
+  weaveExpect
+    "0300-weave-toc-ids"
+    [ "<div class=\"toc-entry\">",
+      "<a href=\"#b-x\" class=\"internal-link\">x</a>",
+      "<a href=\"#b-x\" class=\"internal-link\" id=\"linkNumber-"
+    ]
+
   it "0305-gtoc-ancestor" $ do
     mapM_
       ( \(path, originObjectPath, expectation) ->

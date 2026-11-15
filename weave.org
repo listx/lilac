@@ -6673,6 +6673,7 @@ remain "open". We close off the last heading level in
 #+begin_src haskell
 weaveTocHeading :: Heading -> HtmlWeaver ()
 weaveTocHeading heading = do
+  weaveConf <- ask
   toHtmlRaw
     ( "<li class=\"toc-level-"
         <> show heading.level
@@ -6686,10 +6687,40 @@ weaveTocHeading heading = do
         span_ [class_ "toc-counter"] $ do
           toHtml sectionText
     a_ [href_ $ "#" <> linkAnchor] $ do
-      weaveProse heading.body
+      toHtmlRaw
+        . withoutHtmlIds -- (ref:f:weaveTocHeading-withoutHtmlIds)
+        . renderAsText weaveConf
+        $ weaveProse heading.body
   where
     sectionText = getSectionNumber heading
     linkAnchor = getLinkAnchor Nothing $ CHeading heading
+#+end_src
+
+A heading can contain links, which get an ~id~ when we weave the heading itself
+(see [[f:weaveLink]]). The TOC weaves the body of the heading a second time, so
+we remove the IDs from this copy [[(f:weaveTocHeading-withoutHtmlIds)]] with
+[[f:withoutHtmlIds]], just like we do for the collected glossary.
+[[t:0300-weave-toc-ids]] checks this.
+
+#+name: ti:0300-weave-toc-ids
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-toc-ids
+#+begin_src org
+,* See [[x]]
+
+,#+name: x
+,#+begin_src txt
+1
+,#+end_src
+#+end_src
+
+#+name: t:0300-weave-toc-ids
+#+begin_src haskell
+weaveExpect
+  "0300-weave-toc-ids"
+  [ "<div class=\"toc-entry\">",
+    "<a href=\"#b-x\" class=\"internal-link\">x</a>",
+    "<a href=\"#b-x\" class=\"internal-link\" id=\"linkNumber-"
+  ]
 #+end_src
 
 *** Heading ancestry
@@ -8110,6 +8141,7 @@ expectHtmlIdCollisions path expected = do
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>
 <<t:0300-weave-glossary-ids>>
+<<t:0300-weave-toc-ids>>
 <<t:0305-gtoc-ancestor>>
 <<t:0305-gtoc-no-root-index>>
 <<t:0306-root-relative-prefix>>

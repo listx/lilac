@@ -1956,6 +1956,7 @@ weaveToc cells = do
 
 weaveTocHeading :: Heading -> HtmlWeaver ()
 weaveTocHeading heading = do
+  weaveConf <- ask
   toHtmlRaw
     ( "<li class=\"toc-level-"
         <> show heading.level
@@ -1969,7 +1970,10 @@ weaveTocHeading heading = do
         span_ [class_ "toc-counter"] $ do
           toHtml sectionText
     a_ [href_ $ "#" <> linkAnchor] $ do
-      weaveProse heading.body
+      toHtmlRaw
+        . withoutHtmlIds --
+        . renderAsText weaveConf
+        $ weaveProse heading.body
   where
     sectionText = getSectionNumber heading
     linkAnchor = getLinkAnchor Nothing $ CHeading heading
