@@ -635,9 +635,12 @@ getLineLabelAnchor name
 getBibRefAnchor :: Text -> Text
 getBibRefAnchor key = "ref-" <> encodeHtmlIdPart key
 
-getChildLinkId :: Text -> Text -> Text
-getChildLinkId parentAnchor childAnchor =
-  "lb-" <> parentAnchor <> "~" <> childAnchor
+getChildLinkId :: Text -> Text -> Int -> Text
+getChildLinkId parentAnchor childAnchor occurrence
+  | occurrence > 1 = linkId <> "~" <> show occurrence
+  | otherwise = linkId
+  where
+    linkId = "lb-" <> parentAnchor <> "~" <> childAnchor
 
 findHtmlIdCollisions :: Object -> [(Text, [Text])]
 findHtmlIdCollisions object =
@@ -910,7 +913,7 @@ weaveParentBlock childBlock (gci, _, objPath, _, name) = do
     Just (docName, linkAnchor, _) -> do
       let (pagePath, parentAnchor) = T.breakOnEnd "#" linkAnchor --
           childAnchor = getLinkAnchor Nothing $ CBlock childBlock
-          linkAnchorWithChild = pagePath <> getChildLinkId parentAnchor childAnchor --
+          linkAnchorWithChild = pagePath <> getChildLinkId parentAnchor childAnchor 1 --
       if objPath /= weaveConf.originObjectPath
         then do
           toHtml docName
@@ -975,19 +978,23 @@ spliceLinks :: Text -> [Link] -> Block -> HtmlWeaver Text
 spliceLinks colorized links block = do
   weaveConf <- ask
   let colorizedStrs = T.splitOn "\NUL" colorized
-      f :: ([Text], [Link]) -> Text -> ([Text], [Link])
-      f (acc, []) colorizedStr = (colorizedStr : acc, [])
-      f (acc, link : links') colorizedStr =
-        ( colorizedStr
-            : (renderAsText weaveConf $ weaveLink (Just block) link (-1))
-            : acc,
-          links'
-        )
+      f :: ([Text], [Link], [LinkTarget]) -> Text -> ([Text], [Link], [LinkTarget])
+      f (acc, [], seen) colorizedStr = (colorizedStr : acc, [], seen)
+      f (acc, link : links', seen) colorizedStr =
+        let occurrence = 1 + length (filter (== link.target) seen) --
+         in ( colorizedStr
+                : (renderAsText weaveConf $ weaveLink (Just (block, occurrence)) link (-1))
+                : acc,
+              links',
+              link.target : seen
+            )
+      firstOf3 :: ([Text], [Link], [LinkTarget]) -> [Text]
+      firstOf3 (x, _, _) = x
   pure
     . T.intercalate ""
     . reverse
-    . fst
-    . foldl' f (take 1 colorizedStrs, links)
+    . firstOf3
+    . foldl' f (take 1 colorizedStrs, links, [])
     $ drop 1 colorizedStrs
 
 weaveRichBlock :: LCI -> RichBlock -> HtmlWeaver ()
@@ -1020,9 +1027,9 @@ weaveRichBlock lci richBlock = case richBlock.marker of
     toHtmlRaw @Text "<div class=\"rich-block-body\">"
   RBEnd -> toHtmlRaw @Text "</div></div></div>"
 
-weaveLink :: Maybe Block -> Link -> Int -> HtmlWeaver ()
-weaveLink maybeParentBlock link linkNumber = do
-  wovenLinkTarget <- weaveLinkTarget (isJust maybeParentBlock) link.target
+weaveLink :: Maybe (Block, Int) -> Link -> Int -> HtmlWeaver ()
+weaveLink maybeParent link linkNumber = do
+  wovenLinkTarget <- weaveLinkTarget (isJust maybeParent) link.target
   linkDisplayName <- weaveLinkDisplayName link
   let attrs =
         [href_ wovenLinkTarget]
@@ -1032,14 +1039,14 @@ weaveLink maybeParentBlock link linkNumber = do
       linkId =
         case link.target of
           LinkTargetLineLabel lineLabel ->
-            if isJust maybeParentBlock
+            if isJust maybeParent
               then [id_ $ getLineLabelAnchor lineLabel.name] --
               else [id_ proseLinkId]
-          _ -> case maybeParentBlock of
-            Just parentBlock ->
+          _ -> case maybeParent of
+            Just (parentBlock, occurrence) ->
               let parentBlockId = getLinkAnchor Nothing $ CBlock parentBlock
                   childBlockId = T.takeWhileEnd (/= '#') wovenLinkTarget
-               in [id_ $ getChildLinkId parentBlockId childBlockId]
+               in [id_ $ getChildLinkId parentBlockId childBlockId occurrence]
             Nothing -> [id_ proseLinkId]
       proseLinkId = "linkNumber-" <> show linkNumber
   a_
@@ -1049,7 +1056,7 @@ weaveLink maybeParentBlock link linkNumber = do
   weaveConf <- ask
   if
     | LinkTargetLineLabel _ <- link.target,
-      Just _ <- maybeParentBlock -> do
+      Just _ <- maybeParent -> do
         toHtml (" " :: Text)
         embedPreciseBacklinks weaveConf link.target
     | otherwise -> pure ()

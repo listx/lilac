@@ -2548,9 +2548,9 @@ these links to be simple without any extra decorations
 
 #+name: f:weaveLink
 #+begin_src haskell
-weaveLink :: Maybe Block -> Link -> Int -> HtmlWeaver ()
-weaveLink maybeParentBlock link linkNumber = do
-  wovenLinkTarget <- weaveLinkTarget (isJust maybeParentBlock) link.target
+weaveLink :: Maybe (Block, Int) -> Link -> Int -> HtmlWeaver ()
+weaveLink maybeParent link linkNumber = do
+  wovenLinkTarget <- weaveLinkTarget (isJust maybeParent) link.target
   linkDisplayName <- weaveLinkDisplayName link
   let attrs =
         [href_ wovenLinkTarget]
@@ -2560,14 +2560,14 @@ weaveLink maybeParentBlock link linkNumber = do
       linkId =
         case link.target of
           LinkTargetLineLabel lineLabel ->
-            if isJust maybeParentBlock
+            if isJust maybeParent
               then [id_ $ getLineLabelAnchor lineLabel.name] -- (ref:line label self-link)
               else [id_ proseLinkId]
-          _ -> case maybeParentBlock of
-            Just parentBlock ->
+          _ -> case maybeParent of
+            Just (parentBlock, occurrence) ->
               let parentBlockId = getLinkAnchor Nothing $ CBlock parentBlock
                   childBlockId = T.takeWhileEnd (/= '#') wovenLinkTarget
-               in [id_ $ getChildLinkId parentBlockId childBlockId]
+               in [id_ $ getChildLinkId parentBlockId childBlockId occurrence]
             Nothing -> [id_ proseLinkId]
       proseLinkId = "linkNumber-" <> show linkNumber
   a_
@@ -2577,7 +2577,7 @@ weaveLink maybeParentBlock link linkNumber = do
   weaveConf <- ask
   if
     | LinkTargetLineLabel _ <- link.target,
-      Just _ <- maybeParentBlock -> do
+      Just _ <- maybeParent -> do
         toHtml (" " :: Text)
         embedPreciseBacklinks weaveConf link.target
     | otherwise -> pure ()
@@ -2603,12 +2603,19 @@ which is also the anchor of a block named ~foo-b-bar~. Instead, we join them
 with =~=, which
 no anchor contains (see [[f:encodeHtmlIdPart]]), and add the ~lb~ tag ("link in a
 block") in front.
+The last argument counts the links to the same child in the parent block, up
+to and including this one (see [[f:spliceLinks]]). In other words, the first link
+gets 1, the second gets 2, and so on. So when [[f:weaveLink]] weaves a link
+inside a block, it gets the parent block together with this number.
 
 #+name: f:getChildLinkId
 #+begin_src haskell
-getChildLinkId :: Text -> Text -> Text
-getChildLinkId parentAnchor childAnchor =
-  "lb-" <> parentAnchor <> "~" <> childAnchor
+getChildLinkId :: Text -> Text -> Int -> Text
+getChildLinkId parentAnchor childAnchor occurrence
+  | occurrence > 1 = linkId <> "~" <> show occurrence
+  | otherwise = linkId
+  where
+    linkId = "lb-" <> parentAnchor <> "~" <> childAnchor
 #+end_src
 
 Let's look at link display names first before looking at how we get the link
@@ -3408,7 +3415,7 @@ weaveParentBlock childBlock (gci, _, objPath, _, name) = do
     Just (docName, linkAnchor, _) -> do
       let (pagePath, parentAnchor) = T.breakOnEnd "#" linkAnchor -- (ref:f:weaveParentBlock-pagePath)
           childAnchor = getLinkAnchor Nothing $ CBlock childBlock
-          linkAnchorWithChild = pagePath <> getChildLinkId parentAnchor childAnchor -- (ref:f:weaveParentBlock-linkAnchorWithChild)
+          linkAnchorWithChild = pagePath <> getChildLinkId parentAnchor childAnchor 1 -- (ref:f:weaveParentBlock-linkAnchorWithChild)
       if objPath /= weaveConf.originObjectPath
         then do
           toHtml docName
@@ -3670,20 +3677,56 @@ spliceLinks :: Text -> [Link] -> Block -> HtmlWeaver Text
 spliceLinks colorized links block = do
   weaveConf <- ask
   let colorizedStrs = T.splitOn "\NUL" colorized
-      f :: ([Text], [Link]) -> Text -> ([Text], [Link])
-      f (acc, []) colorizedStr = (colorizedStr : acc, [])
-      f (acc, link : links') colorizedStr =
-        ( colorizedStr
-            : (renderAsText weaveConf $ weaveLink (Just block) link (-1))
-            : acc,
-          links'
-        )
+      f :: ([Text], [Link], [LinkTarget]) -> Text -> ([Text], [Link], [LinkTarget])
+      f (acc, [], seen) colorizedStr = (colorizedStr : acc, [], seen)
+      f (acc, link : links', seen) colorizedStr =
+        let occurrence = 1 + length (filter (== link.target) seen) -- (ref:f:spliceLinks-occurrence)
+         in ( colorizedStr
+                : (renderAsText weaveConf $ weaveLink (Just (block, occurrence)) link (-1))
+                : acc,
+              links',
+              link.target : seen
+            )
+      firstOf3 :: ([Text], [Link], [LinkTarget]) -> [Text]
+      firstOf3 (x, _, _) = x
   pure
     . T.intercalate ""
     . reverse
-    . fst
-    . foldl' f (take 1 colorizedStrs, links)
+    . firstOf3
+    . foldl' f (take 1 colorizedStrs, links, [])
     $ drop 1 colorizedStrs
+#+end_src
+
+A block can name the same child block more than once. Each of these links needs
+an ~id~ of its own. So we count the links to the same target that came before it
+in the block [[(f:spliceLinks-occurrence)]]. [[f:getChildLinkId]] then adds that
+number, plus one, to the ~id~ of every link after the first. The first one keeps the ~id~ without a
+number, which is the one that [[f:weaveParentBlock]] links to.
+[[t:0300-weave-block-repeated-child]] checks this.
+
+#+name: ti:0300-weave-block-repeated-child
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-block-repeated-child
+#+header: :noweb off
+#+begin_src org
+,#+name: y
+,#+begin_src txt
+y
+,#+end_src
+
+,#+name: x
+,#+begin_src txt
+<<y>>
+<<y>>
+,#+end_src
+#+end_src
+
+#+name: t:0300-weave-block-repeated-child
+#+begin_src haskell
+weaveExpect
+  "0300-weave-block-repeated-child"
+  [ "id=\"lb-b-x~b-y\"",
+    "id=\"lb-b-x~b-y~2\""
+  ]
 #+end_src
 
 Syntax highlighting is only considered if the block has a source (programming)
@@ -7954,6 +7997,7 @@ expectHtmlIdCollisions path expected = do
 <<t:0300-weave-styled-text>>
 <<t:0300-weave-lists>>
 <<t:0300-weave-block-unknown-language>>
+<<t:0300-weave-block-repeated-child>>
 <<t:0300-weave-named-unnumbered-equations>>
 <<t:0300-weave-encode-html-id-part>>
 <<t:0300-weave-colliding-anchors>>

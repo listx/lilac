@@ -121,6 +121,12 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-block-repeated-child"
+    [ "id=\"lb-b-x~b-y\"",
+      "id=\"lb-b-x~b-y~2\""
+    ]
+
+  weaveExpect
     "0300-weave-named-unnumbered-equations"
     [ "<p id=\"eqn-first\">",
       "<a href=\"#eqn-first\""
