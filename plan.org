@@ -460,6 +460,201 @@ This item is still open, because we haven't done the parse-time check (the
 [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:orgDocParser][f:orgDocParser]]. Then ~lilac compile~ would fail, and we could drop the check in
 weaving. We still need to decide whether that move is worth it.
 
+Decision (supersedes the one above): make IDs that can never collide, by
+construction, instead of detecting collisions. This also settles the
+parse-time question. If collisions cannot happen, there is nothing to check at
+parse time, so we don't need to move anything into ~Lilac.Types~.
+
+The plan below came out of discussing the options. It has three parts. The
+first is an encoding for the text that comes from the author. The second is a
+fixed shape for every kind of ID, so that the parts of an ID cannot be confused
+with each other. The third is a single place in the code that builds each kind
+of ID.
+
+**** Why not simply percent-encode
+
+Any encoding that can be undone avoids collisions, as long as it also escapes
+its own escape character. Percent-encoding (~%20~ for a space, ~%25~ for ~%~) is
+one. But the HTML4 rule that [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:toSafeHtmlId][f:toSafeHtmlId]] cites does not allow ~%~. Also,
+in a URL ~%~ already means "escaped byte". So an ID that contains ~%~ is easy to
+get wrong when we put it into an ~href~, when someone copies it into a chat, or
+when some tool decodes it on the way. We use ~_~ as the escape character
+instead. It is allowed in IDs under both HTML4 and HTML5, and nothing in a URL
+treats it specially.
+
+**** Part 1: an encoding for names that can be undone
+
+Replace [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:toSafeHtmlId][f:toSafeHtmlId]] with a function (say ~encodeHtmlIdPart~) that:
+
+  - keeps ASCII letters, digits, ~-~, ~.~, and ~:~ as they are, and
+
+  - writes every other character, including ~_~ itself, as its UTF-8 bytes,
+    each one as ~_~ followed by exactly two upper-case hex digits.
+
+For example, ~All test cases~ becomes ~All_20test_20cases~, and
+~tracked_files-images~ becomes ~tracked_5Ffiles-images~. A name in a non-Latin
+script gets one escape per byte, instead of turning into dashes. We never keep
+~_~ literally, and an escape always has exactly two hex digits. So there is only
+one way to decode the output, and two different names always give two
+different results.
+
+The output only uses ASCII characters that are safe in a URL fragment, so the
+~href~ is just ~#~ followed by the ID. In the frontend (~fe.org~),
+~location.hash~ then returns the ID unchanged, and needs no decoding. One place
+that relies on this is ~f:maybe-scroll-by-hash~.
+
+We keep ~.~ and ~:~ because almost every block name uses them (~f:~, ~t:~, file
+names). Of the 1880 block names and line labels in Lilac's own documents, 1654
+use only the kept characters, so their anchors do not change. The other 226
+(191 contain a space, 13 an underscore, 10 a slash) get new anchors.
+
+The encoded parts never contain =~=, because the encoding escapes it (as
+~_7E~). This matters because Part 2 uses =~= to separate two names in one ID.
+
+**** Part 2: a fixed shape for every kind of ID
+
+An encoding that can be undone is not enough on its own.
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLinkAnchor][f:getLinkAnchor]] builds IDs by joining a fixed prefix, numbers, and names with
+~-~, and the encoding keeps ~-~. So the following pairs can collide:
+
+  - An anonymous block ~b-3~ (from ~__anon_block_number~) and a block named ~3~.
+    The same goes for rich blocks (~rb-~).
+
+  - A named unnumbered equation ~eq-<name>~ and a numbered one. The name ~3~
+    gives ~eq-3~. The name ~3-x~ gives the same ID as equation 3 named ~x~. The
+    name ~anon-1~ gives the same ID as the first anonymous unnumbered equation.
+
+  - The ID of a link inside a block, which is ~<parent anchor>-<child anchor>~
+    (see [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLink][f:weaveLink]]). A link from block ~foo~ to block ~bar~ gets
+    ~b-foo-b-bar~, which is also the anchor of a block named ~foo-b-bar~.
+
+Here is the rule. Every ID starts with a tag made of letters only, followed by
+~-~. The tag says what kind of thing the ID is for, and each tag has exactly one
+shape after the ~-~. In each shape, every part except the last is a number, a
+section number, or a fixed word. None of these contain ~-~. So we can always
+tell apart the last part, which is the only one that may contain ~-~. Where an
+ID needs two names, we separate them with =~=, which no encoded part contains.
+
+| Tag        | Shape                          | Change from today                    |
+|------------+--------------------------------+--------------------------------------|
+| ~h~        | ~h-<section>-<heading text>~   | none (see below)                     |
+| ~c~        | ~c-<cell index>~               | none                                 |
+| ~b~        | ~b-<name>~                     | name encoded                         |
+| ~ba~       | ~ba-<anon number>~             | was ~b-<anon number>~                |
+| ~rb~       | ~rb-<name>~                    | name encoded                         |
+| ~rba~      | ~rba-<anon number>~            | was ~rb-<anon number>~               |
+| ~eq~       | ~eq-<number>~, ~eq-<number>-<name>~  | name encoded                   |
+| ~eqn~      | ~eqn-<name>~                   | was ~eq-<name>~ (named, unnumbered)  |
+| ~eqa~      | ~eqa-<anon number>~            | was ~eq-anon-<anon number>~          |
+| ~fig~      | ~fig-<number>~, ~fig-<number>-<name>~ | name encoded                  |
+| ~tbl~      | ~tbl-<number>~, ~tbl-<number>-<name>~ | name encoded                  |
+| ~footnote~ | ~footnote-<name>~              | name encoded                         |
+| ~glossary~ | ~glossary-c-<cell index>-<term>~ | none (see below)                   |
+| ~ll~       | ~ll-<line label>~              | label encoded                        |
+| ~ref~      | ~ref-<citation key>~           | key encoded (today it is not escaped at all) |
+| ~lb~       | =lb-<parent anchor>~<child anchor>= | was ~<parent anchor>-<child anchor>~ |
+| ~linkNumber~ | ~linkNumber-<number>~        | none                                 |
+| ~cite~     | ~cite-<number>~                | new (see "The duplicate link IDs")   |
+
+Headings and glossary terms keep today's readable but lossy text, where spaces
+become ~-~. This is fine, because the section number or the cell index in front
+of the text is already unique. Heading anchors are the ones that people most
+often link to from outside, so it matters most to not change them. Their text
+is still part of the ID, but only to make it readable.
+
+The error fallbacks (~anon-block-error~, ~eq-num-error~, and so on) should become
+calls to ~error~ (or a ~Left~), because they mean that the parser broke an
+invariant. Today they would silently give every such element the same ID.
+
+The IDs that the weaver writes itself (~tocs~, ~hamburger~, ~heading-ancestry~,
+~top~, ~heading-container-<heading anchor>~) use none of these tags, and must
+keep it that way. The fixed headings such as ~h--Page-metrics~ do use the ~h~
+tag, but with an empty section number, which no real heading has. Keep the
+list of tags in one place in the prose, and say there that a new kind of ID
+needs a new tag.
+
+**** Part 3: one function per kind of ID
+
+Some IDs are built in more than one place, and the copies can drift apart:
+
+  - We build the line label ID in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLink][f:weaveLink]] (the ~id~), in
+    [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLinkTarget][f:weaveLinkTarget]] (the ~href~), and in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]].
+
+  - We build the footnote ID in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLinkAnchor][f:getLinkAnchor]] and in the
+    ~LinkTargetFootnote~ case of [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLinkTarget][f:weaveLinkTarget]].
+
+  - We build the bibliography ID ~ref-<key>~ in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveBibliography][f:weaveBibliography]], and
+    in the links that citeproc output points at.
+
+Add one function for each of these (for example ~getLineLabelAnchor~,
+~getFootnoteAnchor~, ~getBibRefAnchor~). Use it both for the ~id~ and for every
+~href~ that points at it, including links into other pages through
+~getExternalRelPath~.
+
+**** The duplicate link IDs
+
+The two cases that the earlier note left alone also get unique IDs, so that
+"never collide" holds for every ~id~ in the page:
+
+  - For a block that names the same child block twice, append the occurrence,
+    as in =lb-<parent>~<child>~2= for the second link. The first link keeps
+    the plain form.
+
+  - Links that come out of citation processing all have the link number -1.
+    Number them as well (for example ~cite-<n>~ in the order they appear), so
+    that they no longer share ~linkNumber--1~.
+
+**** What happens to the collision check
+
+Keep [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]] and the check in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] as a safety net,
+but rewrite its prose. A collision then means a bug in Lilac, such as a new
+kind of ID that breaks the rule in Part 2. It is no longer something that the
+author has to fix, and the error message should say so. Also extend the check
+to cover the IDs from Part 3 and the link IDs, because all of them are meant to
+be unique.
+
+**** Prose to update
+
+  - In the "Cell link anchors" section of ~weave.org~, replace the HTML4 quote
+    with the rule that we follow. Explain the encoding and why ~_~ is the
+    escape character, and add the table of tags.
+
+  - The "Colliding anchors" section argues against making anchors unique. Turn
+    it into the explanation of why they are unique by construction.
+
+  - Update the prose around [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLinkAnchor][f:getLinkAnchor]] for math fragments, which says
+    that the anchor of a named unnumbered equation "comes from its name alone".
+
+  - ~user-manual.org~ does not talk about anchors yet. Add a short note there
+    on how we make them, so that authors know which characters keep the anchor
+    of a name readable.
+
+  - This changes published anchors, so ~release-notes.org~ needs an entry.
+
+**** Check
+
+  - Add unit tests for ~encodeHtmlIdPart~. Names with only kept characters do
+    not change. ~a b~, ~a-b~, ~a_b~, ~a_20b~, and ~a+b~ give five different
+    results. A name in a non-Latin script gives one escape per UTF-8 byte. The
+    test suite has no QuickCheck, so use a handful of examples.
+
+  - Add weave tests, one for each pair from Part 2, and check that each pair
+    gets two different IDs. The pairs are a block named ~3~ next to the third
+    anonymous block, equations named ~3~, ~3-x~, and ~anon-1~ next to numbered
+    and anonymous ones, and a link from ~foo~ to ~bar~ next to a block named
+    ~foo-b-bar~.
+
+  - Check that [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]] finds nothing for the existing test
+    ~ti:0300-weave-colliding-anchors~ (blocks ~a b~ and ~a-b~). That test then
+    becomes a test that they get different IDs.
+
+  - Weave Lilac's own documents. Check that every ~href="#..."~ in the output
+    points at an ~id~ that exists in the target page, and that no ~id~ appears
+    twice.
+
+  - Check that heading anchors in Lilac's own woven pages are the same as
+    before the change.
+
 *** DONE parse: a backslash followed by a space inside ~code~ or =verbatim= is a parse error
 
 /Reproduced./ ~escapedSymbol~ in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:verbatimCodeParser][f:verbatimCodeParser]] consumes the backslash and
