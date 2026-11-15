@@ -16,6 +16,9 @@ This document explains planned work (what's on the roadmap, etc).
   - The [[id:dcfbeff2-5a2e-4a84-bdb7-dae80e867838][Icebox]] section lists TODO items that are much more difficult to do, but
     are still interesting. It also has items which have a low priority.
 
+  - The [[id:5a5eb374-c31f-401d-aba3-7c2430ed77b1][Audit]] section lists the findings of the latest audit of the codebase.
+    These have not been prioritized yet.
+
 New TODOs start out in the [[id:b27d3e53-ada2-4f9e-9f38-18e9252b8229][Backlog]] and over time they are then moved around to
 other sections as needed.
 
@@ -225,3 +228,345 @@ Allow users to disable automatic padding per-block.
 ** TODO doc: teach "pad-consecutive-noweb" (?) boolean metadata
 Allow users to set document-wide default for disabling automatic padding (which
 can be overridden at the block level)
+
+* Audit
+:PROPERTIES:
+:ID:       5a5eb374-c31f-401d-aba3-7c2430ed77b1
+:END:
+
+These are the findings of an audit of the whole codebase, done on 2026-11-15
+(just before the 0.4.0.0 release). They are grouped by kind, and the groups come
+roughly in order of severity. We reproduced every item with a ~lilac~ built from
+the sources of that day, unless the item says that it comes from reading the
+code.
+
+The items wait here until they are moved into the [[id:f3c2a043-2d0f-4d6c-a6d5-ce5f58a924c4][Prioritized TODOs]] or the
+[[id:b27d3e53-ada2-4f9e-9f38-18e9252b8229][Backlog]].
+
+** Wrong output
+
+*** TODO tangle: a special comma stays if the line has another comma
+
+A leading comma that escapes ~*~ or ~#+~ in a block is supposed to be removed. It
+stays if there is another comma later on the same line. So ~,* foo, bar~ tangles
+(and weaves) as ~,* foo, bar~, but ~,* foo~ becomes ~* foo~.
+
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:ignoreSpecialCommas][f:ignoreSpecialCommas]] splits the line at its last comma (with ~T.breakOnEnd~),
+instead of at the end of the commas that the line starts with. Look only at the
+leading whitespace and the commas right after it, and add such a line to
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::ti:0007-blocks-special-commas][ti:0007-blocks-special-commas]].
+
+*** TODO tangle: a Noweb reference to something other than a block expands to nothing
+
+Tables, figures, and equations can have a ~#+name~ too. A Noweb reference to such
+a name passes the check for broken links, because the name is a known symbol.
+Then [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandBlock][f:expandBlock]] sees that the target is not a block, and puts nothing in its
+place. The tangled file is missing text, and ~lilac tangle~ exits with status 0.
+
+Make this an error. The best place is ~lilac archive~, next to the other link
+checks in [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]], and the message should name the block and the reference.
+
+*** TODO tangle: treat ~./foo~ and ~foo~ as the same tangle path
+
+Tangle paths are compared as text. Root blocks with ~:tangle ./dot.txt~ and
+~:tangle dot.txt~ get past both checks for unique tangle paths (the one in the
+parser for a single document, and [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]] for the archive).
+Both blocks are then written to the same file, one after the other. The last one
+wins, the file is rewritten on every run, and ~lilac lint~ says that ~./dot.txt~ is
+tangled but not tracked.
+
+Normalize tangle paths when parsing them, like we already do for the object
+paths given to ~lilac archive~.
+
+*** TODO weave: a citation in a glossary definition is lost in the global glossary
+
+A citation in prose is stored as an index into the citations of its own
+document. ~#+print_glossary: global~ weaves definitions that come from other
+documents ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveCollectedGlossaryTerm][f:weaveCollectedGlossaryTerm]]), but [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveCitation][f:weaveCitation]] looks up the index
+in the Citeproc result of the page that is being woven. So a citation in such a
+definition is woven as nothing, or as some other citation of the current page.
+
+Footnote references in these definitions likely have a similar problem, because
+their anchors are not on the page, but this was not checked.
+
+** ~lilac serve~
+
+*** TODO serve: listen on localhost only
+
+~lilac serve~ prints ~Serving Lilac at http://localhost:8080~, but the socket is
+bound to ~0.0.0.0~, so the directory is served to the whole local network.
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacServe][f:lilacServe]] only sets the port, and the default host of Warp is every IPv4
+interface. Bind to ~127.0.0.1~ by default, and add a ~--host~ option for those who
+want to share the site.
+
+*** TODO serve: don't serve HTML files from outside the served directory
+
+[[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:liveReloadMiddleware][f:liveReloadMiddleware]] reads HTML files itself, in order to add the live reload
+script to them. It joins the path of the request onto the served directory
+without checking it. A request for ~/../outside.html~ (or ~/%2e%2e/outside.html~)
+returns that file from the parent directory, and so any ~.html~ file that the user
+can read is reachable. Other kinds of files go through the static file server,
+which refuses such paths. Together with the item above, this is open to the
+local network.
+
+Reject a request whose decoded path has a ~..~ segment.
+
+*** TODO serve: fail if the directory doesn't exist
+
+~lilac serve nope~ prints its usual first lines. Then the thread that watches the
+directory dies with an uncaught exception and a Haskell backtrace, and the
+server stays up and answers every request with a 404.
+
+Check that the directory exists before starting anything in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacServe][f:lilacServe]]. Also
+stop the server if [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:fsWatcher][f:fsWatcher]] ever dies, because nothing reloads without it.
+
+** Input that should be rejected
+
+*** TODO parse: reject unknown ~#+header:~ keys and values
+
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:blockMetaEntryParser][f:blockMetaEntryParser]] accepts any key, and takes the rest of the line as its
+value. Nothing checks either of them later, so all of these compile without a
+word:
+
+  - A misspelled key, such as ~:tangel foo.txt~. The block is not tangled.
+
+  - A value that only Orgmode understands, such as ~:noweb no~ (we want ~off~).
+    The Noweb references in the block stay active.
+
+  - Several arguments on one line, which Orgmode allows. A block with
+    ~#+header: :tangle foo.txt :mkdirp yes~ is tangled to a file with the name
+    ~foo.txt :mkdirp yes~.
+
+We only have 6 keys (~tangle~, ~shebang~, ~collapsed~, ~hidden~, ~noweb~, and
+~line-label~). Fail for any other key, and for a value that the key doesn't take.
+Also describe this in the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]], where it lists the differences with
+Orgmode.
+
+*** TODO cli: warn about unknown keys in ~Lilac.toml~
+
+A misspelled key such as ~citationstyle~ is ignored. The TOML decoder reports it
+(~unexpected key: citationstyle in <top-level>~) as a warning, but
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:parseRawProjectConf][f:parseRawProjectConf]] throws the warnings away. Print them, or fail.
+
+*** TODO lint: read paths that Git quotes
+
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitLsFiles][f:gitLsFiles]] reads the output of ~git ls-files~ line by line. Git quotes and
+escapes paths that have non-ASCII characters (and a few others) unless it gets
+the ~-z~ flag. So a tracked and tangled ~café.txt~ is reported twice: once with its
+quoted name as tracked but not tangled, and once as tangled but not tracked. Use
+~-z~ and split the output on NUL bytes.
+
+*** TODO archive: decide if an unknown citation key should fail the build
+
+Since 0.4.0.0, ~lilac weave~ prints a warning for a key like ~@nope~ that is in no
+bibliography. But it still exits with status 0, and the page gets the text
+~nope?~ with a link to an anchor that isn't there. The bibliographies are already
+read when we make the archive ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:getCitationDeps][f:getCitationDeps]]), so ~lilac archive~ could check
+every key and fail, like it does for broken links.
+
+** Error messages
+
+*** TODO cli: name the file when an object or archive can't be decoded
+
+When ~lilac archive~ gets an object from an older version of Lilac, it prints only
+the error from Aeson (~key "headingOids" not found~), without saying which of its
+inputs is the bad one. ~lilac tangle~, ~lilac weave~, and ~lilac lint~ do the same for
+archives. Old objects are easy to come by, because the ~clean~ rule ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Clean][make:Clean]])
+only removes the objects of Org files that still exist. The object of a renamed
+or deleted document stays behind.
+
+Put the path in the message ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]], [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]], [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]], and
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]]). Consider storing a format version in objects and archives too, so
+that we can say that a file was made by another version of Lilac.
+
+*** TODO cli: report input that isn't valid UTF-8
+
+An Org file with an invalid byte makes ~lilac compile~ die with an uncaught
+exception (~Cannot decode byte '\xff'~) and a Haskell backtrace, and without the
+name of the file. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readFileOrDie][f:readFileOrDie]] and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readFileRobustly][f:readFileRobustly]] use ~decodeUtf8~, which
+is partial. Use ~decodeUtf8'~ and report the problem like we do for a missing
+file.
+
+*** TODO parse: say what is wrong with CRLF line endings and a byte order mark
+
+A file with Windows line endings, or one that starts with a byte order mark,
+fails with ~required document ID property not found~ at line 1. A file whose last
+line doesn't end with a newline can fail too (for example after ~#+end_src~, with
+~unexpected end of input~). These messages send the user looking in the wrong
+place. Either accept such files, or name the real problem.
+
+*** TODO parse: accept uppercase keywords, or explain them
+
+~#+BEGIN_SRC~, ~#+END_SRC~, and ~#+NAME:~ are common in existing Org files, because
+Orgmode ignores the case of these keywords. We only accept lowercase, and the
+error talks about document metadata (~expecting (doc meta) keyword letter or (doc
+meta) separator~). Either match these keywords without regard to case, or say in
+the error that they must be lowercase. In the second case, add it to the
+differences with Orgmode in the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]].
+
+*** TODO parse: let ~#+lilac_~ settings and other metadata come in any order
+
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says to put ~#+lilac_maxListLevel~ next to ~#+title~, but it only
+works below all of the other metadata. If a line like ~#+title~ or ~#+author~ comes
+after it, the error points at the first paragraph of the document, and lists
+what a cell can start with. [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:lilacExtensionsParser][f:lilacExtensionsParser]] runs once, after the document
+metadata. Parse both kinds of lines in the same loop.
+
+*** TODO parse: don't leak a pattern match failure for a footnote definition
+
+A footnote definition that is also a glossary term (a list item like ~- [fn:1]
+foo :: bar~) fails with ~Pattern match failure in 'do' block at
+src/Lilac/Parse.hs:2452:3-20~. [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:footnoteDefinitionParser][f:footnoteDefinitionParser]] matches the result of
+the paragraph parser against ~CParagraph~ only. Fail with a message about the
+document instead.
+
+*** TODO archive: print cycles in a readable way
+
+The message for a cycle of Noweb references is the derived ~Show~ output of a tree
+(~Found cycles: Node {rootLabel = id:...::a, subForest = [Node {...}]}~). In
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]], print each cycle as a chain of block names instead, with the paths
+of their documents.
+
+*** TODO compile: print the path in parse errors without quotes
+
+Parse errors start with ~"a.org":6:4:~, because [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] names the source
+with ~show inputPath~. Editors and other tools that jump to ~file:line:column~ don't
+recognize this. Decode the path instead.
+
+*** TODO archive: ignore blank lines in an ~index~ block
+
+A blank line between the entries of an ~index~ block gives ~Invalid GTOC object
+paths: /index.lobj~, because [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:getChildPaths][f:getChildPaths]] turns every line into a path. Skip
+empty lines, and strip trailing spaces from the others.
+
+*** TODO cli: don't print color codes when the output is not a terminal
+
+Color is on unless ~--no-color~ is given. So the output of ~lilac tangle | cat~, CI
+logs, and the output that ~lilac init~ captures from its child processes all have
+escape codes in them. Turn color off when standard output is not a terminal
+(~hSupportsANSI~), and when ~NO_COLOR~ is set.
+
+** Build
+
+*** TODO build: rebuild the archive when the bibliography or the CSL style changes
+
+~lilac archive~ stores the parsed bibliographies and the CSL styles in the
+archive, but the rule in [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Build archive][make:Build archive]] only depends on the objects. After an
+edit to ~bib.json~ alone, ~make weave~ has nothing to do, and the site keeps the old
+bibliography until some Org file changes. This comes from reading the ~Makefile~.
+
+Make the files named by ~bibliography~ and ~citationStyle~ prerequisites of the
+archive. The ~Makefile~ that ~lilac init~ generates ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:index.org-after-Lilac.toml][text:index.org-after-Lilac.toml]])
+needs the same.
+
+*** TODO init: make ~weave~ and ~lint~ depend on ~tangle~ in the generated ~Makefile~
+
+Both rules read ~Lilac.toml~, which is tangled from ~index.org~. But in the
+generated ~Makefile~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:index.org-after-Lilac.toml][text:index.org-after-Lilac.toml]]) they only depend on the
+archive, and rely on the order of the prerequisites in ~all: tangle weave lint~.
+So ~make weave~ on its own weaves with the old configuration, and ~make -j~ can read
+~Lilac.toml~ while ~tangle~ is writing it. Our own ~Makefile~ already has ~tangle~ as a
+prerequisite of both. This comes from reading the rules.
+
+*** TODO build: make ~make publish~ check that ~site~ is its own Git repository
+
+The recipe in [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Publish][make:Publish]] changes into ~site~ and runs ~git add -A~, ~git commit -m
+update~, and ~git push -f~ there. CI creates a repository in ~site~ first, but the
+recipe doesn't check for one. Without ~site/.git~, these commands act on the main
+repository, and whatever is staged there is committed as ~update~. Check for
+~site/.git~ first.
+
+~publish~ doesn't depend on the production JavaScript either. [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Weave][make:Weave]] leaves
+~site/js~ alone on purpose, so publishing from a workstation uploads whatever
+Figwheel last put there (or nothing, in a fresh clone). Both points come from
+reading the recipe.
+
+*** TODO build: verify the vendored downloads
+
+~vendor-mathjax.sh~ and ~vendor-source-fonts.sh~ download MathJax and the fonts with
+~curl~, and don't compare what they get against a known hash. ~vendor-mathjax.sh~
+also skips a package whose directory exists, so changing ~VERSION~ in it has no
+effect until someone deletes the ~vendor~ directory. ~lilac init
+--only-local-imports~ gives the same scripts to users ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:vendor-mathjax][text:vendor-mathjax]] and
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:vendor-source-fonts][text:vendor-source-fonts]]). This comes from reading the scripts.
+
+*** TODO build: check the tangled version in ~stamp-new-version.sh~
+
+[[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::stamp-new-version.sh][stamp-new-version.sh]] reads the version from ~index.org~. But ~lilac.cabal~ and
+~Lilac.toml~ only get the new version from ~make tangle~, and ~nix/version.nix~ reads
+it from ~lilac.cabal~. If we forget to tangle, the release commit and its tag have
+the old version in both files. CI would notice, but only after the tag is made.
+Compare the version in ~lilac.cabal~ with the one in ~index.org~ before committing.
+This comes from reading the script.
+
+*** TODO build: refresh ~lilac --version~ in Cabal builds when ~HEAD~ moves
+
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacVersion][f:lilacVersion]] runs ~git describe~ in a Template Haskell splice, and GHC only runs
+it again when it compiles ~bin/Main.hs~ again. So a development binary printed
+~v0.3.0.0-45-g1e6368dfb0-dirty~ on a clean tree that was 2 commits ahead of that.
+Release builds are fine, because Nix gives them ~LILAC_GIT_VERSION~. Calling
+~addDependentFile~ for ~.git/HEAD~ would make GHC run the splice again.
+
+*** TODO init: run the subcommands with the same binary
+
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]] runs whichever ~lilac~ is first on ~PATH~, and not the binary that
+is running ~lilac init~. For a binary started by its path (~result/bin/lilac init~),
+this is another version of Lilac, or nothing at all. Use ~getExecutablePath~. This
+comes from reading the code.
+
+** Performance
+
+*** TODO tangle: expand each root block only once
+
+[[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlocks][f:expandRootBlocks]] finds the root blocks by going over the symbols of each
+object. A block has a symbol for its name and for each of its line labels, and
+has each of these twice if it is under a heading with an ID (once for the
+heading and once for the document). Every one of these symbols makes another
+copy of the root block, and every copy is expanded.
+
+For Lilac itself we get ~Blocks to process: 693~ for 303 root blocks. In an empty
+output directory this is followed by ~Tangled: 303~ and ~Skipped: 390~. Go over the
+cells instead (like ~getTangledBlocks~ does), so that the numbers are right too.
+
+*** TODO weave: don't rewrite pages that didn't change
+
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] writes every page on every run. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] compares the new text with
+the file first, and only writes if they differ. With ~lilac serve~ running, the
+page that is open in the browser reloads after every ~make weave~, whether it
+changed or not. Do the same comparison for pages.
+
+*** TODO compile, weave: work on documents in parallel
+
+The binary runs with ~-N~, but [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] parses the documents one after
+another, and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] does the same for the pages. With the development build
+(which is not optimized), ~lilac compile~ takes about 8 seconds for our 17
+documents, of which ~parse.org~ needs 2.7, and ~lilac weave~ takes about 4. Each
+document is independent of the others in both steps, so ~mapConcurrently~ should
+bring these times close to that of the largest document.
+
+** Tests and housekeeping
+
+*** TODO test: cover the CLI and the server
+
+We have specs for parsing, compiling, tangling, and weaving, but none for
+~bin/Main.hs~ or for ~Lilac.Serve~. Most of the fixes in 0.4.0.0 were in this code
+(~lilac init~ overwriting files, missing input files, ~--out-file~, live reload
+paths), and so are many of the items above.
+
+The pure parts (~parseProjectConf~, ~diffSorted~, ~urlPathToHtmlPath~) can be tested
+as they are, once the library exports them. A few tests could also run the
+subcommands from start to finish in a temporary directory.
+
+*** TODO build: fill in the package metadata that ~cabal check~ asks for
+
+~cabal check~ warns that ~lilac.cabal~ has no ~source-repository~, ~category~, or
+~maintainer~, and that the dependencies have no upper bounds. This doesn't matter
+while Nix pins every dependency, but it will come up for [[id:ebd96c64-9143-4a18-b1a1-9d67f7550459][add to Nixpkgs]].
+
+*** TODO cli: small wording fixes
+
+  - The help text of ~lilac tangle --out-dir~ says "each blocks'" (it should be
+    "each block's").
+
+  - A document whose first heading has 2 asterisks fails with
+    ~expected to see level 0 or 1, not 2~. There is no level 0.
