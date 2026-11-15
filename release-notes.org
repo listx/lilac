@@ -5,9 +5,64 @@
 
 * Versions
 
-** WIP
+** v0.4.0.0
 
 Changes:
+
+  - Give every element of a woven page its own HTML ~id~. Different names could
+    get the same ~id~, because every character other than ASCII letters, digits,
+    and a few others became a dash. So blocks named ~a b~ and ~a-b~ both got
+    ~b-a-b~, and every link to the second one jumped to the first. Some names
+    also got the same ~id~ as an element of another kind, such as a block named
+    ~3~ and the third anonymous block. Now each kind of element has its own
+    prefix, and names are encoded in a way that keeps them apart (a block named
+    ~a b~ gets ~b-a_20b~). The [[id:75bea01b-b487-4709-978b-2156f4233ebb][user manual]] now says how these anchors are made.
+
+    This changes some published anchors, so links into a site from elsewhere
+    can break. These are the anchors of names, line labels, and citation keys
+    that use characters other than ASCII letters, digits, ~-~, ~.~, and ~:~, of
+    anonymous blocks (now ~ba-~ and ~rba-~ instead of ~b-~ and ~rb-~), and of
+    anonymous unnumbered equations (now ~eqa-~ instead of ~eq-anon-~). Heading
+    anchors did not change.
+
+    Some elements got the same ~id~ in other ways too: two links in one block to
+    the same child block, all links that come out of citation processing, and
+    the copies of headings in the table of contents and of glossary terms in the
+    collected glossary. These have their own ~id~ now, or none at all. Finally,
+    ~lilac weave~ now checks every page for an ~id~ that is used more than once,
+    and fails before writing any page if it finds one. That would be a bug in
+    Lilac.
+
+      - 85ffa8e4 (weave: fail when two elements would get the same HTML id,
+        2026-11-14)
+
+      - 2ee48835 (weave: give different names different HTML ids, 2026-11-15)
+
+      - 7195aa0b (weave: give each link to the same child block its own id,
+        2026-11-15)
+
+      - d80fbc22 (weave: leave out the ids of links from citation processing,
+        2026-11-15)
+
+      - 9925a545 (weave: leave out ids in the collected glossary, 2026-11-15)
+
+      - 1e6368df (weave: leave out ids in the table of contents, 2026-11-15)
+
+      - 73211389 (weave: check the woven pages for repeated HTML ids,
+        2026-11-15)
+
+  - Fail to parse a heading whose ~:ID:~ is not a UUID, as we already did for
+    the ~:ID:~ of a document. Such a heading was treated as if it had no ID, so
+    links to it failed as broken links, which pointed at the link instead of
+    at the ID. Documents with such headings no longer compile. b69f7028 (parse:
+    reject heading IDs that are not UUIDs, 2026-11-14)
+
+  - Fail to tangle when a Noweb reference that is not the first one on its line
+    expands to more than one line. In a line like ~foo(<<a>>, <<b>>)~, the
+    continuation lines of ~<<b>>~ got only the comma and space before it as their
+    prefix, instead of the whole text before it on the line. There is no good
+    prefix for them once ~<<a>>~ has spanned several lines. 66d809b9 (tangle:
+    reject later Noweb references on a line that span lines, 2026-11-14)
 
   - Reject an OID that is used more than once. If two documents in an archive
     had the same ~:ID:~ (easy to do by copying an Org file to start a new one),
@@ -24,11 +79,51 @@ Changes:
     index given as ~index.lobj~ could not find a child given as ~./foo.lobj~.
     c5f6f046 (cli: normalize the paths of objects and archives, 2026-11-14)
 
-  - Print the warnings from Citeproc, such as for a misspelled citation key, to
-    standard error with the path of the document, for documents that have
-    citations. 7eb96ffc (weave: print citation warnings, 2026-11-14)
+  - Report problems with citations. They were silent: a misspelled citation key
+    gave no warning, and a document that cited something without a CSL style
+    (neither from its own ~#+cite_export~ nor from ~citationStyle~ in
+    ~Lilac.toml~) lost every citation from its woven page. Now ~lilac weave~
+    prints the warnings from Citeproc to standard error with the path of the
+    document, and ~lilac archive~ fails for a document with citations but no
+    style.
+
+      - 7eb96ffc (weave: print citation warnings, 2026-11-14)
+
+      - b98be318 (archive: fail for citations without a CSL style, 2026-11-15)
+
+  - Make ~lilac init~ refuse to run when any of the files that it would generate
+    already exists, and list the ones that do. It printed "already exists,
+    skipping" for an existing ~Lilac.toml~, but then overwrote it anyway, along
+    with the ~Makefile~, ~.gitignore~, ~.gitattributes~, and ~.git-orderfile~.
+    405a4d86 (init: refuse to run when generated files already exist,
+    2026-11-14)
+
+  - Make ~lilac archive --out-file~ write to exactly the path given. It replaced
+    the extension with ~.larc~ without saying so, so a ~make~ rule whose target
+    had another extension rebuilt the archive on every run. d4d05736 (cli:
+    write the archive to the path given with --out-file, 2026-11-14)
+
+  - Accept a relative ~homepage~ or ~repo~ in ~Lilac.toml~, such as ~index.html~,
+    and fail with the key and the value when one is not a URI at all. Both were
+    parsed as absolute URIs, and any other value was dropped without a word, so
+    the navbar lost its link. An empty value now means that there is no link.
+    2794a7ca (cli: accept relative homepage and repo URLs, and reject bad ones,
+    2026-11-14)
 
 Fixes:
+
+  - Accept any language name without whitespace after ~#+begin_src~, such as ~C~,
+    ~c++~, or ~python3~. Only lowercase ASCII letters and the dash were allowed.
+    dfe43ed1 (parse: accept any language name in #+begin\_src, 2026-11-14)
+
+  - Let a backslash followed by whitespace stand for itself inside ~code~ or
+    =verbatim=, as in a shell line continuation. It was a parse error with only
+    the message ~unexpected space~. e1f1f39e (parse: let a backslash before
+    whitespace stand for itself in code, 2026-11-14)
+
+  - Make ~lilac weave --write-css~ and ~--write-js~ work without archives and
+    without a ~Lilac.toml~, as their help texts say. a1364267 (cli: let weave
+    write CSS and JS without archives, 2026-11-14)
 
   - Apply ~--root-relative-prefix~ to links to whole documents, to line labels
     in other documents, and to the favicon. Only links to named blocks got the
