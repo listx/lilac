@@ -1756,9 +1756,26 @@ weaveGlossary isGlobal = do
                       (comparing (toNormalizedText . CP.fromText . fst)) --
                     $ M.toList originObj.orgDoc.glossary
         when (terms /= []) $ toHtmlRaw @Text "<dl class=\"global-glossary\">"
-        forM_ terms weaveCollectedGlossaryTerm
+        toHtmlRaw
+          . withoutHtmlIds --
+          . renderAsText weaveConf
+          $ forM_ terms weaveCollectedGlossaryTerm
         when (terms /= []) $ toHtmlRaw @Text "</dl>"
     | otherwise -> pure ()
+
+withoutHtmlIds :: Text -> Text
+withoutHtmlIds html = case T.breakOn htmlIdStart html of
+  (before, "") -> before
+  (before, rest) ->
+    before
+      <> withoutHtmlIds
+        ( T.drop 1 --
+            . T.dropWhile (/= '"')
+            $ T.drop (T.length htmlIdStart) rest
+        )
+
+htmlIdStart :: Text
+htmlIdStart = " id=\""
 
 weaveCollectedGlossaryTerm :: ((LCI, LCI), GPath) -> HtmlWeaver ()
 weaveCollectedGlossaryTerm (lciPair@(lciStart, _), objPath) = do

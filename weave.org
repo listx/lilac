@@ -488,6 +488,8 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:weaveCitation>>
 <<f:weaveBibliography>>
 <<f:weaveGlossary>>
+<<f:withoutHtmlIds>>
+<<f:htmlIdStart>>
 <<f:weaveCollectedGlossaryTerm>>
 <<f:weaveRemainingGlossaryDefinition>>
 <<f:getRootRelativeOrgDocCellLink>>
@@ -4977,9 +4979,74 @@ weaveGlossary isGlobal = do
                       (comparing (toNormalizedText . CP.fromText . fst)) -- (ref:glossary-term-compare-visible)
                     $ M.toList originObj.orgDoc.glossary
         when (terms /= []) $ toHtmlRaw @Text "<dl class=\"global-glossary\">"
-        forM_ terms weaveCollectedGlossaryTerm
+        toHtmlRaw
+          . withoutHtmlIds -- (ref:f:weaveGlossary-withoutHtmlIds)
+          . renderAsText weaveConf
+          $ forM_ terms weaveCollectedGlossaryTerm
         when (terms /= []) $ toHtmlRaw @Text "</dl>"
     | otherwise -> pure ()
+#+end_src
+
+The collection repeats cells that are also woven elsewhere, either in this page
+or in another one (see [[f:weaveRemainingGlossaryDefinition]]). So it would repeat
+their HTML IDs too, and the browser would then jump to whichever element with
+that ID comes first. The copies do not need IDs, because links should go to the
+original cells. So we weave the collection to text first, and remove all IDs
+from it [[(f:weaveGlossary-withoutHtmlIds)]] with [[f:withoutHtmlIds]].
+
+#+name: f:withoutHtmlIds
+#+begin_src haskell
+withoutHtmlIds :: Text -> Text
+withoutHtmlIds html = case T.breakOn htmlIdStart html of
+  (before, "") -> before
+  (before, rest) ->
+    before
+      <> withoutHtmlIds
+        ( T.drop 1 -- (ref:f:withoutHtmlIds-closing-quote)
+            . T.dropWhile (/= '"')
+            $ T.drop (T.length htmlIdStart) rest
+        )
+#+end_src
+
+[[f:htmlIdStart]] is how every ~id~ attribute starts in the HTML we generate. Lucid
+writes attributes as ~ name="value"~, and so do the few places where we write
+tags by hand (such as [[f:weaveHeading]]). Text cannot contain this by accident,
+because Lucid (and Skylighting, for blocks) escape every ~"~ in text as ~&quot;~.
+The same goes for the value of the attribute itself, so the next ~"~ is the end of
+the value [[(f:withoutHtmlIds-closing-quote)]].
+
+#+name: f:htmlIdStart
+#+begin_src haskell
+htmlIdStart :: Text
+htmlIdStart = " id=\""
+#+end_src
+
+[[t:0300-weave-glossary-ids]] checks that a link in a glossary definition gets
+its ~id~ only in the original definition, and not in the collection.
+
+#+name: ti:0300-weave-glossary-ids
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-glossary-ids
+#+begin_src org
+Terms:
+
+  - term :: See [[x]].
+
+,#+name: x
+,#+begin_src txt
+1
+,#+end_src
+
+,#+print_glossary: local
+#+end_src
+
+#+name: t:0300-weave-glossary-ids
+#+begin_src haskell
+weaveExpect
+  "0300-weave-glossary-ids"
+  [ "<a href=\"#b-x\" class=\"internal-link\" id=\"linkNumber-",
+    "id=\"b-x\"",
+    "<a href=\"#b-x\" class=\"internal-link\">x</a>"
+  ]
 #+end_src
 
 Sorting of glossary terms means sorting what's visible for the human user. So
@@ -5148,12 +5215,13 @@ getLinkToGCI weaveConf gci
 Going back to [[f:weaveCollectedGlossaryTerm]], [[f:weaveRemainingGlossaryDefinition]]
 weaves all cells that belong to a glossary, except for the first cell, with
 [[f:weaveCell]]. That's because the first one is expected to be woven by
-[[f:weaveCollectedGlossaryTerm]]. Because [[f:weaveCell]] is simple, we'll get repeated
-HTML IDs and such (because at least for internal glossary items we'll be
-effectively weaving them twice, first in their original location and again as a
-separate collection in [[f:weaveCollectedGlossaryTerm]]), but that's probably fine
-for now. Also if there are any internal links, they will break (unless they use
-the document or heading UUID).
+[[f:weaveCollectedGlossaryTerm]]. For internal glossary items, this weaves the same
+cells a second time: first in their original location, and again as a separate
+collection. For external ones, it weaves cells of another document into this
+page. Either way, the copies could have the same HTML IDs as the originals, or
+as unrelated elements of this page. So [[f:weaveGlossary]] removes all IDs from
+the collection (see [[f:withoutHtmlIds]]). Also, if there are any internal links,
+they will break, unless they use the document or heading UUID.
 
 #+name: f:weaveRemainingGlossaryDefinition
 #+begin_src haskell
@@ -8041,6 +8109,7 @@ expectHtmlIdCollisions path expected = do
 <<t:0300-weave-figure-alt>>
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>
+<<t:0300-weave-glossary-ids>>
 <<t:0305-gtoc-ancestor>>
 <<t:0305-gtoc-no-root-index>>
 <<t:0306-root-relative-prefix>>
