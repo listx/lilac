@@ -1278,6 +1278,8 @@ This way ~--write-css~ and ~--write-js~ also work in a directory without a
 Before weaving an archive, we check all of its documents for elements that would
 get the same HTML ~id~ [[(f:lilacWeave-collisions)]] (see
 [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findHtmlIdCollisions][f:findHtmlIdCollisions]]). If there are any, we fail without writing any HTML.
+The way the weaver makes IDs should rule this out, so the message says that
+this is a bug in Lilac.
 
 #+name: f:lilacWeave
 #+begin_src haskell
@@ -1326,7 +1328,7 @@ lilacWeave globalOpts weaveOpts = do
           unless (null collisions)
             . die
             . intercalate "\n"
-            $ "Found HTML ids used by more than one element (rename one of them):"
+            $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
             : collisions
           sequence_
             $ M.foldlWithKey'

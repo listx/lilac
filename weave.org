@@ -49,6 +49,7 @@ This module is responsible for generating the HTML from a [[id:25827c17-2015-434
 #+begin_src haskell
 module Lilac.Weave
   ( citationWarnings,
+    encodeHtmlIdPart,
     findHtmlIdCollisions,
     isGtocAncestor,
     prepareCitations,
@@ -85,6 +86,7 @@ import Citeproc.CslJson
     parseCslJson,
   )
 import Data.Aeson (encode)
+import Data.ByteString qualified as BS
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.FileEmbed (embedFile)
@@ -333,6 +335,7 @@ import Relude
     String,
     Text,
     Type,
+    Word8,
     any,
     ask,
     catMaybes,
@@ -340,15 +343,18 @@ import Relude
     concat,
     concatMap,
     decodeUtf8,
+    divMod,
     drop,
     dropWhile,
     elem,
+    error,
     filter,
     flip,
     foldMap',
     foldl',
     foldlM,
     forM_,
+    fromIntegral,
     fromMaybe,
     fst,
     id,
@@ -400,6 +406,7 @@ import Relude
     (=<<),
     (==),
     (>),
+    (>>=),
     (||),
   )
 import Relude.Extra.Map (insert, keys, lookup, lookupDefault, toPairs)
@@ -417,6 +424,11 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:weaveDocMeta>>
 <<f:weaveHeading>>
 <<f:getLinkAnchor>>
+<<f:encodeHtmlIdPart>>
+<<f:getFootnoteAnchor>>
+<<f:getLineLabelAnchor>>
+<<f:getBibRefAnchor>>
+<<f:getChildLinkId>>
 <<f:findHtmlIdCollisions>>
 <<f:lciAttrs>>
 <<f:wrapWith>>
@@ -1728,16 +1740,89 @@ them in HTML: [[id:7ddbd51b-fbac-4bf7-a14e-982ab753c879][Cell link anchors]] and
 :ID:       7ddbd51b-fbac-4bf7-a14e-982ab753c879
 :END:
 
-Generating a unique name suitable for being used as the ~id~ attribute value
-requires us to convert some arbitrary text into a DOM ID-friendly name. For this
-purpose we have [[f:toSafeHtmlId]], which follows the guidelines from [[https://www.w3.org/TR/html4/types.html][this page]],
-which says:
+Every element that can be linked to needs an ~id~ attribute. Two elements in
+the same page must never get the same ~id~, because the browser jumps to the
+first one. Every link to the second one would then be broken. Most ~id~ values are made
+from text that the author chose, such as the name of a block, which can contain
+any character. So we need a way to turn such text into an ~id~ that is
+
+  - unique: two different names must give two different IDs,
+
+  - safe: usable as is in the fragment of a URL (the part after ~#~), and
+
+  - readable, so that a link to a block still says which block it is.
+
+The HTML5 standard allows any character except whitespace in an ~id~. But a URL
+fragment may not contain most of them, and browsers percent-encode the rest.
+Then the ~location.hash~ that our JavaScript reads (see
+[[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::f:maybe-scroll-by-hash][f:maybe-scroll-by-hash]]) would no longer be the same as the ~id~. So we stay with
+the characters that the [[https://www.w3.org/TR/html4/types.html][HTML4 standard]] allows, which are all safe in a URL:
 
 #+begin_quote
 ID and NAME tokens must begin with a letter ([A-Za-z]) and may be followed by
 any number of letters, digits ([0-9]), hyphens ("-"), underscores ("_"), colons
 (":"), and periods (".").
 #+end_quote
+
+[[f:encodeHtmlIdPart]] keeps ASCII letters, digits, ~-~, ~.~, and ~:~ as they are, and
+writes every other character as its UTF-8 bytes, each one as ~_~ followed by two
+upper-case hex digits [[(f:encodeHtmlIdPart-escape)]]. For example ~All test cases~
+becomes ~All_20test_20cases~. Because ~_~ itself is always escaped (as ~_5F~), and
+an escape always has exactly two hex digits, the result can be read back in
+only one way. That is what makes it unique: two different names always give two
+different results. Most block names, like ~f:getLinkAnchor~, are made only of
+the kept characters, so they do not change at all.
+
+We could have used percent-encoding instead (~%20~ for a space), which works the
+same way. But the rule above does not allow ~%~. Also, in a URL ~%~ already means
+"escaped byte". So a link that contains it is easy to get wrong when someone
+copies it around, or when some tool decodes it on the way. Nothing in a URL
+treats ~_~ specially.
+
+#+name: f:encodeHtmlIdPart
+#+begin_src haskell
+encodeHtmlIdPart :: Text -> Text
+encodeHtmlIdPart = T.concatMap encodeChar
+  where
+    encodeChar c
+      | isAsciiLower c || isAsciiUpper c || isDigit c = T.singleton c
+      | T.elem c "-.:" = T.singleton c
+      | otherwise =
+          T.concat . map escapeByte . BS.unpack . TE.encodeUtf8 $ T.singleton c -- (ref:f:encodeHtmlIdPart-escape)
+    escapeByte :: Word8 -> Text
+    escapeByte byte =
+      let (high, low) = byte `divMod` 16
+       in T.pack ['_', hexDigit high, hexDigit low]
+    hexDigit :: Word8 -> Char
+    hexDigit n = T.index "0123456789ABCDEF" $ fromIntegral n
+#+end_src
+
+[[t:0300-weave-encode-html-id-part]] checks the examples from above. It also
+checks that names that differ only in how they spell a space or an underscore
+all give different results.
+
+#+name: t:0300-weave-encode-html-id-part
+#+begin_src haskell
+describe "encodeHtmlIdPart" $ do
+  it "keeps ASCII letters, digits, and -.:" $ do
+    LW.encodeHtmlIdPart "f:getLinkAnchor-v2.0" `shouldBe` "f:getLinkAnchor-v2.0"
+  it "escapes every other character" $ do
+    map LW.encodeHtmlIdPart ["a b", "a-b", "a_b", "a_20b", "a+b", "a~b"]
+      `shouldBe` ["a_20b", "a-b", "a_5Fb", "a_5F20b", "a_2Bb", "a_7Eb"]
+  it "escapes each UTF-8 byte" $ do
+    LW.encodeHtmlIdPart "é" `shouldBe` "_C3_A9"
+#+end_src
+
+The encoding never produces =~=, because it turns it into ~_7E~.
+[[f:getChildLinkId]] relies on this to put two names into one ID.
+
+Headings and glossary terms are different. Their anchors already contain a
+number that makes them unique (the section number, or the cell index), and the
+text after it is only there to make the anchor readable. Heading anchors are
+also the ones that people link to most from outside, so we keep them the way
+they have always been. For them, [[f:toSafeHtmlId]] replaces every character
+that it does not keep with ~-~. This loses information (~a b~ and ~a-b~ give the same result), so
+we must only use it next to something that is already unique.
 
 #+name: f:toSafeHtmlId
 #+begin_src haskell
@@ -1751,10 +1836,53 @@ toSafeHtmlId = T.map onlyKeepSomeChars
       | otherwise = '-'
 #+end_src
 
+Encoding the names is not enough on its own. An ~id~ is made of several parts
+joined with ~-~ (a prefix, maybe a number, and a name), and names can contain
+~-~ too. For example, if both "the equation named ~3~" and "equation
+number 3" gave ~eq-3~, the encoding of the name would not help. So every ~id~
+follows one rule. It starts with a tag made only of letters, followed by ~-~.
+The tag says what kind of element the ~id~ is for, and each tag has exactly one
+shape after the ~-~. In each shape, every part except the last is a number, a
+section number, or a fixed word. None of these contain ~-~. So the last part is
+the only one that can contain ~-~, and we can always tell it apart from the
+rest.
+These are all the tags:
+
+#+caption: The tags of HTML ~id~ values.
+| Tag          | Shape                                     | Used for                                |
+|--------------+-------------------------------------------+-----------------------------------------|
+| ~h~          | ~h-<section>-<heading text>~              | headings                                |
+| ~c~          | ~c-<cell index>~                          | every cell, see [[f:lciAttrs]]               |
+| ~b~          | ~b-<name>~                                | named blocks                            |
+| ~ba~         | ~ba-<number>~                             | anonymous blocks                        |
+| ~rb~         | ~rb-<name>~                               | named rich blocks                       |
+| ~rba~        | ~rba-<number>~                            | anonymous rich blocks                   |
+| ~eq~         | ~eq-<number>~ or ~eq-<number>-<name>~         | numbered equations                      |
+| ~eqn~        | ~eqn-<name>~                              | named, unnumbered equations             |
+| ~eqa~        | ~eqa-<number>~                            | unnamed, unnumbered equations           |
+| ~fig~        | ~fig-<number>~ or ~fig-<number>-<name>~       | figures                                 |
+| ~tbl~        | ~tbl-<number>~ or ~tbl-<number>-<name>~       | tables                                  |
+| ~footnote~   | ~footnote-<name>~                         | footnote definitions                    |
+| ~glossary~   | ~glossary-c-<cell index>-<term>~          | glossary terms                          |
+| ~ll~         | ~ll--<line label>-~                       | line labels, see [[f:getLineLabelAnchor]]    |
+| ~ref~        | ~ref-<citation key>~                      | bibliography entries                    |
+| ~lb~         | =lb-<parent>~<child>= or =lb-<parent>~<child>~<n>= | links inside blocks, see [[f:getChildLinkId]] |
+| ~linkNumber~ | ~linkNumber-<number>~                     | links in prose                          |
+
+Names, line labels, and citation keys go through [[f:encodeHtmlIdPart]].
+Headings and glossary terms go through [[f:toSafeHtmlId]]. A new kind of ~id~ needs a new
+tag in this table.
+
+The other IDs that the weaver writes (~top~, ~tocs~, ~hamburger~,
+~heading-ancestry~, and ~heading-container-~ followed by a heading anchor) use
+none of these tags. The headings that the weaver adds itself, such as the one
+with the ~id~ ~h--Page-metrics~, use the ~h~ tag but with an empty section number,
+which no real heading has.
+
 The [[f:getLinkAnchor]] function generates the unique, human-friendly ID of a
-[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Cell][data:Cell]]. It uses the cell's metadata where it can. For paragraphs,
-because they cannot have metadata we just use the local cell index
-[[(f:getLinkAnchor-paragraph-lci)]].
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Cell][data:Cell]], following the table above. It uses the cell's metadata where it
+can. Paragraphs cannot have metadata, so for them we just use the local cell
+index [[(f:getLinkAnchor-paragraph-lci)]].
 
 #+name: f:getLinkAnchor
 #+begin_src haskell
@@ -1771,64 +1899,44 @@ getLinkAnchor maybeLCI = \case
   CParagraph {} -> case maybeLCI of
     Just lci -> "c-" <> T.show lci.unLCI -- (ref:f:getLinkAnchor-paragraph-lci)
     Nothing -> ""
-  CBlock block ->
-    let ref
-          | Just name <- lookup "name" block.meta =
-              name
-          | Just anonBlockNum <- lookup "__anon_block_number" block.meta =
-              anonBlockNum
-          | otherwise = "anon-block-error"
-     in T.intercalate
-          "-"
-          [ "b",
-            toSafeHtmlId ref
-          ]
-  CRichBlock richBlock ->
-    let ref
-          | Just name <- lookup "name" richBlock.meta =
-              name
-          | Just anonRichBlockNum <- lookup "__anon_rich_block_number" richBlock.meta =
-              anonRichBlockNum
-          | otherwise = "anon-rich-block-error"
-     in T.intercalate
-          "-"
-          [ "rb",
-            toSafeHtmlId ref
-          ]
-  CMathFragment mathFragment ->
-    let ref
-          | Just name <- lookup "name" mathFragment.meta,
-            Just eqNum <- lookup "__equation_number" mathFragment.meta =
-              "eq-" <> eqNum <> "-" <> name
-          | Just eqNum <- lookup "__equation_number" mathFragment.meta =
-              "eq-" <> eqNum
-          | Just name <- lookup "name" mathFragment.meta =
-              "eq-" <> name -- (ref:f:getLinkAnchor-named-unnumbered-equation)
-          | Just eqNum <- lookup "__equation_anon_number" mathFragment.meta =
-              "eq-anon-" <> eqNum
-          | otherwise = "eq-num-error"
-     in toSafeHtmlId ref
-  CFigure figure ->
-    let ref
-          | Just name <- lookup "name" figure.meta,
-            Just figureNum <- lookup "__figure_number" figure.meta =
-              "fig-" <> figureNum <> "-" <> name
-          | Just figureNum <- lookup "__figure_number" figure.meta =
-              "fig-" <> figureNum
-          | otherwise = "figure-num-error"
-     in toSafeHtmlId ref
-  CTable table ->
-    let ref
-          | Just name <- lookup "name" table.meta,
-            Just tableNum <- lookup "__table_number" table.meta =
-              "tbl-" <> tableNum <> "-" <> name
-          | Just tableNum <- lookup "__table_number" table.meta =
-              "tbl-" <> tableNum
-          | otherwise = "table-num-error"
-     in toSafeHtmlId ref
-  CFootnote footnote ->
-    let ref = "footnote-" <> footnote.name
-     in toSafeHtmlId ref
+  CBlock block
+    | Just name <- lookup "name" block.meta ->
+        "b-" <> encodeHtmlIdPart name
+    | Just anonBlockNum <- lookup "__anon_block_number" block.meta ->
+        "ba-" <> anonBlockNum
+    | otherwise -> error "getLinkAnchor: block has no name and no number" -- (ref:f:getLinkAnchor-error)
+  CRichBlock richBlock
+    | Just name <- lookup "name" richBlock.meta ->
+        "rb-" <> encodeHtmlIdPart name
+    | Just anonRichBlockNum <- lookup "__anon_rich_block_number" richBlock.meta ->
+        "rba-" <> anonRichBlockNum
+    | otherwise -> error "getLinkAnchor: rich block has no name and no number"
+  CMathFragment mathFragment
+    | Just name <- lookup "name" mathFragment.meta,
+      Just eqNum <- lookup "__equation_number" mathFragment.meta ->
+        "eq-" <> eqNum <> "-" <> encodeHtmlIdPart name
+    | Just eqNum <- lookup "__equation_number" mathFragment.meta ->
+        "eq-" <> eqNum
+    | Just name <- lookup "name" mathFragment.meta ->
+        "eqn-" <> encodeHtmlIdPart name -- (ref:f:getLinkAnchor-named-unnumbered-equation)
+    | Just eqNum <- lookup "__equation_anon_number" mathFragment.meta ->
+        "eqa-" <> eqNum
+    | otherwise -> error "getLinkAnchor: equation has no name and no number"
+  CFigure figure
+    | Just name <- lookup "name" figure.meta,
+      Just figureNum <- lookup "__figure_number" figure.meta ->
+        "fig-" <> figureNum <> "-" <> encodeHtmlIdPart name
+    | Just figureNum <- lookup "__figure_number" figure.meta ->
+        "fig-" <> figureNum
+    | otherwise -> error "getLinkAnchor: figure has no number"
+  CTable table
+    | Just name <- lookup "name" table.meta,
+      Just tableNum <- lookup "__table_number" table.meta ->
+        "tbl-" <> tableNum <> "-" <> encodeHtmlIdPart name
+    | Just tableNum <- lookup "__table_number" table.meta ->
+        "tbl-" <> tableNum
+    | otherwise -> error "getLinkAnchor: table has no number"
+  CFootnote footnote -> getFootnoteAnchor footnote.name
   CGlossaryTerm glossaryTerm -> case maybeLCI of
     Just lci ->
       let ref =
@@ -1847,9 +1955,56 @@ equations) or ~__equation_anon_number~ (for unnumbered ones). But the parser onl
 sets the latter for unnamed fragments (see
 [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:mathFragmentUnnumberedParser][f:mathFragmentUnnumberedParser]]). So a named unnumbered fragment has neither
 number, and its anchor comes from its name alone
-[[(f:getLinkAnchor-named-unnumbered-equation)]]. This anchor is unique too,
-because names are unique within a document.
+[[(f:getLinkAnchor-named-unnumbered-equation)]]. It gets its own tag, ~eqn~,
+because with the ~eq~ tag the name ~3~ would give the same anchor as equation
+number 3. This anchor is unique too, because names are unique within a
+document.
 [[t:0300-weave-named-unnumbered-equations]] checks this.
+
+The parser gives every block, rich block, equation, figure, and table either a
+name or a number (or both), so the remaining cases
+[[(f:getLinkAnchor-error)]] can only happen if the parser has a bug. We stop with
+an error there, instead of making up an anchor that every such element would
+share.
+
+We need some IDs in more than one place. We need them once for the ~id~
+attribute of the element, and again for every ~href~ that points at it, possibly
+from another page. If each of these places built the ID on its own, they could
+drift apart, and the links would point at an ID that does not exist. So each
+such ID has one function that builds it. [[f:getFootnoteAnchor]] is for footnote
+definitions, and [[f:getLinkAnchor]] uses it for them too.
+
+#+name: f:getFootnoteAnchor
+#+begin_src haskell
+getFootnoteAnchor :: Text -> Text
+getFootnoteAnchor name = "footnote-" <> encodeHtmlIdPart name
+#+end_src
+
+[[f:getLineLabelAnchor]] is for line labels. The parser stores the name of a line
+label with parentheses around it, so ~(ref:foo)~ has the name ~(foo)~ (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:lineLabelParser][f:lineLabelParser]]). We write the parentheses as ~-~, which keeps the anchors
+looking the way they always have (~ll--foo-~). Every line label has these
+parentheses, so they cannot make two labels look the same.
+
+#+name: f:getLineLabelAnchor
+#+begin_src haskell
+getLineLabelAnchor :: Text -> Text
+getLineLabelAnchor name
+  | Just inner <- T.stripPrefix "(" name >>= T.stripSuffix ")" =
+      "ll--" <> encodeHtmlIdPart inner <> "-"
+  | otherwise = error $ "getLineLabelAnchor: no parentheses in " <> name
+#+end_src
+
+[[f:getBibRefAnchor]] is for the entries of a bibliography. =Citeproc= links
+citations to them with ~#ref-~ followed by the citation key, without escaping
+the key. So we rewrite those links with this function too (see
+[[f:cslJsonTextToProse]]).
+
+#+name: f:getBibRefAnchor
+#+begin_src haskell
+getBibRefAnchor :: Text -> Text
+getBibRefAnchor key = "ref-" <> encodeHtmlIdPart key
+#+end_src
 
 #+name: ti:0300-weave-named-unnumbered-equations
 #+header: :tangle test/Lilac/WeaveSpec/0300-weave-named-unnumbered-equations
@@ -1864,26 +2019,20 @@ because names are unique within a document.
 #+begin_src haskell
 weaveExpect
   "0300-weave-named-unnumbered-equations"
-  [ "<p id=\"eq-first\">",
-    "<a href=\"#eq-first\""
+  [ "<p id=\"eqn-first\">",
+    "<a href=\"#eqn-first\""
   ]
 #+end_src
 
 *** Colliding anchors
 
-[[f:toSafeHtmlId]] replaces every character it does not keep with a dash, so
-different names can end up as the same anchor. Blocks named ~a b~, ~a-b~, and ~a+b~
-all get the anchor ~b-a-b~. Names written in a non-Latin script lose every
-character. The same goes for line labels, because we make their ~id~ from their
-name too (see [[(line label self-link)]]). Two elements with the same ~id~ break every link to
-the second one, because the browser jumps to the first.
-
-You may think that we could make the anchors unique, for example by appending
-a hash of the original name. However, that makes them harder to read. It would
-also change anchors that people may already link to from outside. Instead, we
-use [[f:findHtmlIdCollisions]] to find out whether any anchors in a document
-collide, and refuse to weave if they do (see [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]]). The author can
-then fix it by renaming one of the two things.
+With [[f:encodeHtmlIdPart]] and the tags above, two different elements cannot get
+the same anchor. Blocks named ~a b~, ~a-b~, and ~a+b~ get ~b-a_20b~, ~b-a-b~, and
+~b-a_2Bb~. Still, a mistake in the weaver, such as a new kind of ~id~ that does
+not follow the rule, would break links without anyone noticing. So we keep a
+check as a safety net. [[f:findHtmlIdCollisions]] finds the anchors in a
+document that are used more than once, and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] refuses to weave if there are
+any. Such a collision is a bug in Lilac, not something the author has to fix.
 
 #+name: f:findHtmlIdCollisions
 #+begin_src haskell
@@ -1907,7 +2056,7 @@ findHtmlIdCollisions object =
       _ -> False
     lineLabelAnchors =
       map
-        (\name -> ("ll-" <> toSafeHtmlId name, "line label " <> name))
+        (\name -> (getLineLabelAnchor name, "line label " <> name))
         $ keys object.orgDoc.lineLabels
     describeCell :: Cell -> Text
     describeCell = \case
@@ -1928,7 +2077,12 @@ description of every element that uses it. This way, the error message can
 point at the names to change. We skip the cells that end a rich block
 [[(f:findHtmlIdCollisions-RBEnd)]]. Only the start of a rich block gets an ~id~ (see
 [[f:weaveRichBlock]]), and the end has no metadata to make an anchor from.
-[[t:0300-weave-colliding-anchors]] checks this.
+
+[[ti:0300-weave-colliding-anchors]] has pairs of elements whose anchors would be
+easy to confuse: blocks named ~a b~ and ~a-b~, the third anonymous block and a block
+named ~3~, and equations whose names look like the anchors of other equations.
+[[t:0300-weave-colliding-anchors]] checks that each of them gets an anchor of its
+own.
 
 #+name: ti:0300-weave-colliding-anchors
 #+header: :tangle test/Lilac/WeaveSpec/0300-weave-colliding-anchors
@@ -1943,17 +2097,67 @@ point at the names to change. We skip the cells that end a rich block
 2
 ,#+end_src
 
-,#+name: c
 ,#+begin_src txt
-3
+anonymous 1
 ,#+end_src
+
+,#+begin_src txt
+anonymous 2
+,#+end_src
+
+,#+begin_src txt
+anonymous 3
+,#+end_src
+
+,#+name: 3
+,#+begin_src txt
+named 3
+,#+end_src
+
+\begin{equation}
+a
+\end{equation}
+
+\begin{equation}
+b
+\end{equation}
+
+,#+name: x
+\begin{equation}
+c
+\end{equation}
+
+,#+name: 2
+\[d\]
+
+,#+name: 3-x
+\[e\]
+
+,#+name: anon-1
+\[f\]
+
+\[g\]
 #+end_src
 
 #+name: t:0300-weave-colliding-anchors
 #+begin_src haskell
-expectHtmlIdCollisions
+expectHtmlIdCollisions "0300-weave-colliding-anchors" []
+weaveExpect
   "0300-weave-colliding-anchors"
-  [("b-a-b", ["block \"a b\"", "block \"a-b\""])]
+  [ "id=\"b-a_20b\"",
+    "id=\"b-a-b\"",
+    "id=\"ba-1\"",
+    "id=\"ba-2\"",
+    "id=\"ba-3\"",
+    "id=\"b-3\"",
+    "id=\"eq-1\"",
+    "id=\"eq-2\"",
+    "id=\"eq-3-x\"",
+    "id=\"eqn-2\"",
+    "id=\"eqn-3-x\"",
+    "id=\"eqn-anon-1\"",
+    "id=\"eqa-1\""
+  ]
 #+end_src
 
 ** Numeric cell indexes
@@ -2357,13 +2561,13 @@ weaveLink maybeParentBlock link linkNumber = do
         case link.target of
           LinkTargetLineLabel lineLabel ->
             if isJust maybeParentBlock
-              then [id_ ("ll-" <> toSafeHtmlId lineLabel.name)] -- (ref:line label self-link)
+              then [id_ $ getLineLabelAnchor lineLabel.name] -- (ref:line label self-link)
               else [id_ proseLinkId]
           _ -> case maybeParentBlock of
             Just parentBlock ->
               let parentBlockId = getLinkAnchor Nothing $ CBlock parentBlock
                   childBlockId = T.takeWhileEnd (/= '#') wovenLinkTarget
-               in [id_ $ parentBlockId <> "-" <> childBlockId]
+               in [id_ $ getChildLinkId parentBlockId childBlockId]
             Nothing -> [id_ proseLinkId]
       proseLinkId = "linkNumber-" <> show linkNumber
   a_
@@ -2391,6 +2595,21 @@ as the name of the child block, so that when we weave a link back to the parent
 block at [[f:weaveParentBlock]], we can target the exact link to the child block
 (instead of just linking broadly to the entire parent block). See
 [[(f:weaveParentBlock-linkAnchorWithChild)]].
+
+Both places build this ID with [[f:getChildLinkId]]. It has two anchors in it, and
+each of them can contain ~-~. So joining them with ~-~ would be ambiguous. For
+example, the link from block ~foo~ to block ~bar~ would get the ID ~b-foo-b-bar~,
+which is also the anchor of a block named ~foo-b-bar~. Instead, we join them
+with =~=, which
+no anchor contains (see [[f:encodeHtmlIdPart]]), and add the ~lb~ tag ("link in a
+block") in front.
+
+#+name: f:getChildLinkId
+#+begin_src haskell
+getChildLinkId :: Text -> Text -> Text
+getChildLinkId parentAnchor childAnchor =
+  "lb-" <> parentAnchor <> "~" <> childAnchor
+#+end_src
 
 Let's look at link display names first before looking at how we get the link
 targets. For the most part, the link display name is just the ~name~ field of a
@@ -2466,9 +2685,8 @@ weaveLinkTarget insideBlock linkTarget = do
       | otherwise -> pure $ showBrokenLink linkOid
       where
         internalLineLabelTarget =
-          (T.pack "#ll-") -- (ref:f:weaveLinkTarget-line-label-prefix)
-            <> toSafeHtmlId linkOid.name
-    LinkTargetFootnote name -> pure $ "#" <> toSafeHtmlId ("footnote-" <> name) -- (ref:f:weaveLinkTarget-footnote)
+          "#" <> getLineLabelAnchor linkOid.name -- (ref:f:weaveLinkTarget-line-label-prefix)
+    LinkTargetFootnote name -> pure $ "#" <> getFootnoteAnchor name -- (ref:f:weaveLinkTarget-footnote)
     LinkTargetFilePath path ->
       pure . T.pack $ N.escapeURIString N.isUnescapedInURI path
     LinkTargetURI uri -> pure . T.pack $ N.uriToString id uri ""
@@ -2483,16 +2701,16 @@ For weaving the target to [[id:da4aa2a7-3896-4969-aa5e-5e3d842c35db][Line labels
 
   2) We are weaving a link to an internal line label
      [[(f:weaveLinkTarget-internal)]]. This is simple because we know that all line
-     labels inside a document are unique, so we can just weave with the name of
-     the label (modulo an ~ll-~ prefix to mean "line label")
+     labels inside a document are unique, so we can just weave with the anchor that
+     [[f:getLineLabelAnchor]] makes from the name of the label
      [[(f:weaveLinkTarget-line-label-prefix)]].
 
   3) We are weaving a link to an external line label
      [[(f:weaveLinkTarget-external)]]. We can't use [[f:weaveLinkTargetLinkOid]] because
      it will try to do a coarse cell-level lookup. Line labels are finer-grained
      than cells. We need to get the external relative path, and then skip
-     cell-wise operations and just slap on the name of the line label (modulo
-     the ~ll-~ prefix) to the external path.
+     cell-wise operations and just slap on the anchor of the line label to
+     the external path.
 
 [[f:showBrokenLink]] just encodes a basic "error message" into the link itself if
 the target cannot be determined.
@@ -3188,8 +3406,9 @@ weaveParentBlock childBlock (gci, _, objPath, _, name) = do
   case getLinkToGCI weaveConf gci of
     Nothing -> pure ()
     Just (docName, linkAnchor, _) -> do
-      let childName = getLinkAnchor Nothing $ CBlock childBlock
-          linkAnchorWithChild = linkAnchor <> "-" <> childName -- (ref:f:weaveParentBlock-linkAnchorWithChild)
+      let (pagePath, parentAnchor) = T.breakOnEnd "#" linkAnchor -- (ref:f:weaveParentBlock-pagePath)
+          childAnchor = getLinkAnchor Nothing $ CBlock childBlock
+          linkAnchorWithChild = pagePath <> getChildLinkId parentAnchor childAnchor -- (ref:f:weaveParentBlock-linkAnchorWithChild)
       if objPath /= weaveConf.originObjectPath
         then do
           toHtml docName
@@ -3200,6 +3419,11 @@ weaveParentBlock childBlock (gci, _, objPath, _, name) = do
           a_ [href_ $ "#" <> linkAnchorWithChild, class_ "internal-link"]
             $ weaveProse name
 #+end_src
+
+For a parent block in another document, the link to it is the path of that
+page, then ~#~, then the anchor of the block. We split it after the ~#~
+[[(f:weaveParentBlock-pagePath)]], so that we can replace the anchor with the ID
+of the link inside the parent block.
 
 ** Body toggle (expand/collapse) button
 :PROPERTIES:
@@ -3429,7 +3653,7 @@ a<b>c & d
 weaveExpect
   "0300-weave-block-unknown-language"
   [ "<code>a&lt;b&gt;c &amp; d\n",
-    "<a href=\"#b-y\" class=\"internal-link\" id=\"b-x-b-y\">y</a></code>"
+    "<a href=\"#b-y\" class=\"internal-link\" id=\"lb-b-x~b-y\">y</a></code>"
   ]
 #+end_src
 
@@ -4513,8 +4737,8 @@ weaveFootnote lci footnote = do
 #+end_src
 
 The ~id~ of the footnote definition comes from [[f:getLinkAnchor]]
-[[(f:weaveFootnote-id)]], which passes the name through [[f:toSafeHtmlId]]. Links to the
-footnote do the same [[(f:weaveLinkTarget-footnote)]]. Footnote names may contain
+[[(f:weaveFootnote-id)]], which uses [[f:getFootnoteAnchor]]. Links to the footnote
+use the same function [[(f:weaveLinkTarget-footnote)]]. Footnote names may contain
 any character except ~]~ (see
 [[id:4127feee-755d-430e-8fef-192e95143790::f:footnoteReferenceParser][f:footnoteReferenceParser]]). So all three places must build the anchor in the
 same way. The third place is the backlinks, which reach the footnote through
@@ -4533,8 +4757,8 @@ Hello [fn:a b].
 #+begin_src haskell
 weaveExpect
   "0300-weave-footnote-anchor"
-  [ "href=\"#footnote-a-b\"",
-    "id=\"footnote-a-b\""
+  [ "href=\"#footnote-a_20b\"",
+    "id=\"footnote-a_20b\""
   ]
 #+end_src
 
@@ -5116,12 +5340,12 @@ cslJsonTextToProse cslJsonText = compressProse . Prose $ f [] cslJsonText
       CslLink t a
         | "LILAC_LINK\NUL" `T.isPrefixOf` t ->
             (CP.fromText (T.drop 11 t) :: Prose).unProse
-        | "#ref-" `T.isPrefixOf` t ->
+        | Just key <- T.stripPrefix "#ref-" t ->
             let uri =
                   N.URI
                     { N.uriScheme = "",
                       N.uriAuthority = Nothing,
-                      N.uriPath = T.unpack t,
+                      N.uriPath = T.unpack $ "#" <> getBibRefAnchor key, -- (ref:f:cslJsonTextToProse-bib-ref)
                       N.uriQuery = "",
                       N.uriFragment = ""
                     }
@@ -5144,6 +5368,10 @@ The ~CslNoCase~ is fine to ignore [[(f:cslJsonTextToProse-CslNoCase)]] because i
 most likely used by =Citeproc= to handle case-changing transformations, and is
 probably not meant to be used directly by consumers.
 
+Links to bibliography entries come from =Citeproc= as ~#ref-~ followed by the
+citation key. We pass the key through [[f:getBibRefAnchor]]
+[[(f:cslJsonTextToProse-bib-ref)]], so that the link matches the ~id~ that
+[[f:weaveBibliography]] gives the entry.
 The ~CslDiv~ is used to wrap bibliographical entries inside printed bibliography
 for formatting purposes. We keep them as ~PTokenDivStart~ and ~PTokenDivEnd~, except
 for those ~LILAC_STYLE...~ and ~LILAC_MATH_FRAGMENT...~ bits that we've encoded in
@@ -5274,14 +5502,15 @@ weaveBibliography lci = do
   div_ [class_ "bibliography"] $ do
     wrapWithDiv lci $ do
       forM_ bibliography $ \(key, prose) -> do
-        let linkAnchor = "ref-" <> key
+        let linkAnchor = getBibRefAnchor key
         div_ [class_ "bib-ref", id_ linkAnchor] $ do
           weaveProse prose
 #+end_src
 
-The ~#ref-...~ style is based on what =Citeproc= uses; for now we choose to use it
-as is. If we wanted to modify it, we would need to tweak how we handle the
-~CslLink~ constructor in [[f:cslJsonTextToProse]].
+The ~ref-...~ style is based on what =Citeproc= uses for its links to the
+entries. We keep the prefix, but pass the citation key through
+[[f:getBibRefAnchor]], so that it is safe in an ~id~. The links from citations get
+the same treatment in [[f:cslJsonTextToProse]] [[(f:cslJsonTextToProse-bib-ref)]].
 
 ** Tests
 :PROPERTIES:
@@ -7726,6 +7955,7 @@ expectHtmlIdCollisions path expected = do
 <<t:0300-weave-lists>>
 <<t:0300-weave-block-unknown-language>>
 <<t:0300-weave-named-unnumbered-equations>>
+<<t:0300-weave-encode-html-id-part>>
 <<t:0300-weave-colliding-anchors>>
 <<t:0300-weave-table-text-align-marking-column>>
 <<t:0300-weave-figure-alt>>

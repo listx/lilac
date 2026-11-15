@@ -678,7 +678,7 @@ lilacWeave globalOpts weaveOpts = do
           unless (null collisions)
             . die
             . intercalate "\n"
-            $ "Found HTML ids used by more than one element (rename one of them):"
+            $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
             : collisions
           sequence_
             $ M.foldlWithKey'

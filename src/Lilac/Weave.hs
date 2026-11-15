@@ -1,5 +1,6 @@
 module Lilac.Weave
   ( citationWarnings,
+    encodeHtmlIdPart,
     findHtmlIdCollisions,
     isGtocAncestor,
     prepareCitations,
@@ -36,6 +37,7 @@ import Citeproc.CslJson
     parseCslJson,
   )
 import Data.Aeson (encode)
+import Data.ByteString qualified as BS
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.FileEmbed (embedFile)
@@ -284,6 +286,7 @@ import Relude
     String,
     Text,
     Type,
+    Word8,
     any,
     ask,
     catMaybes,
@@ -291,15 +294,18 @@ import Relude
     concat,
     concatMap,
     decodeUtf8,
+    divMod,
     drop,
     dropWhile,
     elem,
+    error,
     filter,
     flip,
     foldMap',
     foldl',
     foldlM,
     forM_,
+    fromIntegral,
     fromMaybe,
     fst,
     id,
@@ -351,6 +357,7 @@ import Relude
     (=<<),
     (==),
     (>),
+    (>>=),
     (||),
   )
 import Relude.Extra.Map (insert, keys, lookup, lookupDefault, toPairs)
@@ -551,64 +558,44 @@ getLinkAnchor maybeLCI = \case
   CParagraph {} -> case maybeLCI of
     Just lci -> "c-" <> T.show lci.unLCI --
     Nothing -> ""
-  CBlock block ->
-    let ref
-          | Just name <- lookup "name" block.meta =
-              name
-          | Just anonBlockNum <- lookup "__anon_block_number" block.meta =
-              anonBlockNum
-          | otherwise = "anon-block-error"
-     in T.intercalate
-          "-"
-          [ "b",
-            toSafeHtmlId ref
-          ]
-  CRichBlock richBlock ->
-    let ref
-          | Just name <- lookup "name" richBlock.meta =
-              name
-          | Just anonRichBlockNum <- lookup "__anon_rich_block_number" richBlock.meta =
-              anonRichBlockNum
-          | otherwise = "anon-rich-block-error"
-     in T.intercalate
-          "-"
-          [ "rb",
-            toSafeHtmlId ref
-          ]
-  CMathFragment mathFragment ->
-    let ref
-          | Just name <- lookup "name" mathFragment.meta,
-            Just eqNum <- lookup "__equation_number" mathFragment.meta =
-              "eq-" <> eqNum <> "-" <> name
-          | Just eqNum <- lookup "__equation_number" mathFragment.meta =
-              "eq-" <> eqNum
-          | Just name <- lookup "name" mathFragment.meta =
-              "eq-" <> name --
-          | Just eqNum <- lookup "__equation_anon_number" mathFragment.meta =
-              "eq-anon-" <> eqNum
-          | otherwise = "eq-num-error"
-     in toSafeHtmlId ref
-  CFigure figure ->
-    let ref
-          | Just name <- lookup "name" figure.meta,
-            Just figureNum <- lookup "__figure_number" figure.meta =
-              "fig-" <> figureNum <> "-" <> name
-          | Just figureNum <- lookup "__figure_number" figure.meta =
-              "fig-" <> figureNum
-          | otherwise = "figure-num-error"
-     in toSafeHtmlId ref
-  CTable table ->
-    let ref
-          | Just name <- lookup "name" table.meta,
-            Just tableNum <- lookup "__table_number" table.meta =
-              "tbl-" <> tableNum <> "-" <> name
-          | Just tableNum <- lookup "__table_number" table.meta =
-              "tbl-" <> tableNum
-          | otherwise = "table-num-error"
-     in toSafeHtmlId ref
-  CFootnote footnote ->
-    let ref = "footnote-" <> footnote.name
-     in toSafeHtmlId ref
+  CBlock block
+    | Just name <- lookup "name" block.meta ->
+        "b-" <> encodeHtmlIdPart name
+    | Just anonBlockNum <- lookup "__anon_block_number" block.meta ->
+        "ba-" <> anonBlockNum
+    | otherwise -> error "getLinkAnchor: block has no name and no number" --
+  CRichBlock richBlock
+    | Just name <- lookup "name" richBlock.meta ->
+        "rb-" <> encodeHtmlIdPart name
+    | Just anonRichBlockNum <- lookup "__anon_rich_block_number" richBlock.meta ->
+        "rba-" <> anonRichBlockNum
+    | otherwise -> error "getLinkAnchor: rich block has no name and no number"
+  CMathFragment mathFragment
+    | Just name <- lookup "name" mathFragment.meta,
+      Just eqNum <- lookup "__equation_number" mathFragment.meta ->
+        "eq-" <> eqNum <> "-" <> encodeHtmlIdPart name
+    | Just eqNum <- lookup "__equation_number" mathFragment.meta ->
+        "eq-" <> eqNum
+    | Just name <- lookup "name" mathFragment.meta ->
+        "eqn-" <> encodeHtmlIdPart name --
+    | Just eqNum <- lookup "__equation_anon_number" mathFragment.meta ->
+        "eqa-" <> eqNum
+    | otherwise -> error "getLinkAnchor: equation has no name and no number"
+  CFigure figure
+    | Just name <- lookup "name" figure.meta,
+      Just figureNum <- lookup "__figure_number" figure.meta ->
+        "fig-" <> figureNum <> "-" <> encodeHtmlIdPart name
+    | Just figureNum <- lookup "__figure_number" figure.meta ->
+        "fig-" <> figureNum
+    | otherwise -> error "getLinkAnchor: figure has no number"
+  CTable table
+    | Just name <- lookup "name" table.meta,
+      Just tableNum <- lookup "__table_number" table.meta ->
+        "tbl-" <> tableNum <> "-" <> encodeHtmlIdPart name
+    | Just tableNum <- lookup "__table_number" table.meta ->
+        "tbl-" <> tableNum
+    | otherwise -> error "getLinkAnchor: table has no number"
+  CFootnote footnote -> getFootnoteAnchor footnote.name
   CGlossaryTerm glossaryTerm -> case maybeLCI of
     Just lci ->
       let ref =
@@ -620,6 +607,37 @@ getLinkAnchor maybeLCI = \case
        in toSafeHtmlId ref
     Nothing -> ""
   CCommand {} -> ""
+
+encodeHtmlIdPart :: Text -> Text
+encodeHtmlIdPart = T.concatMap encodeChar
+  where
+    encodeChar c
+      | isAsciiLower c || isAsciiUpper c || isDigit c = T.singleton c
+      | T.elem c "-.:" = T.singleton c
+      | otherwise =
+          T.concat . map escapeByte . BS.unpack . TE.encodeUtf8 $ T.singleton c --
+    escapeByte :: Word8 -> Text
+    escapeByte byte =
+      let (high, low) = byte `divMod` 16
+       in T.pack ['_', hexDigit high, hexDigit low]
+    hexDigit :: Word8 -> Char
+    hexDigit n = T.index "0123456789ABCDEF" $ fromIntegral n
+
+getFootnoteAnchor :: Text -> Text
+getFootnoteAnchor name = "footnote-" <> encodeHtmlIdPart name
+
+getLineLabelAnchor :: Text -> Text
+getLineLabelAnchor name
+  | Just inner <- T.stripPrefix "(" name >>= T.stripSuffix ")" =
+      "ll--" <> encodeHtmlIdPart inner <> "-"
+  | otherwise = error $ "getLineLabelAnchor: no parentheses in " <> name
+
+getBibRefAnchor :: Text -> Text
+getBibRefAnchor key = "ref-" <> encodeHtmlIdPart key
+
+getChildLinkId :: Text -> Text -> Text
+getChildLinkId parentAnchor childAnchor =
+  "lb-" <> parentAnchor <> "~" <> childAnchor
 
 findHtmlIdCollisions :: Object -> [(Text, [Text])]
 findHtmlIdCollisions object =
@@ -641,7 +659,7 @@ findHtmlIdCollisions object =
       _ -> False
     lineLabelAnchors =
       map
-        (\name -> ("ll-" <> toSafeHtmlId name, "line label " <> name))
+        (\name -> (getLineLabelAnchor name, "line label " <> name))
         $ keys object.orgDoc.lineLabels
     describeCell :: Cell -> Text
     describeCell = \case
@@ -890,8 +908,9 @@ weaveParentBlock childBlock (gci, _, objPath, _, name) = do
   case getLinkToGCI weaveConf gci of
     Nothing -> pure ()
     Just (docName, linkAnchor, _) -> do
-      let childName = getLinkAnchor Nothing $ CBlock childBlock
-          linkAnchorWithChild = linkAnchor <> "-" <> childName --
+      let (pagePath, parentAnchor) = T.breakOnEnd "#" linkAnchor --
+          childAnchor = getLinkAnchor Nothing $ CBlock childBlock
+          linkAnchorWithChild = pagePath <> getChildLinkId parentAnchor childAnchor --
       if objPath /= weaveConf.originObjectPath
         then do
           toHtml docName
@@ -1014,13 +1033,13 @@ weaveLink maybeParentBlock link linkNumber = do
         case link.target of
           LinkTargetLineLabel lineLabel ->
             if isJust maybeParentBlock
-              then [id_ ("ll-" <> toSafeHtmlId lineLabel.name)] --
+              then [id_ $ getLineLabelAnchor lineLabel.name] --
               else [id_ proseLinkId]
           _ -> case maybeParentBlock of
             Just parentBlock ->
               let parentBlockId = getLinkAnchor Nothing $ CBlock parentBlock
                   childBlockId = T.takeWhileEnd (/= '#') wovenLinkTarget
-               in [id_ $ parentBlockId <> "-" <> childBlockId]
+               in [id_ $ getChildLinkId parentBlockId childBlockId]
             Nothing -> [id_ proseLinkId]
       proseLinkId = "linkNumber-" <> show linkNumber
   a_
@@ -1062,9 +1081,8 @@ weaveLinkTarget insideBlock linkTarget = do
       | otherwise -> pure $ showBrokenLink linkOid
       where
         internalLineLabelTarget =
-          (T.pack "#ll-") --
-            <> toSafeHtmlId linkOid.name
-    LinkTargetFootnote name -> pure $ "#" <> toSafeHtmlId ("footnote-" <> name) --
+          "#" <> getLineLabelAnchor linkOid.name --
+    LinkTargetFootnote name -> pure $ "#" <> getFootnoteAnchor name --
     LinkTargetFilePath path ->
       pure . T.pack $ N.escapeURIString N.isUnescapedInURI path
     LinkTargetURI uri -> pure . T.pack $ N.uriToString id uri ""
@@ -1592,12 +1610,12 @@ cslJsonTextToProse cslJsonText = compressProse . Prose $ f [] cslJsonText
       CslLink t a
         | "LILAC_LINK\NUL" `T.isPrefixOf` t ->
             (CP.fromText (T.drop 11 t) :: Prose).unProse
-        | "#ref-" `T.isPrefixOf` t ->
+        | Just key <- T.stripPrefix "#ref-" t ->
             let uri =
                   N.URI
                     { N.uriScheme = "",
                       N.uriAuthority = Nothing,
-                      N.uriPath = T.unpack t,
+                      N.uriPath = T.unpack $ "#" <> getBibRefAnchor key, --
                       N.uriQuery = "",
                       N.uriFragment = ""
                     }
@@ -1704,7 +1722,7 @@ weaveBibliography lci = do
   div_ [class_ "bibliography"] $ do
     wrapWithDiv lci $ do
       forM_ bibliography $ \(key, prose) -> do
-        let linkAnchor = "ref-" <> key
+        let linkAnchor = getBibRefAnchor key
         div_ [class_ "bib-ref", id_ linkAnchor] $ do
           weaveProse prose
 

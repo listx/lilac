@@ -117,18 +117,41 @@ spec = do
   weaveExpect
     "0300-weave-block-unknown-language"
     [ "<code>a&lt;b&gt;c &amp; d\n",
-      "<a href=\"#b-y\" class=\"internal-link\" id=\"b-x-b-y\">y</a></code>"
+      "<a href=\"#b-y\" class=\"internal-link\" id=\"lb-b-x~b-y\">y</a></code>"
     ]
 
   weaveExpect
     "0300-weave-named-unnumbered-equations"
-    [ "<p id=\"eq-first\">",
-      "<a href=\"#eq-first\""
+    [ "<p id=\"eqn-first\">",
+      "<a href=\"#eqn-first\""
     ]
 
-  expectHtmlIdCollisions
+  describe "encodeHtmlIdPart" $ do
+    it "keeps ASCII letters, digits, and -.:" $ do
+      LW.encodeHtmlIdPart "f:getLinkAnchor-v2.0" `shouldBe` "f:getLinkAnchor-v2.0"
+    it "escapes every other character" $ do
+      map LW.encodeHtmlIdPart ["a b", "a-b", "a_b", "a_20b", "a+b", "a~b"]
+        `shouldBe` ["a_20b", "a-b", "a_5Fb", "a_5F20b", "a_2Bb", "a_7Eb"]
+    it "escapes each UTF-8 byte" $ do
+      LW.encodeHtmlIdPart "é" `shouldBe` "_C3_A9"
+
+  expectHtmlIdCollisions "0300-weave-colliding-anchors" []
+  weaveExpect
     "0300-weave-colliding-anchors"
-    [("b-a-b", ["block \"a b\"", "block \"a-b\""])]
+    [ "id=\"b-a_20b\"",
+      "id=\"b-a-b\"",
+      "id=\"ba-1\"",
+      "id=\"ba-2\"",
+      "id=\"ba-3\"",
+      "id=\"b-3\"",
+      "id=\"eq-1\"",
+      "id=\"eq-2\"",
+      "id=\"eq-3-x\"",
+      "id=\"eqn-2\"",
+      "id=\"eqn-3-x\"",
+      "id=\"eqn-anon-1\"",
+      "id=\"eqa-1\""
+    ]
 
   weaveExpect
     "0300-weave-table-text-align-marking-column"
@@ -143,8 +166,8 @@ spec = do
 
   weaveExpect
     "0300-weave-footnote-anchor"
-    [ "href=\"#footnote-a-b\"",
-      "id=\"footnote-a-b\""
+    [ "href=\"#footnote-a_20b\"",
+      "id=\"footnote-a_20b\""
     ]
 
   it "0305-gtoc-ancestor" $ do
