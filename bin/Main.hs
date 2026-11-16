@@ -6,7 +6,7 @@ import Control.Concurrent.STM
     newTVarIO,
   )
 import Control.Exception (SomeException, catch, finally)
-import Data.Aeson (ToJSON, eitherDecodeStrictText, encodeFile)
+import Data.Aeson (FromJSON, ToJSON, eitherDecodeStrictText, encodeFile)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict qualified as M
@@ -591,10 +591,22 @@ lilacArchive globalOpts archiveOpts = do
     readObjectDirectly gPath = do
       let fp = decodeGPath gPath
           inputPath = P.unsafeEncodeUtf fp
-      text <- LU.readFileOrDie inputPath
-      case eitherDecodeStrictText text :: Either String Object of
-        Left errMsg -> die errMsg
-        Right obj -> pure (gPath, obj)
+      obj <- decodeFileOrDie inputPath :: IO Object
+      pure (gPath, obj)
+
+decodeFileOrDie :: (FromJSON a) => OsPath -> IO a
+decodeFileOrDie path = do
+  text <- LU.readFileOrDie path
+  case eitherDecodeStrictText text of
+    Left errMsg -> do
+      fp <- P.decodeUtf path
+      die
+        $ "could not decode "
+        <> show fp
+        <> ": "
+        <> errMsg
+        <> "\nIf it was made by another version of Lilac, make it again."
+    Right a -> pure a
 
 lilacTangle :: GlobalOpts -> TangleOpts -> IO ()
 lilacTangle globalOpts tangleOpts = do
@@ -603,15 +615,12 @@ lilacTangle globalOpts tangleOpts = do
     tangleArchiveFile gPath = do
       let fp = decodeGPath gPath
           inputPath = P.unsafeEncodeUtf fp
-      text <- LU.readFileOrDie inputPath
-      case eitherDecodeStrictText text :: Either String Archive of
-        Left errMsg -> die errMsg
-        Right archive -> do
-          when (globalOpts.verbose) $ do
-            putStrLn' $ "Tangling " <> fp
-          tangle globalOpts tangleOpts archive
-          when (globalOpts.verbose)
-            $ putStrLn' "Finished tangling."
+      archive <- decodeFileOrDie inputPath :: IO Archive
+      when (globalOpts.verbose) $ do
+        putStrLn' $ "Tangling " <> fp
+      tangle globalOpts tangleOpts archive
+      when (globalOpts.verbose)
+        $ putStrLn' "Finished tangling."
     putStrLn' =
       if globalOpts.color
         then putStrLnColor boldWhite
@@ -671,31 +680,28 @@ lilacWeave globalOpts weaveOpts = do
         pure $ P.joinPath [weaveOpts.outDir, jsDir, js]
       LU.writeFileRobustly jsPath lilacJs
     weaveArchiveFile projectConf outDir inputPath = do
-      text <- LU.readFileOrDie inputPath
-      case eitherDecodeStrictText text :: Either String Archive of
-        Left errMsg -> die errMsg
-        Right archive -> do
-          fp <- P.decodeUtf inputPath
-          outDir' <- encodeGPath =<< P.decodeUtf outDir
-          rootRelativePrefix <-
-            encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
-          putStrLn $ "Weaving " <> fp
-          pages <-
-            mapM
-              (uncurry $ weavePage projectConf outDir' rootRelativePrefix archive)
-              $ M.toList archive.objects
-          let duplicates =
-                [ "  " <> pageFp <> ": " <> T.unpack htmlId
-                | (pageFp, _, html) <- pages,
-                  htmlId <- LW.findDuplicateHtmlIds html --
-                ]
-          unless (null duplicates)
-            . die
-            . intercalate "\n"
-            $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
-            : duplicates
-          forM_ pages $ \(_, outPath, html) -> LU.writeFileRobustly outPath html
-          putStrLn "Finished weaving."
+      archive <- decodeFileOrDie inputPath :: IO Archive
+      fp <- P.decodeUtf inputPath
+      outDir' <- encodeGPath =<< P.decodeUtf outDir
+      rootRelativePrefix <-
+        encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
+      putStrLn $ "Weaving " <> fp
+      pages <-
+        mapM
+          (uncurry $ weavePage projectConf outDir' rootRelativePrefix archive)
+          $ M.toList archive.objects
+      let duplicates =
+            [ "  " <> pageFp <> ": " <> T.unpack htmlId
+            | (pageFp, _, html) <- pages,
+              htmlId <- LW.findDuplicateHtmlIds html --
+            ]
+      unless (null duplicates)
+        . die
+        . intercalate "\n"
+        $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
+        : duplicates
+      forM_ pages $ \(_, outPath, html) -> LU.writeFileRobustly outPath html
+      putStrLn "Finished weaving."
 
 weavePage ::
   ProjectConf ->
@@ -919,13 +925,10 @@ lilacLint globalOpts lintOpts = do
         exitFailure
     getTangledPathsFromArchive :: OsPath -> IO [Text]
     getTangledPathsFromArchive inputPath = do
-      text <- LU.readFileOrDie inputPath
-      case eitherDecodeStrictText text :: Either String Archive of
-        Left errMsg -> die errMsg
-        Right archive -> do
-          let getTangledPaths :: Object -> [Text]
-              getTangledPaths obj = mapMaybe getTangledPath obj.orgDoc.cells
-          pure $ concatMap getTangledPaths archive.objects
+      archive <- decodeFileOrDie inputPath :: IO Archive
+      let getTangledPaths :: Object -> [Text]
+          getTangledPaths obj = mapMaybe getTangledPath obj.orgDoc.cells
+      pure $ concatMap getTangledPaths archive.objects
     getTangledPath :: Cell -> Maybe Text
     getTangledPath = \case
       CBlock b -> lookup "tangle" b.meta
