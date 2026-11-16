@@ -29,6 +29,8 @@ for the same effect. See [[id:b0033603-7251-449b-ba7d-be4a1a118fd0::f:lilacServe
 module Lilac.Serve
   ( fsWatcher,
     liveReloadMiddleware,
+    staysInRoot,
+    urlPathToHtmlPath,
   )
 where
 
@@ -861,4 +863,60 @@ getTimestamp = do
   now <- getZonedTime
   let timeStr = formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S%Ez" now
   pure $ T.pack timeStr
+#+end_src
+
+* Tests
+:PROPERTIES:
+:ID:       e2e4e12d-8a06-4647-81f0-d24a59af80e4
+:END:
+
+Most of the server is hard to test without running it, but [[f:urlPathToHtmlPath]]
+and [[f:staysInRoot]] are pure functions. Between them they decide which file a
+request is for, and whether we may read it, so they get tests of their own.
+
+#+name: module:Lilac.ServeSpec
+#+header: :tangle test/Lilac/ServeSpec.hs
+#+begin_src haskell
+module Lilac.ServeSpec (spec) where
+
+import Lilac.Serve qualified as LS
+import Relude (Bool (False, True), toString, ($))
+import Test.Hspec (Spec, describe, it, shouldBe)
+
+spec :: Spec
+spec = do
+  <<t:urlPathToHtmlPath>>
+  <<t:staysInRoot>>
+#+end_src
+
+#+name: t:urlPathToHtmlPath
+#+begin_src haskell
+describe "urlPathToHtmlPath" $ do
+  it "drops the leading slash" $ do
+    LS.urlPathToHtmlPath "/foo.html" `shouldBe` "foo.html"
+  it "maps a directory to its index.html" $ do
+    LS.urlPathToHtmlPath "/" `shouldBe` "index.html"
+    LS.urlPathToHtmlPath "/design/" `shouldBe` "design/index.html"
+  it "decodes percent-encoded characters" $ do
+    LS.urlPathToHtmlPath "/a%20b.html" `shouldBe` "a b.html"
+    LS.urlPathToHtmlPath "/caf%C3%A9.html" `shouldBe` "café.html"
+#+end_src
+
+The last test for [[f:staysInRoot]] goes through [[f:urlPathToHtmlPath]] first, as
+[[f:liveReloadMiddleware]] does, because an encoded ~%2e%2e~ only becomes ~..~ once
+it is decoded.
+
+#+name: t:staysInRoot
+#+begin_src haskell
+describe "staysInRoot" $ do
+  it "accepts paths inside the served directory" $ do
+    LS.staysInRoot "foo.html" `shouldBe` True
+    LS.staysInRoot "design/index.html" `shouldBe` True
+    LS.staysInRoot "a..b.html" `shouldBe` True
+  it "rejects paths with a parent directory part" $ do
+    LS.staysInRoot "../outside.html" `shouldBe` False
+    LS.staysInRoot "design/../../outside.html" `shouldBe` False
+  it "rejects encoded parent directory parts" $ do
+    LS.staysInRoot (toString $ LS.urlPathToHtmlPath "/%2e%2e/outside.html")
+      `shouldBe` False
 #+end_src

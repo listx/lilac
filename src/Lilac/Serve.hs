@@ -1,6 +1,8 @@
 module Lilac.Serve
   ( fsWatcher,
     liveReloadMiddleware,
+    staysInRoot,
+    urlPathToHtmlPath,
   )
 where
 
