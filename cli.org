@@ -2396,6 +2396,8 @@ import Control.Exception (catch)
 import Data.Text.Encoding qualified as TE
 import Relude
   ( Bool (True),
+    ByteString,
+    Either (Left, Right),
     FilePath,
     IO,
     Text,
@@ -2435,13 +2437,23 @@ object, an archive, or the project configuration. If it cannot be read, we exit
 with an error that names the path. Otherwise a missing file would look empty,
 and the user would see a confusing parse error about its contents instead.
 
+All of our inputs are text in UTF-8, so we decode the bytes of the file with
+~TE.decodeUtf8'~, which returns an error for bytes that are not valid UTF-8
+[[(f:readFileOrDie-decodeUtf8)]]. The plain ~TE.decodeUtf8~ throws an exception for
+them instead. That would end the program with a Haskell backtrace, and without
+the name of the file.
+
 #+name: f:readFileOrDie
 #+begin_src haskell
 readFileOrDie :: OsPath -> IO Text
-readFileOrDie path =
-  catch (TE.decodeUtf8 <$> P.IO.readFile' path) readHandler
+readFileOrDie path = do
+  bytes <- catch (P.IO.readFile' path) readHandler
+  case TE.decodeUtf8' bytes of -- (ref:f:readFileOrDie-decodeUtf8)
+    Left err ->
+      die $ "could not read " <> show path <> ": it is not valid UTF-8 (" <> show err <> ")"
+    Right text -> pure text
   where
-    readHandler :: IOError -> IO Text
+    readHandler :: IOError -> IO ByteString
     readHandler e = die $ "could not read " <> show path <> ": " <> show e
 #+end_src
 
@@ -2449,7 +2461,10 @@ The functions [[f:readFileRobustly]] and [[f:writeFileRobustly]] are able to han
 errors. [[f:readFileRobustly]] returns the empty string for a file that cannot be
 read. So it is only meant for files that may legitimately be absent. One such
 file is the existing copy of a file that we are about to tangle (see
-[[f:tangle]]).
+[[f:tangle]]). Such a
+file may not be valid UTF-8, if something other than Lilac wrote it. So we
+decode it leniently [[(f:readFileRobustly-lenient)]]. Its text then differs from the text
+that we want to write, which is all that [[f:tangle]] needs to know.
 
 #+name: f:readFileRobustly
 #+begin_src haskell
@@ -2458,7 +2473,7 @@ readFileRobustly path
   | P.unpack path == [] = pure ""
   | otherwise = do
       catch
-        (TE.decodeUtf8 <$> P.IO.readFile' path)
+        (TE.decodeUtf8Lenient <$> P.IO.readFile' path) -- (ref:f:readFileRobustly-lenient)
         readHandler
   where
     readHandler :: IOError -> IO Text

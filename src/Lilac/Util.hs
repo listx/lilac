@@ -10,6 +10,8 @@ import Control.Exception (catch)
 import Data.Text.Encoding qualified as TE
 import Relude
   ( Bool (True),
+    ByteString,
+    Either (Left, Right),
     FilePath,
     IO,
     Text,
@@ -34,10 +36,14 @@ readFrom prefix path = do
   TE.decodeUtf8 <$> P.IO.readFile' fullPath
 
 readFileOrDie :: OsPath -> IO Text
-readFileOrDie path =
-  catch (TE.decodeUtf8 <$> P.IO.readFile' path) readHandler
+readFileOrDie path = do
+  bytes <- catch (P.IO.readFile' path) readHandler
+  case TE.decodeUtf8' bytes of --
+    Left err ->
+      die $ "could not read " <> show path <> ": it is not valid UTF-8 (" <> show err <> ")"
+    Right text -> pure text
   where
-    readHandler :: IOError -> IO Text
+    readHandler :: IOError -> IO ByteString
     readHandler e = die $ "could not read " <> show path <> ": " <> show e
 
 readFileRobustly :: OsPath -> IO Text
@@ -45,7 +51,7 @@ readFileRobustly path
   | P.unpack path == [] = pure ""
   | otherwise = do
       catch
-        (TE.decodeUtf8 <$> P.IO.readFile' path)
+        (TE.decodeUtf8Lenient <$> P.IO.readFile' path) --
         readHandler
   where
     readHandler :: IOError -> IO Text
