@@ -76,6 +76,49 @@ Improvements:
       - Fix a typo in the help of ~lilac tangle --out-dir~. f65a8e2c (cli: fix a
         typo in the help of tangle --out-dir, 2026-11-16)
 
+      - Say that a broken link in a source block is a Noweb reference, name the
+        block that it is in, and suggest how to write a literal ~<<~. Only the
+        target of the link and the object were named. 9a2a3ee7 (archive: name
+        the block of a broken Noweb reference, 2026-11-17)
+
+      - Report a port that is already in use for ~lilac serve~ in one line that
+        suggests ~--port~. It printed that it was serving, then that it had
+        stopped, and then a Haskell backtrace. 9a0b50fd (serve: report a port
+        that is already in use, 2026-11-17)
+
+      - Correct and complete the help texts. The description of ~lilac lint~
+        left out half of what it reports, the help of ~--root-relative-prefix~
+        left out the links to pages, and only ~lilac archive~ described its
+        arguments. f0690a99 (cli: correct and complete the help texts,
+        2026-11-17)
+
+  - Add ~@<<~ to write a literal ~<<~ in a source block, and ~@@<<~ for a literal
+    ~@<<~, as in Ramsey's Noweb. Code such as ~(a<<b)>>c~ in C was read as a
+    Noweb reference, and the only way out was ~:noweb off~, which turns off every
+    reference in the block. A block that already has ~@<<~ in it now tangles
+    without the ~@~. 48d49b6b (parse: escape a literal << as @<<, 2026-11-17)
+
+  - Add the ~repoFilePrefix~ key to ~Lilac.toml~. When it is set, a ~file:~ link
+    to something that isn't a Lilac document is woven as a link to that file in
+    the repository. Such links were woven as relative links to the same path
+    next to the page, where nothing copied the file, so each one gave a 404.
+    529d9cae (weave: link files to the repository with repoFilePrefix,
+    2026-11-17)
+
+  - Give ~lilac lint~ the same ~--out-dir~ option as ~lilac tangle~. It only worked
+    from the directory that was tangled into, and from anywhere else it
+    reported every tangled file as not tracked. 80467098 (lint: take the
+    --out-dir of lilac tangle, 2026-11-17)
+
+  - Accept a footnote reference right after a word, as in ~Text[fn:a]~, as
+    Orgmode does. The reference was left in the text, and the document failed
+    at its end with ~unused footnote definitions~. acb9ea1a (parse: accept a
+    footnote reference right after a word, 2026-11-17)
+
+  - Accept a space in the target of a web link, as Orgmode does, and
+    percent-encode it. Such a link failed with ~unexpected '['~ at its start.
+    4da7cff1 (parse: accept a space in the target of a web link, 2026-11-17)
+
 Changes:
 
   - Make ~lilac serve~ listen on ~127.0.0.1~ by default, and add a ~--host~
@@ -217,6 +260,50 @@ Changes:
     the navbar lost its link. An empty value now means that there is no link.
     2794a7ca (cli: accept relative homepage and repo URLs, and reject bad ones,
     2026-11-14)
+
+  - Fail for a tangle path that is absolute or goes up with ~..~ out of the
+    directory that ~lilac tangle~ writes to. Such a path was joined onto
+    ~--out-dir~ as it was, so tangling someone else's archive could write any
+    file that the user can write. A ~..~ that stays inside, as in
+    ~sub/../foo.txt~, is now collapsed, so that path is the same as ~foo.txt~.
+    Both used to pass the checks for duplicate tangle paths, and were written
+    to the same file in turn. Documents with tangle paths that leave
+    ~--out-dir~ no longer compile; tangle them with ~--out-dir~ set to a
+    directory above them instead.
+
+      - 124e77dd (parse: collapse .. segments in tangle paths, 2026-11-17)
+
+      - db934149 (parse: keep tangle paths inside the output directory,
+        2026-11-17)
+
+  - Fail for a tangle path that names a directory, such as ~:tangle sub/~. It
+    tangled to a file named ~sub~. 6c8af0a5 (parse: reject a tangle path that
+    names a directory, 2026-11-17)
+
+  - Fail for ~:shebang~ in a block without ~:tangle~. Only root blocks get a
+    shebang, so it was ignored. 73748e5a (parse: fail for :shebang without
+    :tangle, 2026-11-17)
+
+  - Fail for ~#+include~ and ~#+setupfile~, which Lilac doesn't support. Among
+    the metadata at the top of a document they were dropped without a word,
+    and further down the error pointed at the paragraph after them. e8365e5b
+    (parse: fail for #+include and #+setupfile, 2026-11-17)
+
+  - Make ~lilac archive~ refuse an object path that is absolute or has a ~..~ in
+    it. ~lilac weave~ puts each page at the path of its object under
+    ~--out-dir~, so such an object put its page outside of ~--out-dir~, such as
+    next to the Org file, and linked the pages by their paths on the
+    filesystem. b7fac070 (archive: refuse objects outside of the current
+    directory, 2026-11-17)
+
+  - Make ~lilac weave~ refuse a ~--root-relative-prefix~ with a scheme (~://~) or a
+    ~..~ in it. The prefix goes after a ~/~ in every link, so such a value gave
+    broken links such as ~/https://example.com/x/foo.html~. 24dc1fa0 (weave:
+    refuse a --root-relative-prefix that isn't a path, 2026-11-17)
+
+  - Link to ~/favicon.png~ only if ~--out-dir~ has a ~favicon.png~. Every page
+    linked to it, so a site without one got a 404 on every page load. 1e47ae43
+    (weave: link to the favicon only if there is one, 2026-11-17)
 
 Fixes:
 
@@ -371,6 +458,18 @@ Fixes:
     was there in another version, so a change of its ~VERSION~ had no effect.
     6ef1a4ec (build: verify the vendored downloads, 2026-11-16)
 
+  - Accept entries such as ~sub/~ and ~./foo.org~ in an ~index~ block. They failed
+    with ~Invalid GTOC object paths~ and a path that the user never wrote, such
+    as ~sub//index.lobj~. The message for a bad entry now quotes the entry and
+    its index. An entry that names the same document as an earlier one is now
+    an error, because the document showed up twice in the site contents.
+    8fb6ddeb (archive: normalize the entries of index blocks, 2026-11-17)
+
+  - Make ~lilac serve~ redirect a directory URL without a slash at the end, such
+    as ~/design~, to the one with it. The page was served as it was, without the
+    live reload script, so it never reloaded. e3163f21 (serve: redirect a
+    directory path to the path with a slash, 2026-11-17)
+
 Documentation:
 
   - Correct places where the prose disagreed with the code or with other prose.
@@ -399,6 +498,14 @@ Documentation:
         for any reason other than a reload, instead of calling network issues
         deliberate. c7877906 (serve: describe when the live reload script
         reconnects, 2026-11-14)
+
+      - The settings of Lilac's Orgmode extensions can come anywhere among the
+        other document metadata, not only after it. ff5cef2f (parse: say that
+        Lilac extensions can come anywhere in the metadata, 2026-11-17)
+
+  - List horizontal rules among the Orgmode features that Lilac doesn't
+    support. 9f4c54a0 (user manual: list horizontal rules as unsupported,
+    2026-11-17)
 
 Development:
 
@@ -457,6 +564,22 @@ Development:
 
       - 77da4774 (test: run the lilac binary in temporary projects,
         2026-11-16)
+
+  - Make ~make publish~ publish only the woven pages and their assets. It
+    published everything in ~site~, including the intermediate files of both
+    ClojureScript builds and the pages of documents that had been renamed or
+    deleted. c4ea6d56 (build: publish only the pages and their assets,
+    2026-11-17)
+
+  - Fail CI on GHC warnings. The library listed two dependencies that it didn't
+    use, and GHC warned about them on every build without anyone noticing.
+
+      - f97cede7 (build: drop the unused dependencies of the library,
+        2026-11-17)
+
+      - 8f97d04a (parse: avoid a monomorphism warning in a test, 2026-11-17)
+
+      - b655899c (build: fail CI on GHC warnings, 2026-11-17)
 
 ** v0.3.0.0
 
