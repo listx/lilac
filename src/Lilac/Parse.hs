@@ -1406,10 +1406,17 @@ blockMetaEntryParser = do
   when (key == "tangle" && elem value ["", "."]) $ do
     MP.setOffset o
     fail $ "tangle path " <> show rawValue <> " does not name a file"
+  when (key == "tangle" && leavesOutDir (T.unpack value)) $ do
+    MP.setOffset o --
+    fail
+      $ "tangle path "
+      <> show rawValue
+      <> " must stay inside the directory that it is tangled into, so it cannot be absolute or go up with \"..\""
   assertUniqueTanglePath key value o --
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] --
+    leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
 
 blockHeaderKeys :: [(Text, [Text])]
 blockHeaderKeys =
