@@ -148,6 +148,7 @@ import Relude
     concatMap,
     decodeUtf8,
     fail,
+    filter,
     filterM,
     fmap,
     foldlM,
@@ -896,7 +897,8 @@ lilacLint globalOpts lintOpts = do
   let trackedFiles =
         sort
           . map (TE.decodeUtf8Lenient . LBS.toStrict)
-          $ LBS.lines rawOutput
+          . filter (not . LBS.null)
+          $ LBS.split '\0' rawOutput --
   lintArchives lintOpts.inputs trackedFiles
   where
     lintArchives :: [OsPath] -> [Text] -> IO ()
@@ -931,7 +933,7 @@ lilacLint globalOpts lintOpts = do
 
 gitLsFiles :: [Text] -> IO LByteString
 gitLsFiles pathspecs = do
-  let args = ["ls-files", "--", "."] <> (map T.unpack pathspecs)
+  let args = ["ls-files", "-z", "--", "."] <> (map T.unpack pathspecs) --
       config = proc "git" args
   readProcessStdout_ config
 

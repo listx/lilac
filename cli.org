@@ -168,6 +168,7 @@ import Relude
     concatMap,
     decodeUtf8,
     fail,
+    filter,
     filterM,
     fmap,
     foldlM,
@@ -1100,7 +1101,8 @@ lilacLint globalOpts lintOpts = do
   let trackedFiles =
         sort
           . map (TE.decodeUtf8Lenient . LBS.toStrict)
-          $ LBS.lines rawOutput
+          . filter (not . LBS.null)
+          $ LBS.split '\0' rawOutput -- (ref:f:lilacLint-split-nul)
   lintArchives lintOpts.inputs trackedFiles
   where
     lintArchives :: [OsPath] -> [Text] -> IO ()
@@ -1156,11 +1158,19 @@ it need not be ~Lilac.toml~.
 [[f:gitLsFiles]] passes the pathspec arguments from
 [[id:4375ba0d-b917-4d32-92f4-884be63659fe::(toml:RawProjectConfig-nonTangledPathspecs)]].
 
+We ask for the ~-z~ output of ~git-ls-files~ [[(f:gitLsFiles-z)]], where paths end
+with a NUL byte instead of a newline. So we split the output on NUL bytes
+[[(f:lilacLint-split-nul)]]. Without ~-z~, Git puts double quotes around a path with
+a non-ASCII character (or a few others, such as a tab), and writes those
+characters as octal escapes, as in ~"caf\303\251.txt"~. Such a path would never
+match the path of the block that tangles it, so ~lilac lint~ would report the file
+twice: once as tracked but not tangled, and once as tangled but not tracked.
+
 #+name: f:gitLsFiles
 #+begin_src haskell
 gitLsFiles :: [Text] -> IO LByteString
 gitLsFiles pathspecs = do
-  let args = ["ls-files", "--", "."] <> (map T.unpack pathspecs)
+  let args = ["ls-files", "-z", "--", "."] <> (map T.unpack pathspecs) -- (ref:f:gitLsFiles-z)
       config = proc "git" args
   readProcessStdout_ config
 #+end_src
