@@ -89,9 +89,10 @@ spec = do
     ( toString
         $ T.intercalate
           "\n"
-          [ "Found broken links:",
-            "  id:00000000-0000-0000-0000-00000000d003::x (test/Lilac/CompileSpec/0401-broken-links-noweb)",
-            "  id:00000000-0000-0000-0000-00000000d000::c (test/Lilac/CompileSpec/0401-broken-links-noweb)"
+          [ "Found Noweb references to blocks that don't exist:",
+            "  id:00000000-0000-0000-0000-00000000d003::x in block \"a\" (test/Lilac/CompileSpec/0401-broken-links-noweb)",
+            "  id:00000000-0000-0000-0000-00000000d000::c in block \"b\" (test/Lilac/CompileSpec/0401-broken-links-noweb)",
+            "If one of them is code that only looks like a Noweb reference, turn off the Noweb references of its block with \"#+header: :noweb off\"."
           ]
     )
 
@@ -152,6 +153,17 @@ spec = do
             "  id:00000000-0000-0000-0000-00000000d050 in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
             "  id:00000000-0000-0000-0000-00000000d050::eq in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
             "  id:00000000-0000-0000-0000-00000000d050::tbl in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)"
+          ]
+    )
+
+  expectArchiveError
+    ["0406-broken-noweb-links"]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found Noweb references to blocks that don't exist:",
+            "  id:00000000-0000-0000-0000-00000000d060::b) in block \"shift\" (test/Lilac/CompileSpec/0406-broken-noweb-links)",
+            "If one of them is code that only looks like a Noweb reference, turn off the Noweb references of its block with \"#+header: :noweb off\"."
           ]
     )
 

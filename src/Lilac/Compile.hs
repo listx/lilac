@@ -276,6 +276,7 @@ mkArchive projectConf pathObjs = do
       preciseBacklinks = mkPreciseBacklinks pathObjsNonEmpty oidAliases
       oidAliases = mkOidAliases pathObjsNonEmpty
       brokenLinks = findBrokenLinks pathObjsNonEmpty symbols --
+      brokenNowebLinks = findBrokenNowebLinks pathObjs symbols --
       nowebLinksToNonBlocks = findNowebLinksToNonBlocks pathObjs symbols --
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty --
       duplicateOids = findDuplicateOids pathObjs --
@@ -291,6 +292,14 @@ mkArchive projectConf pathObjs = do
           <> intercalate
             "\n"
             (map showDuplicateOids duplicateOids)
+    | brokenNowebLinks /= [] ->
+        pure
+          . Left
+          $ "Found Noweb references to blocks that don't exist:\n"
+          <> intercalate
+            "\n"
+            (map showNowebLink brokenNowebLinks)
+          <> "\nIf one of them is code that only looks like a Noweb reference, turn off the Noweb references of its block with \"#+header: :noweb off\"."
     | brokenLinks /= [] ->
         pure
           . Left
@@ -304,7 +313,7 @@ mkArchive projectConf pathObjs = do
           $ "Found Noweb references to something other than a block:\n"
           <> intercalate
             "\n"
-            (map showNowebLinkToNonBlock nowebLinksToNonBlocks)
+            (map showNowebLink nowebLinksToNonBlocks)
     | brokenFileLinks /= [] ->
         pure
           . Left
@@ -359,8 +368,8 @@ mkArchive projectConf pathObjs = do
     showBrokenLink :: (GPath, LinkOid) -> String
     showBrokenLink (gPath, link) =
       "  " <> (T.unpack $ show link) <> " (" <> (decodeGPath gPath) <> ")"
-    showNowebLinkToNonBlock :: (GPath, Text, LinkOid) -> String
-    showNowebLinkToNonBlock (gPath, blockName, link) =
+    showNowebLink :: (GPath, Text, LinkOid) -> String
+    showNowebLink (gPath, blockName, link) =
       "  "
         <> (T.unpack $ show link)
         <> " in block "
@@ -466,6 +475,19 @@ findNowebLinksToNonBlocks pathObjs symbols =
         | (offset, (_, obj)) <- prependOffsets pathObjs,
           (i, CBlock _) <- zip [0 ..] obj.orgDoc.cells
         ]
+
+findBrokenNowebLinks ::
+  [(GPath, Object)] ->
+  Map LinkOid GCI ->
+  [(GPath, Text, LinkOid)]
+findBrokenNowebLinks pathObjs symbols =
+  sort
+    [ (gPath, fromMaybe "(anonymous)" $ lookup "name" block.meta, linkOid)
+    | (gPath, obj) <- pathObjs,
+      CBlock block <- obj.orgDoc.cells,
+      BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
+      not $ member linkOid symbols
+    ]
 
 findDuplicateTanglePaths :: [(GPath, Object)] -> [(Text, [GPath])]
 findDuplicateTanglePaths pathObjs =

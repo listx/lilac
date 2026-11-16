@@ -203,6 +203,7 @@ import System.OsPath qualified as P
 <<f:prependOffsets>>
 <<f:findBrokenLinks>>
 <<f:findNowebLinksToNonBlocks>>
+<<f:findBrokenNowebLinks>>
 <<f:findDuplicateTanglePaths>>
 <<f:findDuplicateOids>>
 <<f:findBrokenFileLinks>>
@@ -860,6 +861,7 @@ mkArchive projectConf pathObjs = do
       preciseBacklinks = mkPreciseBacklinks pathObjsNonEmpty oidAliases
       oidAliases = mkOidAliases pathObjsNonEmpty
       brokenLinks = findBrokenLinks pathObjsNonEmpty symbols -- (ref:f:mkArchive-brokenLinks)
+      brokenNowebLinks = findBrokenNowebLinks pathObjs symbols -- (ref:f:mkArchive-brokenNowebLinks)
       nowebLinksToNonBlocks = findNowebLinksToNonBlocks pathObjs symbols -- (ref:f:mkArchive-nowebLinksToNonBlocks)
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty -- (ref:f:mkArchive-findDuplicateTanglePaths)
       duplicateOids = findDuplicateOids pathObjs -- (ref:f:mkArchive-findDuplicateOids)
@@ -875,6 +877,14 @@ mkArchive projectConf pathObjs = do
           <> intercalate
             "\n"
             (map showDuplicateOids duplicateOids)
+    | brokenNowebLinks /= [] ->
+        pure
+          . Left
+          $ "Found Noweb references to blocks that don't exist:\n"
+          <> intercalate
+            "\n"
+            (map showNowebLink brokenNowebLinks)
+          <> "\nIf one of them is code that only looks like a Noweb reference, turn off the Noweb references of its block with \"#+header: :noweb off\"."
     | brokenLinks /= [] ->
         pure
           . Left
@@ -888,7 +898,7 @@ mkArchive projectConf pathObjs = do
           $ "Found Noweb references to something other than a block:\n"
           <> intercalate
             "\n"
-            (map showNowebLinkToNonBlock nowebLinksToNonBlocks)
+            (map showNowebLink nowebLinksToNonBlocks)
     | brokenFileLinks /= [] ->
         pure
           . Left
@@ -943,8 +953,8 @@ mkArchive projectConf pathObjs = do
     showBrokenLink :: (GPath, LinkOid) -> String
     showBrokenLink (gPath, link) =
       "  " <> (T.unpack $ show link) <> " (" <> (decodeGPath gPath) <> ")"
-    showNowebLinkToNonBlock :: (GPath, Text, LinkOid) -> String
-    showNowebLinkToNonBlock (gPath, blockName, link) =
+    showNowebLink :: (GPath, Text, LinkOid) -> String
+    showNowebLink (gPath, blockName, link) =
       "  "
         <> (T.unpack $ show link)
         <> " in block "
@@ -975,6 +985,10 @@ A Noweb link must also lead to a block, and not to some other kind of cell
 [[(f:mkArchive-nowebLinksToNonBlocks)]] (see [[f:findNowebLinksToNonBlocks]]). This
 check gets all objects, because it works with the same offsets as the symbols,
 as we explain below.
+
+Broken Noweb links get a check of their own [[(f:mkArchive-brokenNowebLinks)]]
+(see [[f:findBrokenNowebLinks]]). It comes before the check for all broken links,
+so that its message is the one that the user sees for them.
 
 Before that, we check that no OID is used twice [[(f:mkArchive-findDuplicateOids)]]
 (see [[id:ac9d4f4c-be76-44e0-86b4-0435663d71b6][Duplicate OID detection]]). We report this first, because a duplicate OID
@@ -1167,7 +1181,8 @@ symbols map. If it's not there, then we mark it as broken
 :ID:       72f268f8-5703-4f3f-b821-62713149da64
 :END:
 
-Detect broken Noweb links.
+Detect broken Noweb links. These get their own message, which names the block of
+each link (see [[f:findBrokenNowebLinks]]).
 
 #+name: ti:0401-broken-links-noweb
 #+header: :tangle test/Lilac/CompileSpec/0401-broken-links-noweb
@@ -1206,9 +1221,10 @@ expectArchiveError
   ( toString
       $ T.intercalate
         "\n"
-        [ "Found broken links:",
-          "  id:00000000-0000-0000-0000-00000000d003::x (test/Lilac/CompileSpec/0401-broken-links-noweb)",
-          "  id:00000000-0000-0000-0000-00000000d000::c (test/Lilac/CompileSpec/0401-broken-links-noweb)"
+        [ "Found Noweb references to blocks that don't exist:",
+          "  id:00000000-0000-0000-0000-00000000d003::x in block \"a\" (test/Lilac/CompileSpec/0401-broken-links-noweb)",
+          "  id:00000000-0000-0000-0000-00000000d000::c in block \"b\" (test/Lilac/CompileSpec/0401-broken-links-noweb)",
+          "If one of them is code that only looks like a Noweb reference, turn off the Noweb references of its block with \"#+header: :noweb off\"."
         ]
   )
 #+end_src
@@ -1536,6 +1552,68 @@ expectArchiveError
           "  id:00000000-0000-0000-0000-00000000d050 in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
           "  id:00000000-0000-0000-0000-00000000d050::eq in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
           "  id:00000000-0000-0000-0000-00000000d050::tbl in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)"
+        ]
+  )
+#+end_src
+
+** Noweb links to blocks that don't exist
+
+A Noweb link without a target is a broken link like any other, and
+[[f:findBrokenLinks]] would report it with the path of its object. But the most
+common cause of such a link is not a typo in the name of a block. It is code
+that happens to look like a Noweb reference, because any ~<<~ that is followed
+by ~>>~ later on the same line is one (see
+[[id:d9b8b9d6-0334-4d9a-9146-d6bd158f0d77][Noweb reference]]). In C, ~(a<<b)>>c~ shifts ~a~ left and then right, but to
+Lilac it is a reference to a block named ~b)~. To find that line, the user
+needs to know which block it is in, and that the link is a Noweb reference.
+
+So [[f:findBrokenNowebLinks]] looks at every Noweb link in every block, like
+[[f:findNowebLinksToNonBlocks]], and reports the ones that have no target with the
+name of their block. [[f:mkArchive]] adds a hint about ~:noweb off~ to the message.
+
+#+name: f:findBrokenNowebLinks
+#+begin_src haskell
+findBrokenNowebLinks ::
+  [(GPath, Object)] ->
+  Map LinkOid GCI ->
+  [(GPath, Text, LinkOid)]
+findBrokenNowebLinks pathObjs symbols =
+  sort
+    [ (gPath, fromMaybe "(anonymous)" $ lookup "name" block.meta, linkOid)
+    | (gPath, obj) <- pathObjs,
+      CBlock block <- obj.orgDoc.cells,
+      BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
+      not $ member linkOid symbols
+    ]
+#+end_src
+
+*** Tests
+
+#+name: ti:0406-broken-noweb-links
+#+header: :tangle test/Lilac/CompileSpec/0406-broken-noweb-links
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d060
+:END:
+
+,#+name: shift
+,#+header: :tangle shift.c
+,#+begin_src c
+int shift(int a, int b, int c) { return (a<<b)>>c; }
+,#+end_src
+#+end_src
+
+#+name: t:0406-broken-noweb-links
+#+begin_src haskell
+expectArchiveError
+  ["0406-broken-noweb-links"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found Noweb references to blocks that don't exist:",
+          "  id:00000000-0000-0000-0000-00000000d060::b) in block \"shift\" (test/Lilac/CompileSpec/0406-broken-noweb-links)",
+          "If one of them is code that only looks like a Noweb reference, turn off the Noweb references of its block with \"#+header: :noweb off\"."
         ]
   )
 #+end_src
@@ -4255,6 +4333,7 @@ Below are all of the individual test cases.
 <<t:0401-broken-links-multi-ok>>
 <<t:0401-broken-links-multi-ok-alternates>>
 <<t:0405-noweb-links-to-non-blocks>>
+<<t:0406-broken-noweb-links>>
 <<t:0402-doc-symbols-empty-object>>
 <<t:0403-backlinks-empty-object>>
 <<t:0007-blocks-duplicate-tangle-paths-across-objs>>
