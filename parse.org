@@ -839,6 +839,7 @@ import Relude
     String,
     Text,
     abs,
+    any,
     catMaybes,
     concatMap,
     drop,
@@ -979,6 +980,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:newlineAndIndentParser>>
 <<f:cellBoundary>>
 <<f:blockMetaEntryParser>>
+<<blockHeaderKeys>>
 <<f:failIfBlockHeadersWithoutBlock>>
 <<f:assertUniqueTanglePath>>
 <<f:blockParser>>
@@ -8818,11 +8820,35 @@ style and also simplifies the parser.
 blockMetaEntryParser :: OrgParser (Text, Text)
 blockMetaEntryParser = do
   _ <- string "#+header: :"
+  keyOffset <- MP.getOffset
   key <- MP.takeWhile1P (Just "(block meta) keyword letter") isKeywordLetter
   _ <- char ' '
   o <- MP.getOffset
   rawValue <- MP.takeWhile1P (Just "value letter") (\c -> c /= '\n')
   _ <- char '\n'
+  afterLine <- MP.getOffset
+  MP.setOffset keyOffset
+  allowedValues <- case find ((== key) . fst) blockHeaderKeys of -- (ref:blockMetaEntryParser-blockHeaderKeys)
+    Nothing ->
+      fail
+        $ "unknown block header "
+        <> show (":" <> key)
+        <> "; the known headers are "
+        <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
+    Just (_, allowed) -> pure allowed
+  MP.setOffset o
+  when (not (null allowedValues) && notElem rawValue allowedValues) -- (ref:blockMetaEntryParser-allowedValues)
+    . fail
+    $ "the value of block header "
+    <> show (":" <> key)
+    <> " must be one of "
+    <> (T.unpack $ T.intercalate ", " allowedValues)
+    <> ", not "
+    <> show rawValue
+  when (any (T.isPrefixOf ":") . drop 1 $ T.words rawValue) -- (ref:blockMetaEntryParser-one-per-line)
+    . fail
+    $ "only one header may be given per \"#+header:\" line"
+  MP.setOffset afterLine
   let value
         | key == "tangle" = T.pack . normalise $ T.unpack rawValue -- (ref:blockMetaEntryParser-normalise)
         | otherwise = rawValue
@@ -8830,6 +8856,92 @@ blockMetaEntryParser = do
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] -- (ref:blockMetaEntryParser-isKeywordLetter)
+#+end_src
+
+We only accept the headers that Lilac understands, which are listed in
+[[blockHeaderKeys]] [[(blockMetaEntryParser-blockHeaderKeys)]]. Orgmode has many
+more, such as ~:mkdirp~ or ~:exports~. If we accepted them and then ignored them,
+that would be a trap. A misspelled ~:tangel foo.txt~ would mean that the block is
+silently not tangled. And the Orgmode spelling ~:noweb no~ would leave the Noweb
+references of the block active, because we want ~off~. So we fail for any other
+key, and for a value that the key doesn't take
+[[(blockMetaEntryParser-allowedValues)]].
+
+Each entry of [[blockHeaderKeys]] gives a key and the values that it takes. An
+empty list means that any value is fine (a path, or a shebang line).
+
+#+name: blockHeaderKeys
+#+begin_src haskell
+blockHeaderKeys :: [(Text, [Text])]
+blockHeaderKeys =
+  [ ("collapsed", ["true", "false"]),
+    ("hidden", ["true", "false"]),
+    ("line-label", ["on", "off", "tangle"]),
+    ("noweb", ["on", "off"]),
+    ("shebang", []),
+    ("tangle", [])
+  ]
+#+end_src
+
+Orgmode also allows several headers on one line, as in
+~#+header: :tangle foo.txt :mkdirp yes~. We take the rest of the line as the
+value, so this would tangle to a file with the name ~foo.txt :mkdirp yes~. We
+don't try to split such lines up. Instead, we fail when a word after the first
+one in the value starts with a colon [[(blockMetaEntryParser-one-per-line)]], so
+that each header goes on its own line.
+
+See [[ti:0007-blocks-header-unknown-key]], [[ti:0007-blocks-header-bad-value]], and
+[[ti:0007-blocks-header-several-per-line]].
+
+#+name: ti:0007-blocks-header-unknown-key
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-header-unknown-key
+#+begin_src org
+,#+header: :tangel foo.txt
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-header-unknown-key
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-header-unknown-key"
+  "unknown block header \":tangel\"; the known headers are :collapsed, :hidden, :line-label, :noweb, :shebang, :tangle"
+  11
+#+end_src
+
+#+name: ti:0007-blocks-header-bad-value
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-header-bad-value
+#+begin_src org
+,#+header: :noweb no
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-header-bad-value
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-header-bad-value"
+  "the value of block header \":noweb\" must be one of on, off, not \"no\""
+  17
+#+end_src
+
+#+name: ti:0007-blocks-header-several-per-line
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-header-several-per-line
+#+begin_src org
+,#+header: :tangle foo.txt :mkdirp yes
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-header-several-per-line
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-header-several-per-line"
+  "only one header may be given per \"#+header:\" line"
+  18
 #+end_src
 
 The keyword (~isKeywordLetter~ [[(blockMetaEntryParser-isKeywordLetter)]]) cannot have
@@ -13120,7 +13232,7 @@ Below we parse a doc that has figures and blocks, both with metadata.
 #+header: :tangle test/Lilac/ParseSpec/0011-figures-and-blocks
 #+begin_src org
 ,#+name: f:f
-,#+header: :xxx bar
+,#+header: :collapsed true
 ,#+begin_src haskell
 f = 1 + 1
 ,#+end_src
@@ -13132,7 +13244,7 @@ f = 1 + 1
 [[file:image/hello.png]]
 
 ,#+name: f:g
-,#+header: :yyy bar
+,#+header: :noweb off
 ,#+begin_src haskell
 g x = x + 1
 ,#+end_src
@@ -13163,7 +13275,7 @@ shouldParseWithState
                   [ ("__block_type", "src"),
                     ("__src_language", "haskell"),
                     ("name", "f:f"),
-                    ("xxx", "bar")
+                    ("collapsed", "true")
                   ],
               body = [BTokenString "f = 1 + 1"]
             },
@@ -13195,7 +13307,7 @@ shouldParseWithState
                   [ ("__block_type", "src"),
                     ("__src_language", "haskell"),
                     ("name", "f:g"),
-                    ("yyy", "bar")
+                    ("noweb", "off")
                   ],
               body = [BTokenString "g x = x + 1"]
             },
@@ -15135,6 +15247,9 @@ Below are all of the individual test cases.
 <<t:0007-blocks-duplicate-tangle-paths>>
 <<t:0007-blocks-duplicate-tangle-paths-anonymous>>
 <<t:0007-blocks-headers-without-block>>
+<<t:0007-blocks-header-unknown-key>>
+<<t:0007-blocks-header-bad-value>>
+<<t:0007-blocks-header-several-per-line>>
 <<t:0007-blocks-duplicate-tangle-paths-normalized>>
 <<t:0007-blocks-special-commas>>
 <<t:0007-blocks-no-name-with-opening-parenthesis>>

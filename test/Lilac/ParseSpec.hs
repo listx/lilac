@@ -1655,6 +1655,21 @@ spec = do
     31
 
   shouldFailWithMessage
+    "0007-blocks-header-unknown-key"
+    "unknown block header \":tangel\"; the known headers are :collapsed, :hidden, :line-label, :noweb, :shebang, :tangle"
+    11
+
+  shouldFailWithMessage
+    "0007-blocks-header-bad-value"
+    "the value of block header \":noweb\" must be one of on, off, not \"no\""
+    17
+
+  shouldFailWithMessage
+    "0007-blocks-header-several-per-line"
+    "only one header may be given per \"#+header:\" line"
+    18
+
+  shouldFailWithMessage
     "0007-blocks-duplicate-tangle-paths-normalized"
     "tangle path \"some/path.sh\" is not unique"
     101
@@ -2223,7 +2238,7 @@ spec = do
                     [ ("__block_type", "src"),
                       ("__src_language", "haskell"),
                       ("name", "f:f"),
-                      ("xxx", "bar")
+                      ("collapsed", "true")
                     ],
                 body = [BTokenString "f = 1 + 1"]
               },
@@ -2255,7 +2270,7 @@ spec = do
                     [ ("__block_type", "src"),
                       ("__src_language", "haskell"),
                       ("name", "f:g"),
-                      ("yyy", "bar")
+                      ("noweb", "off")
                     ],
                 body = [BTokenString "g x = x + 1"]
               },

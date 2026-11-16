@@ -253,6 +253,7 @@ import Relude
     String,
     Text,
     abs,
+    any,
     catMaybes,
     concatMap,
     drop,
@@ -1340,11 +1341,35 @@ cellBoundary = string "\n\n"
 blockMetaEntryParser :: OrgParser (Text, Text)
 blockMetaEntryParser = do
   _ <- string "#+header: :"
+  keyOffset <- MP.getOffset
   key <- MP.takeWhile1P (Just "(block meta) keyword letter") isKeywordLetter
   _ <- char ' '
   o <- MP.getOffset
   rawValue <- MP.takeWhile1P (Just "value letter") (\c -> c /= '\n')
   _ <- char '\n'
+  afterLine <- MP.getOffset
+  MP.setOffset keyOffset
+  allowedValues <- case find ((== key) . fst) blockHeaderKeys of --
+    Nothing ->
+      fail
+        $ "unknown block header "
+        <> show (":" <> key)
+        <> "; the known headers are "
+        <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
+    Just (_, allowed) -> pure allowed
+  MP.setOffset o
+  when (not (null allowedValues) && notElem rawValue allowedValues) --
+    . fail
+    $ "the value of block header "
+    <> show (":" <> key)
+    <> " must be one of "
+    <> (T.unpack $ T.intercalate ", " allowedValues)
+    <> ", not "
+    <> show rawValue
+  when (any (T.isPrefixOf ":") . drop 1 $ T.words rawValue) --
+    . fail
+    $ "only one header may be given per \"#+header:\" line"
+  MP.setOffset afterLine
   let value
         | key == "tangle" = T.pack . normalise $ T.unpack rawValue --
         | otherwise = rawValue
@@ -1352,6 +1377,16 @@ blockMetaEntryParser = do
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] --
+
+blockHeaderKeys :: [(Text, [Text])]
+blockHeaderKeys =
+  [ ("collapsed", ["true", "false"]),
+    ("hidden", ["true", "false"]),
+    ("line-label", ["on", "off", "tangle"]),
+    ("noweb", ["on", "off"]),
+    ("shebang", []),
+    ("tangle", [])
+  ]
 
 failIfBlockHeadersWithoutBlock :: OrgParser Cell
 failIfBlockHeadersWithoutBlock = do
