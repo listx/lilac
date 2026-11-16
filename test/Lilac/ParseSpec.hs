@@ -291,19 +291,13 @@ spec = do
 
   shouldParseWithState
     "0004-headings-extension-before-title"
-    ( ( nilOrgDoc
-          [ plainHeading 1 [1],
-            plainHeading 2 [1, 1],
-            plainHeading 3 [1, 1, 1],
-            plainHeading 4 [1, 1, 1, 1]
-          ]
-          []
-      )
-        { meta =
-            fromList
-              [ ("ID", "00000000-0000-0000-0000-000000000000"),
-                ("title", "T")
-              ]
+    ( (L.defaultOrgDoc nilOid [("title", "T")])
+        { cells =
+            [ plainHeading 1 [1],
+              plainHeading 2 [1, 1],
+              plainHeading 3 [1, 1, 1],
+              plainHeading 4 [1, 1, 1, 1]
+            ]
         }
     )
     defaultOrgParserState
