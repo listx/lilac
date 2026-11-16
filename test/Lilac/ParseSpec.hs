@@ -2932,6 +2932,58 @@ spec = do
       }
 
   shouldParseWithState
+    "0013-footnotes-after-word"
+    OrgDoc
+      { oid = nilOid,
+        headingOids = [],
+        cells =
+          [ CParagraph
+              $ Prose
+                [ ptext "Hello" [],
+                  PTokenLink
+                    Link
+                      { target = LinkTargetFootnote "hello",
+                        name = [stext "1" []]
+                      }
+                    1,
+                  ptext " world." []
+                ],
+            CFootnote
+              Footnote
+                { name = "hello",
+                  body = Prose [ptext "Foo." []]
+                }
+          ],
+        pseudoEdges = [],
+        footnoteRefs =
+          fromList
+            [ ("hello", (1, LCI 0))
+            ],
+        glossary = M.empty,
+        lineLabels = M.empty,
+        cslPath = Nothing,
+        bibPaths = [],
+        citations = [],
+        meta = fromList [("ID", "00000000-0000-0000-0000-000000000000")]
+      }
+    defaultOrgParserState
+      { footnoteNumber = 1,
+        footnoteRefs =
+          fromList
+            [ ("hello", (1, LCI 0))
+            ],
+        footnoteDefinitions =
+          fromList
+            [ ( "hello",
+                Prose [ptext "Foo." []]
+              )
+            ],
+        prevCellIsFootnote = True,
+        glossary = M.empty,
+        lineLabels = M.empty
+      }
+
+  shouldParseWithState
     "0013-footnotes-complex"
     OrgDoc
       { oid = nilOid,

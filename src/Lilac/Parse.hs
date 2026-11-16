@@ -920,6 +920,11 @@ textParser styleMask
                   && not pState.insideCitePrefix
                   && not pState.insideLinkDisplayName,
                 string "[["
+              ),
+              ( not pState.insideCitation
+                  && not pState.insideCitePrefix
+                  && not pState.insideLinkDisplayName,
+                footnoteReferenceParser --
               )
             ]
       forM_

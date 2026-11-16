@@ -2572,6 +2572,11 @@ textParser styleMask
                   && not pState.insideCitePrefix
                   && not pState.insideLinkDisplayName,
                 string "[["
+              ),
+              ( not pState.insideCitation
+                  && not pState.insideCitePrefix
+                  && not pState.insideLinkDisplayName,
+                footnoteReferenceParser -- (ref:f:textParser-footnote)
               )
             ]
       forM_
@@ -5009,6 +5014,13 @@ constructor for [[data:LinkTarget]] to distinguish it from ~LinkTargetOid~ which
 generic links to any other named cell. Then at weaving time, we know how to
 style it (with a numeric superscript).
 
+As in Orgmode, the link may come right after a word, as in ~Hello[fn:foo]~. For
+this, ~normalChar~ in [[f:textParser]] stops before anything that
+[[f:footnoteReferenceParser]] would accept [[(f:textParser-footnote)]], just as it
+stops before a ~[[~. Otherwise the whole of ~Hello[fn:foo]~ would be read as plain
+text, and the document would then fail at the end with an unused footnote
+definition, far away from the mistake. See [[ti:0013-footnotes-after-word]].
+
 #+name: f:footnoteLinkParser
 #+begin_src haskell
 footnoteLinkParser :: OrgParser Link
@@ -5212,39 +5224,66 @@ Hello [fn:hello] world.
 #+begin_src haskell
 shouldParseWithState
   "0013-footnotes-simple"
-  OrgDoc
-    { oid = nilOid,
-      headingOids = [],
-      cells =
-        <<Expected cells for 0013-footnotes-simple>>,
-      pseudoEdges = [],
-      footnoteRefs =
-        fromList
-          [ ("hello", (1, LCI 0))
-          ],
-      glossary = M.empty,
-      lineLabels = M.empty,
-      cslPath = Nothing,
-      bibPaths = [],
-      citations = [],
-      meta = fromList [("ID", "00000000-0000-0000-0000-000000000000")]
-    }
-  defaultOrgParserState
-    { footnoteNumber = 1,
-      footnoteRefs =
-        fromList
-          [ ("hello", (1, LCI 0))
-          ],
-      footnoteDefinitions =
-        fromList
-          [ ( "hello",
-              Prose [ptext "Foo." []]
-            )
-          ],
-      prevCellIsFootnote = True,
-      glossary = M.empty,
-      lineLabels = M.empty
-    }
+  <<Expected result for 0013-footnotes-simple>>
+#+end_src
+
+The expected document and parser state have their own block, because
+[[t:0013-footnotes-after-word]] expects the same ones.
+
+#+name: Expected result for 0013-footnotes-simple
+#+begin_src haskell
+OrgDoc
+  { oid = nilOid,
+    headingOids = [],
+    cells =
+      <<Expected cells for 0013-footnotes-simple>>,
+    pseudoEdges = [],
+    footnoteRefs =
+      fromList
+        [ ("hello", (1, LCI 0))
+        ],
+    glossary = M.empty,
+    lineLabels = M.empty,
+    cslPath = Nothing,
+    bibPaths = [],
+    citations = [],
+    meta = fromList [("ID", "00000000-0000-0000-0000-000000000000")]
+  }
+defaultOrgParserState
+  { footnoteNumber = 1,
+    footnoteRefs =
+      fromList
+        [ ("hello", (1, LCI 0))
+        ],
+    footnoteDefinitions =
+      fromList
+        [ ( "hello",
+            Prose [ptext "Foo." []]
+          )
+        ],
+    prevCellIsFootnote = True,
+    glossary = M.empty,
+    lineLabels = M.empty
+  }
+#+end_src
+
+A footnote link may also come right after a word, without a space. This gives
+the same result as [[ti:0013-footnotes-simple]], because the space before a
+footnote link is dropped anyway (see [[(footnote-ref-whitespace)]]).
+
+#+name: ti:0013-footnotes-after-word
+#+header: :tangle test/Lilac/ParseSpec/0013-footnotes-after-word
+#+begin_src org
+Hello[fn:hello] world.
+
+[fn:hello] Foo.
+#+end_src
+
+#+name: t:0013-footnotes-after-word
+#+begin_src haskell
+shouldParseWithState
+  "0013-footnotes-after-word"
+  <<Expected result for 0013-footnotes-simple>>
 #+end_src
 
 Complex example.
@@ -15869,6 +15908,7 @@ Below are all of the individual test cases.
 <<t:0013-footnotes-broken-link>>
 <<t:0013-footnotes-unused-def>>
 <<t:0013-footnotes-simple>>
+<<t:0013-footnotes-after-word>>
 <<t:0013-footnotes-complex>>
 <<t:0013-footnotes-multiple-groups>>
 <<t:0013-footnotes-glossary-term>>
