@@ -164,6 +164,7 @@ import Relude
     mapM,
     mapM_,
     mapMaybe,
+    maybe,
     mempty,
     newEmptyMVar,
     newMVar,
@@ -182,6 +183,7 @@ import Relude
     show,
     sort,
     stderr,
+    stdout,
     takeMVar,
     toList,
     toString,
@@ -205,6 +207,7 @@ import Relude
 import Relude.Extra.Map (lookup)
 import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
+import System.Environment (lookupEnv)
 import System.Exit (die, exitFailure)
 import System.FilePath (normalise)
 import System.OsPath (OsPath)
@@ -470,7 +473,10 @@ boldWhite =
 main :: IO ()
 main = do
   opts <- customExecParser (prefs showHelpOnEmpty) mainOptions
-  lilac opts
+  isTerminal <- C.hSupportsANSI stdout
+  noColorEnv <- lookupEnv "NO_COLOR"
+  let wantColor = isTerminal && maybe True null noColorEnv --
+  lilac opts {color = opts.color && wantColor}
   where
     mainOptions =
       info

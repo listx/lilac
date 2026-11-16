@@ -184,6 +184,7 @@ import Relude
     mapM,
     mapM_,
     mapMaybe,
+    maybe,
     mempty,
     newEmptyMVar,
     newMVar,
@@ -202,6 +203,7 @@ import Relude
     show,
     sort,
     stderr,
+    stdout,
     takeMVar,
     toList,
     toString,
@@ -225,6 +227,7 @@ import Relude
 import Relude.Extra.Map (lookup)
 import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
+import System.Environment (lookupEnv)
 import System.Exit (die, exitFailure)
 import System.FilePath (normalise)
 import System.OsPath (OsPath)
@@ -275,7 +278,10 @@ In Haskell, like C, execution starts with the =main= function.
 main :: IO ()
 main = do
   opts <- customExecParser (prefs showHelpOnEmpty) mainOptions
-  lilac opts
+  isTerminal <- C.hSupportsANSI stdout
+  noColorEnv <- lookupEnv "NO_COLOR"
+  let wantColor = isTerminal && maybe True null noColorEnv -- (ref:f:lilac-main-wantColor)
+  lilac opts {color = opts.color && wantColor}
   where
     mainOptions =
       info
@@ -292,6 +298,14 @@ main = do
         $(lilacVersion)
         (long "version" <> short 'v' <> help "Show version.")
 #+end_src
+
+We only print in color if three things are true [[(f:lilac-main-wantColor)]]. First,
+~--no-color~ is not given. Second, standard output is a terminal that
+understands the escape codes for color. Third, the ~NO_COLOR~ environment
+variable is unset or empty, as described at https://no-color.org. Otherwise the
+escape codes would end up in files, in
+the logs of CI, and in the output that [[f:bootstrapLilac]] passes on from the
+subcommands that it runs.
 
 Once the CLI arguments and options are handled, we call [[f:lilac]], which branches
 out into various subcommands.
