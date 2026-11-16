@@ -111,6 +111,7 @@ import Lilac.Util qualified as LU
 import Network.URI qualified as N
 import Relude
   ( Bool (False, True),
+    Either (Left),
     FilePath,
     IO,
     Identity,
@@ -349,8 +350,21 @@ spec = do
 
   shouldFailWithMessage
     "0004-headings-id-not-uuid"
-    "heading ID \"not-a-uuid\" is not a UUID"
-    4
+    "ID \"not-a-uuid\" is not a UUID"
+    28
+
+  it "reports a document ID that isn't a UUID at the ID" $ do
+    let input = ":PROPERTIES:\n:ID:       not-a-uuid\n:END:\n#+title: t\n\nhello\n"
+    L.parseOrgDoc input
+      `shouldBe` Left
+        ( T.unlines
+            [ "2:12:",
+              "  |",
+              "2 | :ID:       not-a-uuid",
+              "  |            ^",
+              "ID \"not-a-uuid\" is not a UUID"
+            ]
+        )
 
   describe "genSectionNumber" $ do
     it "gets the base case" $ do

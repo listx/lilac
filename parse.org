@@ -8070,12 +8070,7 @@ headingParser = do
   when (pState.activeRichBlock /= "") $ do
     MP.setOffset o
     fail "headings are not allowed inside rich blocks"
-  propsOffset <- MP.getOffset
   props <- propertiesDrawerParser
-  forM_ (lookup "ID" props) $ \headingOidText ->
-    when (isNothing $ Lilac.Types.fromText headingOidText) $ do
-      MP.setOffset propsOffset
-      fail $ "heading ID " <> show headingOidText <> " is not a UUID" -- (ref:f:headingParser-validate-id)
   let maybeHeadingOid = lookup "ID" props
       newHeadingSection = genSectionNumber lenStars pState.headingSectionNumber
       newHeadingOidStack =
@@ -8119,12 +8114,7 @@ We also fail if we try to nest the heading too much in
 [[f:failIfHeadingNestsWithoutDirectParent]]. See [[ti:0004-headings-cannot-skip-level]]
 for an example.
 
-A heading's ~:ID:~ must be a UUID [[(f:headingParser-validate-id)]], just like the
-document ID in [[f:docMetaParser]], because that is what [[id:5df15f17-c630-4ddf-bade-66084c430a07::newtype:OID][newtype:OID]] holds. Org mode
-itself allows other IDs, so here we deviate from Org. But the alternative would
-be worse. If we ignored the ID of a heading, the heading would not be a link
-target. Every link to it would then fail as a broken link, and that error
-points at the link instead of at the ID that is wrong. See [[ti:0004-headings-id-not-uuid]].
+A heading's ~:ID:~ must be a UUID, which [[f:propertiesEntryParser]] checks.
 
 #+name: f:failIfHeadingNestsWithoutDirectParent
 #+begin_src haskell
@@ -8503,8 +8493,28 @@ A heading's ~:ID:~ must be a UUID.
 #+begin_src haskell
 shouldFailWithMessage
   "0004-headings-id-not-uuid"
-  "heading ID \"not-a-uuid\" is not a UUID"
-  4
+  "ID \"not-a-uuid\" is not a UUID"
+  28
+#+end_src
+
+The error points at the value of the ~:ID:~ property, which is line 3, column 12
+for the heading test above (offset 28 counts from the start of the file). The
+document's own ID gets the same error, at the same place in its drawer.
+
+#+name: t:docMetaParser-id-not-uuid
+#+begin_src haskell
+it "reports a document ID that isn't a UUID at the ID" $ do
+  let input = ":PROPERTIES:\n:ID:       not-a-uuid\n:END:\n#+title: t\n\nhello\n"
+  L.parseOrgDoc input
+    `shouldBe` Left
+      ( T.unlines
+          [ "2:12:",
+            "  |",
+            "2 | :ID:       not-a-uuid",
+            "  |            ^",
+            "ID \"not-a-uuid\" is not a UUID"
+          ]
+      )
 #+end_src
 
 * Drawers
@@ -8567,15 +8577,34 @@ propertiesEntryParser = do
   key <- MP.label "property key" . MP.some $ MP.noneOf ['\n', ':', ' ']
   _ <- char ':'
   _ <- onlySpaces
+  valueOffset <- MP.getOffset
   value <-
     MP.manyTill
       (MP.label "property value" MP.anySingle)
       (char '\n')
+  when (key == "ID" && isNothing (Lilac.Types.fromText $ T.pack value)) $ do
+    MP.setOffset valueOffset
+    fail $ "ID " <> show value <> " is not a UUID" -- (ref:f:propertiesEntryParser-validate-id)
   pure (T.pack key, T.pack value)
 #+end_src
 
 The main tricky bit is ~MP.notFollowedBy $ string ":END:"~; we need this because
 otherwise we will think that the string ~:END:~ is just another property key.
+
+An ~:ID:~ must be a UUID [[(f:propertiesEntryParser-validate-id)]], both for the
+document in [[f:docMetaParser]] and for a heading in [[f:headingParser]], because that
+is what [[id:5df15f17-c630-4ddf-bade-66084c430a07::newtype:OID][newtype:OID]] holds. Org mode itself allows other IDs, so here we
+deviate from Org. But the alternative would be worse. If we ignored the ID of a
+heading, the heading would not be a link target. Every link to it would then
+fail as a broken link, and that error points at the link instead of at the ID
+that is wrong.
+
+We check the ID here, while we still know where its value starts, and report
+the error there. If the callers checked it after parsing the whole drawer, the
+parser would already have moved on. The error for a heading would then point at
+its ~:PROPERTIES:~ line, and the one for the document at the first line after
+the drawer, which could be a blank line. See [[ti:0004-headings-id-not-uuid]] and
+[[t:docMetaParser-id-not-uuid]].
 
 ** Tests
 :PROPERTIES:
@@ -15126,6 +15155,7 @@ import Lilac.Util qualified as LU
 import Network.URI qualified as N
 import Relude
   ( Bool (False, True),
+    Either (Left),
     FilePath,
     IO,
     Identity,
@@ -15425,6 +15455,7 @@ Below are all of the individual test cases.
 <<t:0004-headings-prohibited>>
 <<t:0004-headings-cannot-skip-level>>
 <<t:0004-headings-id-not-uuid>>
+<<t:docMetaParser-id-not-uuid>>
 <<t:Generate headings>>
 <<t:normalizeInput>>
 <<t:Keywords are case-insensitive>>
