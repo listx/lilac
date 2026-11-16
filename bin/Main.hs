@@ -555,7 +555,7 @@ lilacCompile _globalOpts compileOpts = do
             MP.runParser
               (runStateT LP.orgDocParser defaultOrgParserState) --
               (show inputPath)
-              input
+              (LP.normalizeInput input) --
       case parseResult of
         Left errBundle -> do
           die $ MP.errorBundlePretty errBundle

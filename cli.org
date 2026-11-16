@@ -805,7 +805,9 @@ compileOptsHandler =
 
 In [[f:lilacCompile]], for each Org file, we run [[id:0aa99372-14d1-4023-8db9-85b9078bc498::f:orgDocParser][f:orgDocParser]] [[(run-orgDocParser)]]
 and then call [[id:01da95fe-ba23-4481-9833-428423392f5f::f:mkObject][f:mkObject]] [[(run-mkObject)]] to turn it into an object, before
-writing it back onto disk (next to where we found the Org file).
+writing it back onto disk (next to where we found the Org file). The text of the
+Org file goes through [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:normalizeInput][f:normalizeInput]] first [[(lilacCompile-normalizeInput)]], as it
+does in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:parseOrgDoc][f:parseOrgDoc]].
 
 #+name: f:lilacCompile
 #+begin_src haskell
@@ -820,7 +822,7 @@ lilacCompile _globalOpts compileOpts = do
             MP.runParser
               (runStateT LP.orgDocParser defaultOrgParserState) -- (ref:run-orgDocParser)
               (show inputPath)
-              input
+              (LP.normalizeInput input) -- (ref:lilacCompile-normalizeInput)
       case parseResult of
         Left errBundle -> do
           die $ MP.errorBundlePretty errBundle

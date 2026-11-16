@@ -248,9 +248,47 @@ parseOrgDoc :: Text -> Either Text OrgDoc
 parseOrgDoc input = case MP.runParser
   (runStateT orgDocParser defaultOrgParserState) -- (ref:main-combinator-orgDocParser)
   ""
-  input of
+  (normalizeInput input) of
   Left err -> Left . T.pack $ MP.errorBundlePretty err
   Right (orgDoc, _pState) -> Right orgDoc
+#+end_src
+
+Before parsing, we pass the text through [[f:normalizeInput]], which smooths over
+some differences in how editors save files. The parsers all expect lines to end
+with a single ~\n~. So without this step, a file with Windows line endings
+(~\r\n~) would fail at its very first line with ~required document ID property
+not found~. So would a file that starts with a byte order mark. A file whose last line has no newline
+at the end could fail too, for example after ~#+end_src~ with ~unexpected end of
+input~. Such messages send the user looking in the wrong place, and none of
+these differences change what the document means. So we drop the byte order
+mark, turn ~\r\n~ into ~\n~, and add the missing newline at the end. Removing a
+~\r~ at the end of a line doesn't change the line or column of anything that the
+parser reports.
+
+#+name: f:normalizeInput
+#+begin_src haskell
+normalizeInput :: Text -> Text
+normalizeInput =
+  addFinalNewline . T.replace "\r\n" "\n" . dropByteOrderMark
+  where
+    dropByteOrderMark t = fromMaybe t $ T.stripPrefix "\xFEFF" t
+    addFinalNewline t
+      | T.null t || T.isSuffixOf "\n" t = t
+      | otherwise = t <> "\n"
+#+end_src
+
+#+name: t:normalizeInput
+#+begin_src haskell
+describe "normalizeInput" $ do
+  it "leaves LF input alone" $ do
+    L.normalizeInput "a\nb\n" `shouldBe` "a\nb\n"
+    L.normalizeInput "" `shouldBe` ""
+  it "turns CRLF into LF" $ do
+    L.normalizeInput "a\r\nb\r\n" `shouldBe` "a\nb\n"
+  it "drops a byte order mark" $ do
+    L.normalizeInput "\xFEFF\&a\n" `shouldBe` "a\n"
+  it "adds a missing final newline" $ do
+    L.normalizeInput "a\nb" `shouldBe` "a\nb\n"
 #+end_src
 
 The [[f:orgDocParser]] is itself composed of other parser combinators. The
@@ -596,6 +634,7 @@ module Lilac.Parse
     isLineLabel,
     isNumericText,
     maskToStyles,
+    normalizeInput,
     orgDocParser,
     parseOrgDoc,
     styleMaskFrom,
@@ -928,6 +967,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:skipNewlinesAndComments>>
 <<f:lexeme>>
 <<f:parseOrgDoc>>
+<<f:normalizeInput>>
 <<f:orgDocParser>>
 <<f:defaultOrgDoc>>
 <<f:docMetaEntryParser>>
@@ -15201,6 +15241,7 @@ Below are all of the individual test cases.
 <<t:0004-headings-cannot-skip-level>>
 <<t:0004-headings-id-not-uuid>>
 <<t:Generate headings>>
+<<t:normalizeInput>>
 <<t:Generate Org ID stack>>
 <<t:0004-properties-drawer-empty>>
 <<t:0004-properties-drawer-not-empty>>

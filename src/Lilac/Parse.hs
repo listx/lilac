@@ -10,6 +10,7 @@ module Lilac.Parse
     isLineLabel,
     isNumericText,
     maskToStyles,
+    normalizeInput,
     orgDocParser,
     parseOrgDoc,
     styleMaskFrom,
@@ -367,9 +368,18 @@ parseOrgDoc :: Text -> Either Text OrgDoc
 parseOrgDoc input = case MP.runParser
   (runStateT orgDocParser defaultOrgParserState) --
   ""
-  input of
+  (normalizeInput input) of
   Left err -> Left . T.pack $ MP.errorBundlePretty err
   Right (orgDoc, _pState) -> Right orgDoc
+
+normalizeInput :: Text -> Text
+normalizeInput =
+  addFinalNewline . T.replace "\r\n" "\n" . dropByteOrderMark
+  where
+    dropByteOrderMark t = fromMaybe t $ T.stripPrefix "\xFEFF" t
+    addFinalNewline t
+      | T.null t || T.isSuffixOf "\n" t = t
+      | otherwise = t <> "\n"
 
 orgDocParser :: OrgParser OrgDoc
 orgDocParser = do

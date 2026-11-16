@@ -351,6 +351,17 @@ spec = do
       L.genSectionNumber 3 [2, 2] `shouldBe` [1, 2, 2]
       L.genSectionNumber 5 [2, 2] `shouldBe` [1, 0, 0, 2, 2]
 
+  describe "normalizeInput" $ do
+    it "leaves LF input alone" $ do
+      L.normalizeInput "a\nb\n" `shouldBe` "a\nb\n"
+      L.normalizeInput "" `shouldBe` ""
+    it "turns CRLF into LF" $ do
+      L.normalizeInput "a\r\nb\r\n" `shouldBe` "a\nb\n"
+    it "drops a byte order mark" $ do
+      L.normalizeInput "\xFEFF\&a\n" `shouldBe` "a\n"
+    it "adds a missing final newline" $ do
+      L.normalizeInput "a\nb" `shouldBe` "a\nb\n"
+
   describe "genHeadingOidStack" $ do
     it "replaces the head if the nesting level matches (no heading yet)" $ do
       L.genHeadingOidStack
