@@ -506,13 +506,21 @@ data RawProjectConf = RawProjectConf
 All keys are expected, except those that use ~Maybe~. So ~repo~, ~bibliography~,
 ~citationStyle~ [[(data:RawProjectConf-citationStyle)]], and ~htmlHead~ are optional.
 
+The TOML decoder gives us warnings next to the decoded value, for keys that the
+value has no field for [[(f:parseRawProjectConf-warnings)]]. A misspelled key such
+as ~citationstyle~ ends up there, and if we ignored the warnings, the setting
+would just not take effect. So we treat them as errors, like the errors of the
+decoder itself.
+
 #+name: f:parseRawProjectConf
 #+begin_src haskell
 parseRawProjectConf :: Text -> Either String RawProjectConf
 parseRawProjectConf input =
   case Toml.decode input of
     Failure errs -> Left ("TOML Error:\n" <> intercalate "\n" errs)
-    Success _ c -> Right c
+    Success [] c -> Right c
+    Success warnings _ ->
+      Left ("TOML Error:\n" <> intercalate "\n" warnings) -- (ref:f:parseRawProjectConf-warnings)
 #+end_src
 
 [[f:parseProjectConf]] relies on [[f:parseRawProjectConf]] for the initial parse, and

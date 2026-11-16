@@ -539,7 +539,9 @@ parseRawProjectConf :: Text -> Either String RawProjectConf
 parseRawProjectConf input =
   case Toml.decode input of
     Failure errs -> Left ("TOML Error:\n" <> intercalate "\n" errs)
-    Success _ c -> Right c
+    Success [] c -> Right c
+    Success warnings _ ->
+      Left ("TOML Error:\n" <> intercalate "\n" warnings) --
 
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
 lilacCompile _globalOpts compileOpts = do
