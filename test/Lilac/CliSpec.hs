@@ -10,6 +10,7 @@ import Relude
     decodeUtf8,
     filterM,
     fmap,
+    for_,
     not,
     pure,
     readFileBS,
@@ -134,6 +135,14 @@ spec = around withProject $ do
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
       withIcon <- readFileBS (dir </> "out" </> "foo.html")
       (decodeUtf8 withIcon :: String) `shouldContain` "favicon.png"
+    it "refuses a prefix that is not a path on the server" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      for_ ["https://example.com/x/", "../up"] $ \prefix -> do
+        (exitCode, output) <-
+          runIn dir "lilac" ["weave", "project.larc", "--root-relative-prefix", prefix]
+        exitCode `shouldBe` ExitFailure 1
+        toString output `shouldContain` "the prefix must be a path on the server"
     it "links files to the repository if repoFilePrefix is set" $ \dir -> do
       writeFooOrg dir "See [[file:Makefile][the Makefile]].\n"
       buildFoo dir

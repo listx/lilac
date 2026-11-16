@@ -360,6 +360,7 @@ options, and the functions that operate on them.
 <<f:subcommandHandler>>
 <<f:tangleOptsHandler>>
 <<f:weaveOptsHandler>>
+<<f:readRootRelativePrefix>>
 <<f:compileOptsHandler>>
 <<f:archiveOptsHandler>>
 <<f:lintOptsHandler>>
@@ -1425,7 +1426,7 @@ weaveOptsHandler =
             )
         )
     <*> ( option
-            readOsPath
+            readRootRelativePrefix -- (ref:f:weaveOptsHandler-readRootRelativePrefix)
             ( long "root-relative-prefix"
                 <> metavar "DIR"
                 <> value (P.unsafeEncodeUtf "/")
@@ -1469,6 +1470,27 @@ Prefix for the links to the pages and to the static assets
 "foo.org" is linked as "/<ROOT_RELATIVE_PREFIX>/foo.html".
 This is useful if for example you want to host your contents
 in a subdirectory of your server root (instead of the root).
+#+end_src
+
+We put the prefix after a ~/~ in every link to a page or an asset (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getRootRelativePath][f:getRootRelativePath]]), so it can only be a path on the server. A URL such as
+~https://example.com/x/~ would give links such as
+~/https://example.com/x/foo.html~, and ~../up~ links such as ~/../up/foo.html~. Both
+are broken, and nothing else would tell the user. So we read the prefix with
+[[f:readRootRelativePrefix]] [[(f:weaveOptsHandler-readRootRelativePrefix)]], which
+fails for a value with a scheme (~://~) or a ~..~ in it. It then reads the value
+with [[f:readOsPath]], which sees the same argument.
+
+#+name: f:readRootRelativePrefix
+#+begin_src haskell
+readRootRelativePrefix :: ReadM OsPath
+readRootRelativePrefix = do
+  prefix <- str :: ReadM String
+  when ("://" `T.isInfixOf` T.pack prefix || elem ".." (splitDirectories prefix))
+    . readerError
+    $ "the prefix must be a path on the server, without a scheme such as \"https://\" and without \"..\": "
+    <> prefix
+  readOsPath
 #+end_src
 
 The [[f:lilacWeave]] function weaves all objects (Org files) it finds inside an
@@ -2831,6 +2853,7 @@ import Relude
     decodeUtf8,
     filterM,
     fmap,
+    for_,
     not,
     pure,
     readFileBS,
@@ -3085,6 +3108,14 @@ describe "lilac weave" $ do
     runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
     withIcon <- readFileBS (dir </> "out" </> "foo.html")
     (decodeUtf8 withIcon :: String) `shouldContain` "favicon.png"
+  it "refuses a prefix that is not a path on the server" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    for_ ["https://example.com/x/", "../up"] $ \prefix -> do
+      (exitCode, output) <-
+        runIn dir "lilac" ["weave", "project.larc", "--root-relative-prefix", prefix]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "the prefix must be a path on the server"
   it "links files to the repository if repoFilePrefix is set" $ \dir -> do
     writeFooOrg dir "See [[file:Makefile][the Makefile]].\n"
     buildFoo dir

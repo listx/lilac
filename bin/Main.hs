@@ -391,7 +391,7 @@ weaveOptsHandler =
             )
         )
     <*> ( option
-            readOsPath
+            readRootRelativePrefix --
             ( long "root-relative-prefix"
                 <> metavar "DIR"
                 <> value (P.unsafeEncodeUtf "/")
@@ -419,6 +419,15 @@ weaveOptsHandler =
                   "Write JS file. This does not require Org mode input."
             )
         )
+
+readRootRelativePrefix :: ReadM OsPath
+readRootRelativePrefix = do
+  prefix <- str :: ReadM String
+  when ("://" `T.isInfixOf` T.pack prefix || elem ".." (splitDirectories prefix))
+    . readerError
+    $ "the prefix must be a path on the server, without a scheme such as \"https://\" and without \"..\": "
+    <> prefix
+  readOsPath
 
 compileOptsHandler :: OptionHandler CompileOpts
 compileOptsHandler =
