@@ -26,9 +26,11 @@ archive_inputs := Lilac.toml bib.json csl-styles/ieee.csl #
 $(archive_file): $(obj_files) $(archive_inputs)
 	$(LILAC) archive $(filter %.lobj,$^) --out-file $@
 
+CABAL_FLAGS ?=
+
 test: tangle
 	lilac-git-version
-	cabal test --test-show-details=direct --test-option=--format=progress
+	cabal test $(CABAL_FLAGS) --test-show-details=direct --test-option=--format=progress
 	touch test
 
 lint: $(archive_file) tangle

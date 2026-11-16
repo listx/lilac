@@ -976,11 +976,20 @@ too verbose to list all passing tests on each line (as is the default behavior).
 
 #+name: make:Run tests
 #+begin_src makefile
+CABAL_FLAGS ?=
+
 test: tangle
 	lilac-git-version
-	cabal test --test-show-details=direct --test-option=--format=progress
+	cabal test $(CABAL_FLAGS) --test-show-details=direct --test-option=--format=progress
 	touch test
 #+end_src
+
+We build with ~-Weverything~ (see [[ghc:Warn everything]]), but a warning doesn't stop
+the build, so that we can try things out while we work. ~CABAL_FLAGS~ lets CI ask
+for more. CI runs the tests with ~--ghc-options=-Werror~ (see [[(GHA-Werror)]]), so
+that a warning fails the build there. The changed options make Cabal build all
+of our components again, which also covers the library and the executable that
+~make tangle~ built before without ~-Werror~.
 
 ** Run linters
 
@@ -2307,6 +2316,9 @@ the run is for a pull request, it then pushes the binary to Cachix (see
 [[make:Push binary to Cachix]]). The last thing it does is publish the site to
 GitHub pages (if it is the ~main~ branch).
 
+The tests run with ~-Werror~ [[(GHA-Werror)]], so that a change that makes GHC warn
+fails CI (see [[make:Run tests]]).
+
 #+name: GHA-publish
 #+header: :tangle .github/workflows/build-and-publish-site.yml
 #+begin_src yaml
@@ -2352,7 +2364,7 @@ jobs:
         run: nix-shell --run "make build-release"
 
       - name: Test
-        run: nix-shell --run "make test"
+        run: nix-shell --run "make test CABAL_FLAGS=--ghc-options=-Werror" # (ref:GHA-Werror)
 
       - name: Print lilac version
         run: result/bin/lilac --version
