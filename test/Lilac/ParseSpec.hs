@@ -1135,6 +1135,36 @@ spec = do
     )
 
   shouldParseWith
+    "0006-links-web-space"
+    ( nilOrgDoc
+        [ CParagraph
+            $ Prose
+              [ PTokenLink
+                  Link
+                    { target =
+                        LinkTargetURI
+                          N.URI
+                            { N.uriScheme = "https:",
+                              N.uriAuthority =
+                                Just
+                                  N.URIAuth
+                                    { N.uriUserInfo = "",
+                                      N.uriRegName = "x.y",
+                                      N.uriPort = ""
+                                    },
+                              N.uriPath = "/a%20b",
+                              N.uriQuery = "",
+                              N.uriFragment = ""
+                            },
+                      name = [stext "spaced" []]
+                    }
+                  1
+              ]
+        ]
+        []
+    )
+
+  shouldParseWith
     "0006-links-oids"
     ( nilOrgDoc
         [ CParagraph

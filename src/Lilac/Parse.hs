@@ -1202,7 +1202,7 @@ protocolWebLinkParser = do
       [ MP.try $ string "]" >> pure [implicitNameStyledText],
         MP.try linkDisplayNameParser
       ]
-  case N.parseURI (T.unpack maybeUri) of
+  case N.parseURI (T.unpack $ encodeSpaces maybeUri) of --
     Nothing ->
       fail $ "(protocol web link) not a valid URI: " <> (T.unpack maybeUri)
     Just uri ->
@@ -1217,6 +1217,8 @@ protocolWebLinkParser = do
       protocol <- MP.choice $ map (MP.try . string) protocolsWeb
       rest <- MP.takeWhile1P (Just "name character") (/= ']')
       pure $ protocol <> rest
+    encodeSpaces :: Text -> Text
+    encodeSpaces = T.intercalate "%20" . T.words
 
 fileLinkParser :: OrgParser Link
 fileLinkParser = do

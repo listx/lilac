@@ -4376,7 +4376,7 @@ protocolWebLinkParser = do
       [ MP.try $ string "]" >> pure [implicitNameStyledText],
         MP.try linkDisplayNameParser
       ]
-  case N.parseURI (T.unpack maybeUri) of
+  case N.parseURI (T.unpack $ encodeSpaces maybeUri) of -- (ref:f:protocolWebLinkParser-encodeSpaces)
     Nothing ->
       fail $ "(protocol web link) not a valid URI: " <> (T.unpack maybeUri)
     Just uri ->
@@ -4391,6 +4391,58 @@ protocolWebLinkParser = do
       protocol <- MP.choice $ map (MP.try . string) protocolsWeb
       rest <- MP.takeWhile1P (Just "name character") (/= ']')
       pure $ protocol <> rest
+    encodeSpaces :: Text -> Text
+    encodeSpaces = T.intercalate "%20" . T.words
+#+end_src
+
+Orgmode allows spaces in the target of a link, as in ~[[https://x.y/a b][spaced]]~,
+and percent-encodes them on export. But ~parseURI~ rejects a URI with a space in
+it, so we do the same as Orgmode before we parse the URI
+[[(f:protocolWebLinkParser-encodeSpaces)]]. A run of whitespace, such as a line
+break and the indentation after it (which ~fill-paragraph~ in Emacs can put into
+a long link), becomes a single ~%20~, because ~T.words~ splits on all of them.
+Without this, the ~MP.try~ in [[f:linkParser]] would hide the failure, and the
+user would only see ~unexpected '['~ at the start of the link. A link without a
+display name still shows the target as it was written, with the space. See
+[[ti:0006-links-web-space]].
+
+#+name: ti:0006-links-web-space
+#+header: :tangle test/Lilac/ParseSpec/0006-links-web-space
+#+begin_src org
+[[https://x.y/a b][spaced]]
+#+end_src
+
+#+name: t:0006-links-web-space
+#+begin_src haskell
+shouldParseWith
+  "0006-links-web-space"
+  ( nilOrgDoc
+      [ CParagraph
+          $ Prose
+            [ PTokenLink
+                Link
+                  { target =
+                      LinkTargetURI
+                        N.URI
+                          { N.uriScheme = "https:",
+                            N.uriAuthority =
+                              Just
+                                N.URIAuth
+                                  { N.uriUserInfo = "",
+                                    N.uriRegName = "x.y",
+                                    N.uriPort = ""
+                                  },
+                            N.uriPath = "/a%20b",
+                            N.uriQuery = "",
+                            N.uriFragment = ""
+                          },
+                    name = [stext "spaced" []]
+                  }
+                1
+            ]
+      ]
+      []
+  )
 #+end_src
 
 #+name: ti:0006-links-web-protocols
@@ -15874,6 +15926,7 @@ Below are all of the individual test cases.
 <<t:0006-links-raw>>
 <<t:0006-links>>
 <<t:0006-links-web-protocols>>
+<<t:0006-links-web-space>>
 <<t:0006-links-oids>>
 <<t:0006-links-oids-lenient-whitespace>>
 <<t:0006-links-oids-line-labels>>
