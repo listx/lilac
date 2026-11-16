@@ -531,6 +531,82 @@ or a ~Makefile~ rule that forces a new build of ~bin/Main.hs~.
 Decision: I need a deeper analysis of this. Give me a richer description of the
 issue and the possible fixes.
 
+Analysis (2026-11-16). The version only shows up in ~lilac --version~, so a stale
+one doesn't break anything. It only misleads us about which binary we are
+running. Three tools each decide whether to do work, and each one has to agree:
+
+  1) The splice runs only when GHC compiles ~bin/Main.hs~.
+
+  2) GHC compiles ~bin/Main.hs~ again when its contents change, when a module it
+     imports changes, or when a file given to ~addDependentFile~ changes. That
+     last case is the part we added, and it works.
+
+  3) But before any of that, ~cabal build~ (and ~cabal run~, which our ~lilac~
+     wrapper uses) decides on its own whether to call GHC at all. It watches the
+     contents of the package's source files and of its ~extra-source-files~, and
+     knows nothing about ~addDependentFile~. So after a commit that changes no
+     Haskell source, it prints ~Up to date~ and GHC never gets to look.
+
+This happened again today, right after the commit "archive: fail for citation
+keys that are in no bibliography". ~git describe~ gave
+~v0.3.0.0-86-gf734ec2b40~, but ~lilac --version~ printed
+~v0.3.0.0-85-g8d6c0b66a3-dirty~. It had been built from the uncommitted tree just
+before the commit, and nothing had changed in Haskell since. The ~-dirty~ suffix
+has a problem of its own. It describes the tree at the time ~bin/Main.hs~ was
+last compiled, and no file that we could watch tells us when the tree changes.
+
+We tried these in a scratch clone (with GHC 9.10.3 and cabal-install 3.16.1.0):
+
+  - Touching ~bin/Main.hs~ does nothing. Cabal compares contents, not
+    modification times, so it still says ~Up to date~. This rules out a simple
+    ~Makefile~ rule that touches the file.
+
+  - Adding ~.git/HEAD~ to ~extra-source-files~ works. Cabal sees that the file
+    changed and calls GHC, which compiles only ~bin/Main.hs~ again (because of
+    ~addDependentFile~) and links. That took about 7 seconds, once per new commit.
+    If ~.git/HEAD~ is missing (as in the Nix sandbox), ~cabal build~ ignores it
+    and doesn't complain.
+
+The possible fixes:
+
+  1) Watch ~.git/HEAD~. Add it to ~extra-source-files~ in ~lilac.cabal~. This is
+     a one-line change, and we tested it. But it only helps when ~HEAD~ is
+     detached, as it is in a repository that Jujutsu shares with Git (as here).
+     On a Git branch, ~.git/HEAD~ only says ~ref: refs/heads/main~ and doesn't
+     change on a commit. We would have to watch the branch's own file too, and
+     its name differs from user to user. It doesn't work in a Git worktree,
+     where ~.git~ is a file, and it doesn't fix ~-dirty~. ~cabal sdist~ also puts
+     ~.git/HEAD~ in the tarball (we checked), which is odd but harmless.
+
+  2) Watch a version file. The ~lilac~ wrapper in ~nix/scripts.nix~ and the
+     ~build~ and ~install~ rules of the ~Makefile~ run ~git describe --dirty~ and
+     write the result to a file that Git ignores (say ~.lilac-git-version~), but
+     only when it differs from what is already there. ~lilac.cabal~ lists that
+     file in ~extra-source-files~, and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacVersion][f:lilacVersion]] reads it instead of
+     running ~git~. This works with branches and worktrees, and gets ~-dirty~
+     right, as of the moment of the build. The cost is a new build of
+     ~bin/Main.hs~ whenever the version changes, including the first edit after
+     a commit (which adds ~-dirty~). A plain ~cabal build~ without the wrapper
+     would still see a stale file. We haven't checked how ~cabal sdist~ handles
+     a missing file in ~extra-source-files~.
+
+  3) Find the version at run time. For a development build, the splice keeps
+     the path in ~LILAC_PROJECT_ROOT~, and ~--version~ runs ~git describe~ there
+     when it is asked to. There is nothing to rebuild, and the answer always
+     matches the repository. But it describes the repository and not the
+     binary, which is wrong for a binary built before the latest edits, or one
+     installed with ~make install~ that we keep using after the repository has
+     moved on. It also needs ~git~ at run time.
+
+  4) Stop asking Git in development builds. Print the version from ~lilac.cabal~
+     with a marker, like ~v0.3.0.0-dev~. That is never wrong, but it says less.
+     Release builds keep getting ~LILAC_GIT_VERSION~ from Nix.
+
+We recommend (1). It is the smallest change, we tested it, and it fixes the case
+that we actually run into (Jujutsu, detached ~HEAD~, no worktrees). If we need
+branches, worktrees, or an accurate ~-dirty~ later, (2) builds on it. (3) gives
+answers that look right but can be wrong, so it is the one we'd avoid.
+
 *** DONE init: run the subcommands with the same binary
 
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]] runs whichever ~lilac~ is first on ~PATH~, and not the binary that
