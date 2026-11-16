@@ -2362,9 +2362,12 @@ The traditional way of doing Git version injection is with Template Haskell, by
 invoking =git= during compile time. For an overview of working with Template
 Haskell, see [[https://stackoverflow.com/questions/5713418/templatehaskell-and-io#comment7962237_5713551][this StackOverflow comment]] and [[https://stackoverflow.com/a/20871010/437583][answer]].
 
-However, invoking =git= doesn't work in all cases, especially when building with
-Nix because when Nix builds things it doesn't use the Git repository (see
-[[id:ae7b1a31-970d-41e4-b15a-8d7f383e1502::nix:lilacSource][nix:lilacSource]]).
+But a splice that runs ~git~ only runs when GHC compiles the module that has it
+(~bin/Main.hs~ for us), and nothing tells GHC or Cabal to do that when the
+repository moves on. So instead the splice reads the version from a file, which
+something outside of the build keeps up to date (see below). Nix doesn't use the
+Git repository at all when it builds things (see
+[[id:ae7b1a31-970d-41e4-b15a-8d7f383e1502::nix:lilacSource][nix:lilacSource]]), so it gives us the version in an environment variable instead.
 
 First let's get the imports out of the way.
 
@@ -2376,143 +2379,52 @@ module Lilac.Version
   )
 where
 
-import Control.Monad.Trans.Cont
-  ( ContT,
-    callCC,
-    evalContT,
-  )
-import Data.List (stripPrefix)
 import Language.Haskell.TH (Exp, Q, runIO, stringE)
 import Language.Haskell.TH.Syntax (addDependentFile)
 import Relude
   ( FilePath,
     IO,
-    Maybe (Just, Nothing),
-    MonadTrans,
     String,
     filter,
     fromMaybe,
-    lift,
-    mapM_,
     not,
     null,
     pure,
-    when,
+    unless,
     ($),
+    (.),
     (/=),
     (<$>),
-    (=<<),
-    (||),
+    (<>),
   )
+import Relude qualified as R
 import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
-import System.FilePath ((</>))
 import System.IO (readFile')
-import System.Process (readProcess)
 
 <<f:lilacVersion>>
-<<f:gitHeadFiles>>
-<<f:getGitVersion>>
-<<f:tryLilacGitVersion>>
-<<f:tryLilacProjectRoot>>
-<<f:versionFallback>>
+<<f:gitVersionFile>>
+<<f:readGitVersionFile>>
 <<f:getEnv>>
 #+end_src
 
-The entrypoint is [[f:lilacVersion]], which gets the Git information. That in turn
-calls [[f:getGitVersion]] where most of the heavy lifting happens.
+The entrypoint is [[f:lilacVersion]]. Nix gives release builds the version in
+~LILAC_GIT_VERSION~ [[(f:lilacVersion-nix)]], because the =nix-build= process (and
+any child process such as =git=) can't look at the Git repository. So the build
+process looks up the version for us (see
+[[id:d8a6d891-5e3c-44cc-ac43-38d8090ebfbd::make:Build lilac with Nix][make:Build lilac with Nix]]), and we use it as is. Every other build reads the
+version from [[f:gitVersionFile]], with [[f:readGitVersionFile]].
 
 #+name: f:lilacVersion
 #+begin_src haskell
 lilacVersion :: Q Exp
 lilacVersion = do
-  mapM_ addDependentFile =<< runIO gitHeadFiles -- (ref:f:lilacVersion-addDependentFile)
-  stringE =<< runIO (filter (/= '\n') <$> getGitVersion)
-#+end_src
-
-GHC runs a Template Haskell splice only when it compiles the module with the
-splice in it (~bin/Main.hs~ for us), and it only compiles a module again when the
-module or something that it depends on has changed. A new commit is not such a
-change. So without help, a binary built with Cabal would keep the version of
-the commit at which ~bin/Main.hs~ last changed, along with a ~-dirty~ that may no
-longer be true. So we
-tell GHC that the splice depends on the files that say which commit ~HEAD~ is
-[[(f:lilacVersion-addDependentFile)]], with [[f:gitHeadFiles]]. When one of them
-has changed, GHC compiles ~bin/Main.hs~ again, and runs the splice again.
-
-This only helps when GHC gets to look at ~bin/Main.hs~ at all. Cabal decides on
-its own whether a package is up to date, from the source files that it knows
-about, and doesn't call GHC if none of them changed. So after a commit that
-changes no Haskell source, ~cabal build~ still says ~Up to date~, and the version
-is stale until the next change to some Haskell source of the executable or of
-the library.
-
-This doesn't notice a change to the working tree alone (which would add or
-remove the ~-dirty~ suffix), because there is no single file for that. Release
-builds don't need any of this, because Nix gives them ~LILAC_GIT_VERSION~ (see
-[[f:tryLilacGitVersion]]), and builds each one from scratch.
-
-[[f:gitHeadFiles]] gives ~.git/HEAD~. When ~HEAD~ is detached, as it is in a
-repository that Jujutsu shares with Git, this file names the commit directly.
-Otherwise it names a branch, such as ~ref: refs/heads/main~. In that case, the
-commit is in the file of the branch, so we give that file too, if it exists.
-Note that a branch can also live in ~.git/packed-refs~, until it moves again.
-Outside of a Git repository, or
-without ~LILAC_PROJECT_ROOT~, there is nothing to depend on.
-
-#+name: f:gitHeadFiles
-#+begin_src haskell
-gitHeadFiles :: IO [FilePath]
-gitHeadFiles = do
-  projectRoot <- getEnv "LILAC_PROJECT_ROOT"
-  let gitDir = projectRoot </> ".git"
-      headFile = gitDir </> "HEAD"
-  headExists <- doesFileExist headFile
-  if null projectRoot || not headExists
-    then pure []
-    else do
-      contents <- readFile' headFile
-      case stripPrefix "ref: " $ filter (/= '\n') contents of
-        Nothing -> pure [headFile]
-        Just ref -> do
-          let refFile = gitDir </> ref
-          refExists <- doesFileExist refFile
-          pure $ if refExists then [headFile, refFile] else [headFile]
-#+end_src
-
-In [[f:getGitVersion]] we use the continuation monad transformer to make the IO
-computations be able to return early (without executing the rest of the
-do-block), with ~escapeWith~. The ~escapeWith~ function itself isn't anything
-special (we don't define it), and it is called an "escape continuation"
-according to the [[https://hackage.haskell.org/package/transformers-0.6.1.2/docs/Control-Monad-Trans-Cont.html#v:callCC][=transformers= library]] and this behavior is built into ~ContT~.
-For our purposes we just know that invoking ~escapeWith~ means we'll escape the
-computation early with the provided argument.
-
-#+name: f:getGitVersion
-#+begin_src haskell
-getGitVersion :: IO String
-getGitVersion = evalContT $ callCC $ \escapeWith -> do
-  tryLilacGitVersion escapeWith
-  tryLilacProjectRoot escapeWith
-  versionFallback
-#+end_src
-
-The first thing we check is for ~LILAC_GIT_VERSION~ via [[f:tryLilacGitVersion]],
-which is used by =nix-build=. This is because in Nix we cannot use
-~LILAC_PROJECT_ROOT~ because the =nix-build= process (and also any child process
-such as =git=) won't have permission to enter the ~LILAC_PROJECT_ROOT~.
-
-So instead we have to defer the responsibility of looking up this Git
-information to the build process itself (see [[id:d8a6d891-5e3c-44cc-ac43-38d8090ebfbd::make:Build lilac with Nix][make:Build lilac with Nix]]). We
-simply read the value of ~LILAC_GIT_VERSION~ and use this string (as long as it's
-not empty) as is.
-
-#+name: f:tryLilacGitVersion
-#+begin_src haskell
-tryLilacGitVersion :: (MonadTrans t) => (String -> t IO ()) -> t IO ()
-tryLilacGitVersion escapeWith = do
-  gitVersion <- lift $ getEnv "LILAC_GIT_VERSION"
-  when (not $ null gitVersion) $ escapeWith gitVersion
+  nixVersion <- runIO $ getEnv "LILAC_GIT_VERSION" -- (ref:f:lilacVersion-nix)
+  version <-
+    if not (null nixVersion)
+      then pure nixVersion
+      else readGitVersionFile
+  stringE $ filter (/= '\n') version
 #+end_src
 
 ~getEnv~ looks up an environment variable, but returns the empty string if the
@@ -2524,38 +2436,60 @@ getEnv :: String -> IO String
 getEnv env = fromMaybe "" <$> lookupEnv env
 #+end_src
 
-That's it for the first case of building inside a Nix build process.
+The version file holds the output of ~git describe --dirty~, such as
+~v0.3.0.0-94-g46d0fae70c~. The ~lilac-git-version~ script in
+[[id:fd28007a-3f93-4393-979b-30b0d18416ff::nix/scripts.nix][nix/scripts.nix]] writes it. The ~lilac~ wrapper runs that script before every
+~cabal run~, and so do the ~Makefile~ rules that call ~cabal~ directly. The script
+only writes the file when the version differs from what is already there.
 
-If we're not inside a Nix build process (such as in a =cabal= build), we are not
-bound by any of the sandboxing rules involved. So we can invoke the =git= binary
-ourselves. This is what we do in [[f:tryLilacProjectRoot]], but only if the
-~LILAC_PROJECT_ROOT~ is set. Again, we expect the build environment to have set
-this value to a valid Git repository path that houses the Lilac code.
+Cabal and GHC each decide on their own whether to do any work, and both have to
+see the new version:
 
-#+name: f:tryLilacProjectRoot
+  1) Cabal decides whether to call GHC at all, from the contents of the source
+     files that it knows about. The file is in the ~extra-source-files~ of
+     [[id:fd28007a-3f93-4393-979b-30b0d18416ff::lilac.cabal][lilac.cabal]], so a new version is such a change.
+
+  2) GHC compiles ~bin/Main.hs~ again (and so runs the splice again) only when it
+     or something that it depends on has changed. We tell GHC that the splice
+     depends on the file [[(f:readGitVersionFile-addDependentFile)]].
+
+The cost is a new build of ~bin/Main.hs~ (a few seconds) whenever the version
+changes: after a commit, and again at the first build after editing a clean
+tree, which adds ~-dirty~. The version is right as of the last time the script
+ran, so a plain ~cabal build~, which doesn't run it, can still give a stale
+version.
+
+You may think that the splice could just run ~git~, and watch the files under
+~.git~ that say which commit ~HEAD~ is. However, that can't see changes to the
+working tree, which add or remove ~-dirty~. Also, the files to watch differ
+between a detached ~HEAD~ and a branch.
+
+The path is relative to the package root, because both Cabal and GHC (and so the
+splice) run there. The file starts with a dot, so the ~.gitignore~ keeps it out of
+Git, and [[id:ae7b1a31-970d-41e4-b15a-8d7f383e1502::nix:lilacSource][nix:lilacSource]] keeps it out of release builds.
+
+#+name: f:gitVersionFile
 #+begin_src haskell
-tryLilacProjectRoot :: (MonadTrans t) => (String -> t IO ()) -> t IO ()
-tryLilacProjectRoot escapeWith = do
-  projectRoot <- lift $ getEnv "LILAC_PROJECT_ROOT"
-  when (not $ null projectRoot) $ do
-    gitOutput <-
-      lift
-        $ readProcess
-          "git"
-          ["-C", projectRoot, "describe", "--abbrev=10", "--always", "--dirty"]
-          ""
-    escapeWith gitOutput
+gitVersionFile :: FilePath
+gitVersionFile = ".lilac-git-version"
 #+end_src
 
-Lastly if neither ~LILAC_GIT_VERSION~ nor ~LILAC_PROJECT_ROOT~ are found, we return
-~unknown-build-env~. This will never happen as long as our build environment is
-working correctly. Still, it's good to have a fallback that can inform the user
-how this version information came to be.
+Without the file we fail the build, instead of making up a version. If the
+splice never told GHC about the file, GHC wouldn't run the splice again when the
+file shows up later. So a binary built without the file would keep the made-up
+version.
 
-#+name: f:versionFallback
+#+name: f:readGitVersionFile
 #+begin_src haskell
-versionFallback :: ContT String IO String
-versionFallback = pure "unknown-build-env"
+readGitVersionFile :: Q String
+readGitVersionFile = do
+  exists <- runIO $ doesFileExist gitVersionFile
+  unless exists
+    . R.fail
+    $ gitVersionFile
+    <> " not found; run lilac-git-version (from the Nix development shell) first"
+  addDependentFile gitVersionFile -- (ref:f:readGitVersionFile-addDependentFile)
+  runIO $ readFile' gitVersionFile
 #+end_src
 
 * Colored terminal output

@@ -27,6 +27,7 @@ $(archive_file): $(obj_files) $(archive_inputs)
 	$(LILAC) archive $(filter %.lobj,$^) --out-file $@
 
 test: tangle
+	lilac-git-version
 	cabal test --test-show-details=direct --test-option=--format=progress
 	touch test
 
@@ -96,10 +97,12 @@ prod-cljs: tangle
 .PHONY: prod-cljs
 
 build: tangle lilac.cabal
+	lilac-git-version
 	cabal build
 	touch build
 
 install: tangle lilac.cabal
+	lilac-git-version
 	cabal install --overwrite-policy=always
 	touch install
 

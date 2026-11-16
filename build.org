@@ -763,15 +763,19 @@ let
     echo "Using nixpkgs commit: ${sources.nixpkgs.rev} ${pkgs.lib.version}"
     echo
   '';
+  lilac-git-version = pkgs.writeShellScriptBin "lilac-git-version" ''
+    <<lilac-git-version>>
+  '';
   lilac = pkgs.writeShellScriptBin "lilac" ''
     set -euo pipefail
+    ${lilac-git-version}/bin/lilac-git-version
     <<cabal-run-invocation>>
   '';
   lilac-nix = pkgs.writeShellScriptBin "lilac-nix" ''
     set -euo pipefail
     result/bin/lilac "$@"
   '';
-in [ logo lilac lilac-nix ]
+in [ logo lilac lilac-git-version lilac-nix ]
 #+end_src
 
 You can use the traditional ~nix-shell~ command to use this environment, or use
@@ -972,6 +976,7 @@ too verbose to list all passing tests on each line (as is the default behavior).
 #+name: make:Run tests
 #+begin_src makefile
 test: tangle
+	lilac-git-version
 	cabal test --test-show-details=direct --test-option=--format=progress
 	touch test
 #+end_src
@@ -1467,6 +1472,7 @@ There are two ways to build =lilac=. The first option, ~build~, builds with
 #+name: make:Build lilac with Cabal
 #+begin_src makefile
 build: tangle lilac.cabal
+	lilac-git-version
 	cabal build
 	touch build
 #+end_src
@@ -1494,6 +1500,26 @@ wrapper around those various ~cabal~-centric options for us. Specifically, the
 #+name: cabal-run-invocation
 #+begin_src bash
 cabal run lilac -v0 -j -- +RTS -N -RTS "$@" (ref:nix/scripts.nix-cabal-run-flags)
+#+end_src
+
+Before that, the wrapper runs ~lilac-git-version~, which writes the output of
+~git describe~ to ~.lilac-git-version~, for ~lilac --version~ (see
+[[id:3c576a02-418b-431b-ab96-e4936e977fb7][Git version injection]]). It leaves the file alone if it already holds that
+version, because Cabal builds ~bin/Main.hs~ again whenever the file changes. It writes a temporary file first and renames it, so
+that a build running at the same time (as with ~make -j~) never reads half of
+the file. The ~Makefile~ rules that call ~cabal~ directly, [[make:Build lilac with Cabal]],
+[[make:Install lilac with Cabal]], and [[make:Run tests]], run it too.
+
+#+name: lilac-git-version
+#+begin_src bash
+set -euo pipefail
+cd "$LILAC_PROJECT_ROOT"
+version="$(git describe --abbrev=10 --always --dirty)"
+if [[ ! -f .lilac-git-version ]] || [[ "$(<.lilac-git-version)" != "$version" ]]; then
+  tmp="$(mktemp .lilac-git-version.XXXXXX)"
+  echo "$version" >"$tmp"
+  mv -f "$tmp" .lilac-git-version
+fi
 #+end_src
 
 We have to ignore the =build= file because it's just a [[id:b649d761-1103-47be-86e4-56a7362a5ecc][sentinel file]].
@@ -1617,6 +1643,7 @@ probably better because it'll show up in your ~nix-env -q~.
 #+name: make:Install lilac with Cabal
 #+begin_src makefile
 install: tangle lilac.cabal
+	lilac-git-version
 	cabal install --overwrite-policy=always
 	touch install
 #+end_src
@@ -2466,6 +2493,7 @@ license:        GPL-2.0-only
 license-file:   LICENSE
 build-type:     Simple
 extra-source-files:
+  .lilac-git-version
   lilac.js.injectme
   src/Lilac/cli/init/only-local-imports.txt
   src/Lilac/cli/tangle/out-dir.txt
@@ -2640,6 +2668,11 @@ configuring the package. Then we change its bound to the version that
 ~ghc-pkg field <package> version~ prints in the development shell. We leave out
 ~base~, which comes with GHC and already has a bound, and our own libraries
 ~lilac~ and ~lilac-internal~.
+
+~.lilac-git-version~ is in ~extra-source-files~ so that Cabal calls GHC again
+when the version in it changes, which keeps ~lilac --version~ up to date in
+development builds (see [[id:3c576a02-418b-431b-ab96-e4936e977fb7][Git version injection]]). It doesn't exist in the Nix
+sandbox, and Cabal ignores it there.
 
 None of the components list the ~Paths_lilac~ module that Cabal generates,
 because none of them use it. Listing it would also require an ~autogen-modules~
