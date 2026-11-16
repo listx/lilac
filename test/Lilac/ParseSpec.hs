@@ -362,6 +362,15 @@ spec = do
     it "adds a missing final newline" $ do
       L.normalizeInput "a\nb" `shouldBe` "a\nb\n"
 
+  describe "keywords" $ do
+    it "parse the same in uppercase as in lowercase" $ do
+      upper <- LU.readFrom "test/Lilac/ParseSpec/" "0007-blocks-uppercase-keywords"
+      lower <- LU.readFrom "test/Lilac/ParseSpec/" "0007-blocks-lowercase-keywords"
+      let parse input = L.parseOrgDoc $ nilOidOrgDocPrefix <> input
+      MP.runParser (runStateT L.orgDocParser defaultOrgParserState) ""
+        `shouldSucceedOn` (nilOidOrgDocPrefix <> lower)
+      parse upper `shouldBe` parse lower
+
   describe "genHeadingOidStack" $ do
     it "replaces the head if the nesting level matches (no heading yet)" $ do
       L.genHeadingOidStack

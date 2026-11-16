@@ -236,6 +236,99 @@ somewhere else (essentially amounting to file reuse).
 Finally the ~citations~ [[(data:OrgDoc-citations)]] are the stylized citations used by the
 ~OrgDoc~. See [[id:a54a7762-a861-42b1-b2c8-2b760281052c][Citations]] for details.
 
+** Keywords are case-insensitive
+:PROPERTIES:
+:ID:       c1f59d0a-67f5-4891-ab47-7939007313b1
+:END:
+
+Orgmode ignores the case of its keywords, so ~#+BEGIN_SRC~, ~#+NAME:~, and
+~#+TITLE:~ are as good as ~#+begin_src~, ~#+name:~, and ~#+title:~. Older Org files
+(and Orgmode itself, before version 9.2) use the uppercase forms, so we accept
+them too. Wherever we look for a keyword, we use ~string'~ from Megaparsec, which
+matches without regard to case, instead of ~string~. Wherever we keep a keyword
+for later, we keep it in lowercase: the keys of metadata
+([[f:docMetaEntryParser]] and [[f:metaEntryParser]]), the type of a block
+[[(f:blockStartParser-blockType-lowercase)]], and the type of a rich block
+[[(f:richBlockStartParser-toLower)]]. So the rest of Lilac only ever sees
+lowercase keywords.
+
+This doesn't extend to the keys after the colon in ~#+header:~ lines (such as
+~:tangle~), or to the values of keywords (such as the ~global~ of
+~#+print_glossary: global~). Orgmode doesn't ignore the case of these either.
+
+The two documents below only differ in the case of their keywords, and they
+parse to the same thing.
+
+#+name: ti:0007-blocks-lowercase-keywords
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-lowercase-keywords
+#+header: :noweb off
+#+begin_src org
+,#+title: Keywords
+
+,#+name: a
+,#+header: :tangle a.sh
+,#+begin_src sh
+echo a
+,#+end_src
+
+,#+begin_note
+Some text.
+,#+end_note
+
+,#+begin_comment
+Hidden.
+,#+end_comment
+
+,#+name: t
+,#+caption: A table.
+| a |
+
+,#+print_glossary: local
+
+,#+print_bibliography:
+#+end_src
+
+#+name: ti:0007-blocks-uppercase-keywords
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-uppercase-keywords
+#+header: :noweb off
+#+begin_src org
+,#+TITLE: Keywords
+
+,#+NAME: a
+,#+HEADER: :tangle a.sh
+,#+BEGIN_SRC sh
+echo a
+,#+END_SRC
+
+,#+BEGIN_NOTE
+Some text.
+,#+END_NOTE
+
+,#+BEGIN_COMMENT
+Hidden.
+,#+END_COMMENT
+
+,#+NAME: t
+,#+CAPTION: A table.
+| a |
+
+,#+PRINT_GLOSSARY: local
+
+,#+PRINT_BIBLIOGRAPHY:
+#+end_src
+
+#+name: t:Keywords are case-insensitive
+#+begin_src haskell
+describe "keywords" $ do
+  it "parse the same in uppercase as in lowercase" $ do
+    upper <- LU.readFrom "test/Lilac/ParseSpec/" "0007-blocks-uppercase-keywords"
+    lower <- LU.readFrom "test/Lilac/ParseSpec/" "0007-blocks-lowercase-keywords"
+    let parse input = L.parseOrgDoc $ nilOidOrgDocPrefix <> input
+    MP.runParser (runStateT L.orgDocParser defaultOrgParserState) ""
+      `shouldSucceedOn` (nilOidOrgDocPrefix <> lower)
+    parse upper `shouldBe` parse lower
+#+end_src
+
 ** Top-level parser ~parseOrgDoc~
 
 The top-level parsing function is [[f:parseOrgDoc]], which takes some raw text input
@@ -938,6 +1031,7 @@ import Relude
     (.),
     (/=),
     (<),
+    (<$),
     (<$>),
     (<=),
     (<>),
@@ -961,7 +1055,7 @@ import Relude.Unsafe (fromJust)
 import System.FilePath (normalise)
 import System.OsPath qualified as P
 import Text.Megaparsec qualified as MP
-import Text.Megaparsec.Char (char, string)
+import Text.Megaparsec.Char (char, string, string')
 import Text.Megaparsec.Char.Lexer qualified as L
 
 <<f:skipNewlinesAndComments>>
@@ -1235,9 +1329,9 @@ skipNewlinesAndComments =
     singleLineCommentParser = L.skipLineComment "# " -- (ref:singleLineCommentParser)
     blockCommentParser :: OrgParser ()
     blockCommentParser =
-      L.skipBlockComment
-        "#+begin_comment\n"
-        "#+end_comment\n" -- (ref:blockCommentParser)
+      void
+        $ string' "#+begin_comment\n"
+        >> MP.manyTill MP.anySingle (string' "#+end_comment\n") -- (ref:blockCommentParser)
 #+end_src
 
 The three arguments to ~L.space~ [[(L.space-arguments)]] (where ~L~ stands for
@@ -1269,7 +1363,10 @@ valid, but ~#+end_comment foo~ is not).
 is able to understand if the ending marker of a block (~#+end_comment\n~ for us)
 should be ignored because it's nested and instead skip past it to find the true
 (non-nested) ending marker. That's a little too complicated, so we use the
-non-nested ~L.skipBlockComment~ to keep the syntax simple.
+non-nested ~L.skipBlockComment~ to keep the syntax simple. We write out what
+~L.skipBlockComment~ does ourselves, though, because we want to match the
+markers without regard to case (see [[id:c1f59d0a-67f5-4891-ab47-7939007313b1][Keywords are case-insensitive]]), and
+~L.skipBlockComment~ only matches them exactly.
 
 Lastly we have [[f:lexeme]], which wraps around any other parser to make it consume
 trailing newlines /and comments/. This is used in [[f:cellParser]]. We just reuse
@@ -1300,7 +1397,7 @@ docMetaEntryParser = do
   avoidParsingLilacExtensions -- (ref:avoidParsingLilacExtensions)
   _ <- MP.notFollowedBy $ string "#+__" -- (ref:avoid-double-underscores)
   _ <- string "#+"
-  key <- MP.takeWhile1P (Just "(doc meta) keyword letter") isKeywordLetter
+  key <- T.toLower <$> MP.takeWhile1P (Just "(doc meta) keyword letter") isKeywordLetter
   _ <- MP.label "(doc meta) separator" $ string ": "
   _ <- many $ char ' '
   value <- MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
@@ -1312,7 +1409,7 @@ docMetaEntryParser = do
       mapM_
         MP.notFollowedBy
         $ map
-          string
+          string'
           [ "#+begin_",
             "#+name: ",
             "#+header: ",
@@ -5365,7 +5462,7 @@ processor, but for simplicity Lilac doesn't support any additional options here.
 #+begin_src haskell
 bibliographyLocationParser :: OrgParser Cell
 bibliographyLocationParser = do
-  _ <- string "#+print_bibliography:"
+  _ <- string' "#+print_bibliography:"
   pure $ CCommand PrintBibliography
 #+end_src
 
@@ -7627,7 +7724,7 @@ paragraphParser = do
   MP.notFollowedBy
     . MP.choice
     $ map
-      string
+      string'
       [ "#+end_", -- (ref:f:paragraphParser-avoid-parsing-rich-block-end)
         "#+begin" -- (ref:f:paragraphParser-avoid-parsing-block-start)
       ]
@@ -7727,7 +7824,7 @@ newlineAndIndentParser expectedIndentLen = do
   -- (ref:f:newlineAndIndentParser-rich-block-boundary)
   when (pState.activeRichBlock /= "") $ do
     let richBlockEnd = "\n#+end_" <> pState.activeRichBlock
-    MP.notFollowedBy $ string richBlockEnd
+    MP.notFollowedBy $ string' richBlockEnd
   _ <- string "\n"
   maybeIndent -- (ref:newlineAndIndentParser-maybeIndent)
   pure " "
@@ -8777,6 +8874,9 @@ substring, because [[f:richBlockEndParser]] needs to see it (we don't need to av
 ~#+end_~ for parsing regular blocks, because it parses this string to terminate
 the block body).
 
+We store the key in lowercase [[(f:metaEntryParser-toLower)]], so that ~#+NAME:~ and
+~#+name:~ give the same metadata (see [[id:c1f59d0a-67f5-4891-ab47-7939007313b1][Keywords are case-insensitive]]).
+
 #+name: f:metaEntryParser
 #+begin_src haskell
 metaEntryParser :: OrgParser (Text, Text)
@@ -8784,7 +8884,7 @@ metaEntryParser = do
   mapM_
     MP.notFollowedBy
     $ map
-      string
+      string'
       [ "#+begin_", -- (ref:f:metaEntryParser-avoid-certain-prefixes)
         "#+end_",
         "#+header:",
@@ -8793,7 +8893,7 @@ metaEntryParser = do
       ]
   _ <- string "#+"
   o <- MP.getOffset
-  key <- MP.takeWhile1P (Just "(meta) keyword letter") isKeywordLetter
+  key <- T.toLower <$> MP.takeWhile1P (Just "(meta) keyword letter") isKeywordLetter -- (ref:f:metaEntryParser-toLower)
   _ <- MP.label "(meta) separator" $ string ": "
   _ <- many $ char ' '
   value <-
@@ -8859,7 +8959,7 @@ style and also simplifies the parser.
 #+begin_src haskell
 blockMetaEntryParser :: OrgParser (Text, Text)
 blockMetaEntryParser = do
-  _ <- string "#+header: :"
+  _ <- string' "#+header: :"
   keyOffset <- MP.getOffset
   key <- MP.takeWhile1P (Just "(block meta) keyword letter") isKeywordLetter
   _ <- char ' '
@@ -9189,7 +9289,7 @@ blockStartParser = do
       blockTypeParser =
         MP.choice
           $ map
-            string
+            (\t -> t <$ string' t) -- (ref:f:blockStartParser-blockType-lowercase)
             [ "src",
               "example",
               "export",
@@ -9203,14 +9303,14 @@ blockStartParser = do
       $ do
         _ <- metaParser
         _ <- blockMetaParser
-        _ <- string "#+begin_" -- (ref:f:blockStartParser-lookAhead)
+        _ <- string' "#+begin_" -- (ref:f:blockStartParser-lookAhead)
         blockTypeParser
   metaKVs <- metaParser
   let blockName = case lookup "name" metaKVs of
         Just name -> Just ("name", name)
         Nothing -> Nothing
   blockMetaKVs <- fromList <$> blockMetaParser
-  _ <- string "#+begin_"
+  _ <- string' "#+begin_"
   blockType <- blockTypeParser
   srcLang <- MP.optional $ do
     _ <- MP.skipSome $ char ' '
@@ -9278,7 +9378,7 @@ fine, then what is wrong is that no block starts after them, and we say so. See
 #+begin_src haskell
 failIfBlockHeadersWithoutBlock :: OrgParser Cell
 failIfBlockHeadersWithoutBlock = do
-  _ <- MP.try . MP.lookAhead $ metaParser >> string "#+header:"
+  _ <- MP.try . MP.lookAhead $ metaParser >> string' "#+header:"
   _ <- metaParser
   _ <- MP.some $ lexeme blockMetaEntryParser -- (ref:f:failIfBlockHeadersWithoutBlock-headers)
   fail "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
@@ -9333,8 +9433,8 @@ zeroBTokensParser blockType = do
   _ <- MP.choice [noBlankLine, blankLine]
   pure []
   where
-    noBlankLine = string $ T.concat ["#+end_", blockType, "\n"]
-    blankLine = string $ T.concat ["\n#+end_", blockType, "\n"]
+    noBlankLine = string' $ T.concat ["#+end_", blockType, "\n"]
+    blankLine = string' $ T.concat ["\n#+end_", blockType, "\n"]
 #+end_src
 
 If ~zeroBTokensParser~ fails, then that means there /is/ some content inside the
@@ -9347,7 +9447,7 @@ someBTokensParser :: Text -> Bool -> Bool -> OrgParser [BToken]
 someBTokensParser blockType nowebOn lineLabelOn =
   MP.someTill
     (bTokenParser (blockType == "src") nowebOn lineLabelOn)
-    ( string
+    ( string'
         $ T.concat
           [ "\n#+end_", -- (ref:f:someBTokensParser-leading-newline)
             blockType,
@@ -10365,7 +10465,7 @@ richBlockStartParser :: OrgParser Cell
 richBlockStartParser = do
   _ <- MP.try $ MP.lookAhead (metaParser >> startDelimiter)
   metaKVs <- metaParser
-  _ <- string "#+begin_"
+  _ <- string' "#+begin_"
   pState <- get
   when (pState.activeRichBlock /= "")
     $ fail
@@ -10398,22 +10498,25 @@ richBlockStartParser = do
   where
     richBlockTypeParser :: OrgParser Text
     richBlockTypeParser = do
-      richBlockType <- MP.takeWhile1P (Just "rich block type") isAsciiLower
+      richBlockType <-
+        MP.takeWhile1P
+          (Just "rich block type")
+          (\c -> isAsciiLower c || isAsciiUpper c)
       _ <- string "\n"
-      pure richBlockType
+      pure $ T.toLower richBlockType -- (ref:f:richBlockStartParser-toLower)
     startDelimiter :: OrgParser Text
     startDelimiter = do
       _ <-
         MP.notFollowedBy
           $ MP.choice
-            [ string "#+begin_example",
-              string "#+begin_export",
-              string "#+begin_quote",
-              string "#+begin_src",
-              string "#+begin_verse"
+            [ string' "#+begin_example",
+              string' "#+begin_export",
+              string' "#+begin_quote",
+              string' "#+begin_src",
+              string' "#+begin_verse"
             ]
       MP.choice
-        [ string "#+begin_" >> richBlockTypeParser
+        [ string' "#+begin_" >> richBlockTypeParser
         ]
 #+end_src
 
@@ -10429,7 +10532,7 @@ richBlockEndParser = do
   pState <- get
   when (pState.activeRichBlock == "")
     $ fail "no rich block to close"
-  _ <- string $ T.concat ["#+end_", pState.activeRichBlock, "\n"]
+  _ <- string' $ T.concat ["#+end_", pState.activeRichBlock, "\n"]
   modify (\s -> s {activeRichBlock = ""})
   pure . CRichBlock $ RichBlock mempty RBEnd
 #+end_src
@@ -13055,7 +13158,7 @@ all glossary terms found in the entire [[id:25827c17-2015-434b-b686-db3d72b2ee4d
 #+begin_src haskell
 glossaryLocationParser :: OrgParser Cell
 glossaryLocationParser = do
-  _ <- string "#+print_glossary: "
+  _ <- string' "#+print_glossary: "
   isGlobal <-
     MP.choice
       [ string "local" >> pure False,
@@ -15242,6 +15345,7 @@ Below are all of the individual test cases.
 <<t:0004-headings-id-not-uuid>>
 <<t:Generate headings>>
 <<t:normalizeInput>>
+<<t:Keywords are case-insensitive>>
 <<t:Generate Org ID stack>>
 <<t:0004-properties-drawer-empty>>
 <<t:0004-properties-drawer-not-empty>>

@@ -314,6 +314,7 @@ import Relude
     (.),
     (/=),
     (<),
+    (<$),
     (<$>),
     (<=),
     (<>),
@@ -337,7 +338,7 @@ import Relude.Unsafe (fromJust)
 import System.FilePath (normalise)
 import System.OsPath qualified as P
 import Text.Megaparsec qualified as MP
-import Text.Megaparsec.Char (char, string)
+import Text.Megaparsec.Char (char, string, string')
 import Text.Megaparsec.Char.Lexer qualified as L
 
 skipNewlinesAndComments :: OrgParser ()
@@ -357,9 +358,9 @@ skipNewlinesAndComments =
     singleLineCommentParser = L.skipLineComment "# " --
     blockCommentParser :: OrgParser ()
     blockCommentParser =
-      L.skipBlockComment
-        "#+begin_comment\n"
-        "#+end_comment\n" --
+      void
+        $ string' "#+begin_comment\n"
+        >> MP.manyTill MP.anySingle (string' "#+end_comment\n") --
 
 lexeme :: OrgParser a -> OrgParser a
 lexeme = L.lexeme skipNewlinesAndComments
@@ -447,7 +448,7 @@ docMetaEntryParser = do
   avoidParsingLilacExtensions --
   _ <- MP.notFollowedBy $ string "#+__" --
   _ <- string "#+"
-  key <- MP.takeWhile1P (Just "(doc meta) keyword letter") isKeywordLetter
+  key <- T.toLower <$> MP.takeWhile1P (Just "(doc meta) keyword letter") isKeywordLetter
   _ <- MP.label "(doc meta) separator" $ string ": "
   _ <- many $ char ' '
   value <- MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
@@ -459,7 +460,7 @@ docMetaEntryParser = do
       mapM_
         MP.notFollowedBy
         $ map
-          string
+          string'
           [ "#+begin_",
             "#+name: ",
             "#+header: ",
@@ -1280,7 +1281,7 @@ paragraphParser = do
   MP.notFollowedBy
     . MP.choice
     $ map
-      string
+      string'
       [ "#+end_", --
         "#+begin" --
       ]
@@ -1325,7 +1326,7 @@ newlineAndIndentParser expectedIndentLen = do
   --
   when (pState.activeRichBlock /= "") $ do
     let richBlockEnd = "\n#+end_" <> pState.activeRichBlock
-    MP.notFollowedBy $ string richBlockEnd
+    MP.notFollowedBy $ string' richBlockEnd
   _ <- string "\n"
   maybeIndent --
   pure " "
@@ -1350,7 +1351,7 @@ cellBoundary = string "\n\n"
 
 blockMetaEntryParser :: OrgParser (Text, Text)
 blockMetaEntryParser = do
-  _ <- string "#+header: :"
+  _ <- string' "#+header: :"
   keyOffset <- MP.getOffset
   key <- MP.takeWhile1P (Just "(block meta) keyword letter") isKeywordLetter
   _ <- char ' '
@@ -1400,7 +1401,7 @@ blockHeaderKeys =
 
 failIfBlockHeadersWithoutBlock :: OrgParser Cell
 failIfBlockHeadersWithoutBlock = do
-  _ <- MP.try . MP.lookAhead $ metaParser >> string "#+header:"
+  _ <- MP.try . MP.lookAhead $ metaParser >> string' "#+header:"
   _ <- metaParser
   _ <- MP.some $ lexeme blockMetaEntryParser --
   fail "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
@@ -1480,7 +1481,7 @@ blockStartParser = do
       blockTypeParser =
         MP.choice
           $ map
-            string
+            (\t -> t <$ string' t) --
             [ "src",
               "example",
               "export",
@@ -1494,14 +1495,14 @@ blockStartParser = do
       $ do
         _ <- metaParser
         _ <- blockMetaParser
-        _ <- string "#+begin_" --
+        _ <- string' "#+begin_" --
         blockTypeParser
   metaKVs <- metaParser
   let blockName = case lookup "name" metaKVs of
         Just name -> Just ("name", name)
         Nothing -> Nothing
   blockMetaKVs <- fromList <$> blockMetaParser
-  _ <- string "#+begin_"
+  _ <- string' "#+begin_"
   blockType <- blockTypeParser
   srcLang <- MP.optional $ do
     _ <- MP.skipSome $ char ' '
@@ -1551,14 +1552,14 @@ zeroBTokensParser blockType = do
   _ <- MP.choice [noBlankLine, blankLine]
   pure []
   where
-    noBlankLine = string $ T.concat ["#+end_", blockType, "\n"]
-    blankLine = string $ T.concat ["\n#+end_", blockType, "\n"]
+    noBlankLine = string' $ T.concat ["#+end_", blockType, "\n"]
+    blankLine = string' $ T.concat ["\n#+end_", blockType, "\n"]
 
 someBTokensParser :: Text -> Bool -> Bool -> OrgParser [BToken]
 someBTokensParser blockType nowebOn lineLabelOn =
   MP.someTill
     (bTokenParser (blockType == "src") nowebOn lineLabelOn)
-    ( string
+    ( string'
         $ T.concat
           [ "\n#+end_", --
             blockType,
@@ -1832,7 +1833,7 @@ richBlockStartParser :: OrgParser Cell
 richBlockStartParser = do
   _ <- MP.try $ MP.lookAhead (metaParser >> startDelimiter)
   metaKVs <- metaParser
-  _ <- string "#+begin_"
+  _ <- string' "#+begin_"
   pState <- get
   when (pState.activeRichBlock /= "")
     $ fail
@@ -1865,22 +1866,25 @@ richBlockStartParser = do
   where
     richBlockTypeParser :: OrgParser Text
     richBlockTypeParser = do
-      richBlockType <- MP.takeWhile1P (Just "rich block type") isAsciiLower
+      richBlockType <-
+        MP.takeWhile1P
+          (Just "rich block type")
+          (\c -> isAsciiLower c || isAsciiUpper c)
       _ <- string "\n"
-      pure richBlockType
+      pure $ T.toLower richBlockType --
     startDelimiter :: OrgParser Text
     startDelimiter = do
       _ <-
         MP.notFollowedBy
           $ MP.choice
-            [ string "#+begin_example",
-              string "#+begin_export",
-              string "#+begin_quote",
-              string "#+begin_src",
-              string "#+begin_verse"
+            [ string' "#+begin_example",
+              string' "#+begin_export",
+              string' "#+begin_quote",
+              string' "#+begin_src",
+              string' "#+begin_verse"
             ]
       MP.choice
-        [ string "#+begin_" >> richBlockTypeParser
+        [ string' "#+begin_" >> richBlockTypeParser
         ]
 
 richBlockEndParser :: OrgParser Cell
@@ -1888,7 +1892,7 @@ richBlockEndParser = do
   pState <- get
   when (pState.activeRichBlock == "")
     $ fail "no rich block to close"
-  _ <- string $ T.concat ["#+end_", pState.activeRichBlock, "\n"]
+  _ <- string' $ T.concat ["#+end_", pState.activeRichBlock, "\n"]
   modify (\s -> s {activeRichBlock = ""})
   pure . CRichBlock $ RichBlock mempty RBEnd
 
@@ -2270,7 +2274,7 @@ metaEntryParser = do
   mapM_
     MP.notFollowedBy
     $ map
-      string
+      string'
       [ "#+begin_", --
         "#+end_",
         "#+header:",
@@ -2279,7 +2283,7 @@ metaEntryParser = do
       ]
   _ <- string "#+"
   o <- MP.getOffset
-  key <- MP.takeWhile1P (Just "(meta) keyword letter") isKeywordLetter
+  key <- T.toLower <$> MP.takeWhile1P (Just "(meta) keyword letter") isKeywordLetter --
   _ <- MP.label "(meta) separator" $ string ": "
   _ <- many $ char ' '
   value <-
@@ -2613,7 +2617,7 @@ isGlossaryTermDelimiter = \case
 
 glossaryLocationParser :: OrgParser Cell
 glossaryLocationParser = do
-  _ <- string "#+print_glossary: "
+  _ <- string' "#+print_glossary: "
   isGlobal <-
     MP.choice
       [ string "local" >> pure False,
@@ -2651,7 +2655,7 @@ collectValsFor key kvs =
 
 bibliographyLocationParser :: OrgParser Cell
 bibliographyLocationParser = do
-  _ <- string "#+print_bibliography:"
+  _ <- string' "#+print_bibliography:"
   pure $ CCommand PrintBibliography
 
 instance CiteprocOutput Prose where
