@@ -34,6 +34,7 @@ import Test.Hspec
     it,
     shouldBe,
     shouldContain,
+    shouldNotContain,
     shouldReturn,
   )
 
@@ -132,6 +133,11 @@ spec = around withProject $ do
       (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "tangled but not tracked: .git-orderfile"
+    it "explains why it fails outside of a Git repository" $ \dir -> do
+      (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "run it inside a Git working tree"
+      toString output `shouldNotContain` "HasCallStack"
 
   describe "lilac serve" $ do
     it "fails for a directory that doesn't exist" $ \dir -> do

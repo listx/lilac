@@ -233,11 +233,11 @@ import Relude.Extra.Map (lookup)
 import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
-import System.Exit (die, exitFailure)
+import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
 import System.FilePath (normalise)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
-import System.Process.Typed (proc, readProcessStdout_)
+import System.Process.Typed (proc, readProcessStdout, readProcessStdout_)
 import Text.Megaparsec qualified as MP
 import Toml (decode)
 import Toml.Schema
@@ -1235,13 +1235,22 @@ characters as octal escapes, as in ~"caf\303\251.txt"~. Such a path would never
 match the path of the block that tangles it, so ~lilac lint~ would report the file
 twice: once as tracked but not tangled, and once as tangled but not tracked.
 
+Git fails outside of a repository, and prints its own reason (such as ~not a git
+repository~) to standard error. We let that through and add a line saying what
+Lilac was trying to do [[(f:gitLsFiles-die)]]. If we threw an exception instead, as
+~readProcessStdout_~ does, the user would see the raw command line and a Haskell
+backtrace. These only matter to someone debugging Lilac itself.
+
 #+name: f:gitLsFiles
 #+begin_src haskell
 gitLsFiles :: [Text] -> IO LByteString
 gitLsFiles pathspecs = do
   let args = ["ls-files", "-z", "--", "."] <> (map T.unpack pathspecs) -- (ref:f:gitLsFiles-z)
       config = proc "git" args
-  readProcessStdout_ config
+  (exitCode, out) <- readProcessStdout config
+  unless (exitCode == ExitSuccess)
+    $ die "lilac lint: could not list the files that Git tracks; run it inside a Git working tree" -- (ref:f:gitLsFiles-die)
+  pure out
 #+end_src
 
 [[f:diffSorted]] Takes two sorted lists and returns a list of differences. ~False~
@@ -2774,6 +2783,7 @@ import Test.Hspec
     it,
     shouldBe,
     shouldContain,
+    shouldNotContain,
     shouldReturn,
   )
 
@@ -2994,8 +3004,10 @@ describe "lilac weave" $ do
 ~lilac lint~ compares the tangled files with the files that Git tracks (see
 [[f:lilacLint]]), so these tests make the project a Git repository first. They only
 add files to the index, and never commit, so Git doesn't need to know who we
-are. ~lilac init~ tangles six files, all but ~index.org~ itself, which the
-~nonTangledPathspecs~ of its ~Lilac.toml~ leaves out.
+are. The last test leaves Git out, and relies on the temporary directory not
+being inside some other repository. ~lilac init~ tangles six files, all but
+~index.org~ itself, which the ~nonTangledPathspecs~ of its ~Lilac.toml~ leaves
+out.
 
 #+name: t:cli-lint
 #+begin_src haskell
@@ -3013,6 +3025,11 @@ describe "lilac lint" $ do
     (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "tangled but not tracked: .git-orderfile"
+  it "explains why it fails outside of a Git repository" $ \dir -> do
+    (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "run it inside a Git working tree"
+    toString output `shouldNotContain` "HasCallStack"
 #+end_src
 
 ** ~lilac serve~

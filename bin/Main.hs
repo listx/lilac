@@ -213,11 +213,11 @@ import Relude.Extra.Map (lookup)
 import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
-import System.Exit (die, exitFailure)
+import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
 import System.FilePath (normalise)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
-import System.Process.Typed (proc, readProcessStdout_)
+import System.Process.Typed (proc, readProcessStdout, readProcessStdout_)
 import Text.Megaparsec qualified as MP
 import Toml (decode)
 import Toml.Schema
@@ -972,7 +972,10 @@ gitLsFiles :: [Text] -> IO LByteString
 gitLsFiles pathspecs = do
   let args = ["ls-files", "-z", "--", "."] <> (map T.unpack pathspecs) --
       config = proc "git" args
-  readProcessStdout_ config
+  (exitCode, out) <- readProcessStdout config
+  unless (exitCode == ExitSuccess)
+    $ die "lilac lint: could not list the files that Git tracks; run it inside a Git working tree" --
+  pure out
 
 diffSorted :: [Text] -> [Text] -> [(Bool, Text)]
 diffSorted [] [] = []
