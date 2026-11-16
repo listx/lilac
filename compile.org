@@ -47,7 +47,6 @@ import Data.Aeson (eitherDecodeStrictText)
 import Data.Graph qualified as G
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
-import Data.List (partition)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as Set
 import Data.Text qualified as T
@@ -173,7 +172,6 @@ import Relude
     snd,
     sort,
     unlines,
-    when,
     zip,
     (!!?),
     ($),
@@ -191,7 +189,7 @@ import Relude
 import Relude.Extra.Map (elems, insert, insertWith, lookup, lookupDefault, member)
 import System.Directory.OsPath qualified as D
 import System.Exit (die)
-import System.FilePath (splitDirectories, takeFileName)
+import System.FilePath (dropTrailingPathSeparator, normalise, splitDirectories, takeFileName)
 import System.OsPath qualified as P
 
 <<f:mkObject>>
@@ -3176,8 +3174,8 @@ tree, starting from a seed value ~b~ and a generator function which can grow the
 next level of a tree. [[(unfoldTree-descriptive)]] is the same signature but with
 more descriptive type names. Finally [[(unfoldTreeM-final)]] shows the signature
 with the types we'll be using, with ~m~ representing a monadic context; we use the
-~State~ monad at [[(f:mkGTOC-unfoldTreeM)]] so that we can record invalid
-paths as we start building up the tree. Invalid paths are stored in
+~State~ monad at [[(f:mkGTOC-unfoldTreeM)]] so that we can record bad
+entries as we start building up the tree. The messages about them are stored in
 [[data:PathState]].
 
 #+name: data:PathState
@@ -3185,7 +3183,7 @@ paths as we start building up the tree. Invalid paths are stored in
 type PathState :: Type
 data PathState = PathState
   { objMap :: Map GPath Object, -- (ref:data:PathState-objMap)
-    invalidPaths :: [GPath] -- (ref:data:PathState-invalidPaths)
+    badEntries :: [Text] -- (ref:data:PathState-badEntries)
   }
 #+end_src
 
@@ -3202,8 +3200,8 @@ As for the details around growing the tree itself, it is as follows:
      it at any time without having to pass it along to every child call.
 
      If the path does not exist in the ~objMap~
-     [[(data:PathState-objMap)]], then record it inside
-     [[(data:PathState-invalidPaths)]].
+     [[(data:PathState-objMap)]], then record a message about the entry inside
+     [[(data:PathState-badEntries)]].
 
 The first step is done in [[f:findRootIndex]], which is called by [[f:mkGTOC]]. The
 remaining steps are carried out in [[f:getChildPaths]].
@@ -3214,19 +3212,14 @@ mkGTOC :: [(GPath, Object)] -> Either String GTOC
 mkGTOC pathObjs
   | Just pathObj <- findRootIndex pathObjs =
       let objMap = fromList pathObjs
-          invalidPaths = [] :: [GPath]
-          initialState = PathState objMap invalidPaths
+          initialState = PathState objMap []
           (gtoc, finalState) = runState (f pathObj) initialState
-       in if null finalState.invalidPaths
+       in if null finalState.badEntries
             then Right gtoc
             else
-              let paths =
-                    map
-                      (("  " <>) . T.pack . decodeGPath)
-                      finalState.invalidPaths
-               in Left
-                    $ "Invalid GTOC object paths:\n"
-                    <> (T.unpack $ unlines paths)
+              Left
+                $ "Found bad entries in index blocks:\n"
+                <> (T.unpack . unlines $ map ("  " <>) finalState.badEntries)
   | otherwise = Right . GTOC $ Node emptyGPath []
   where
     f :: (GPath, Object) -> State PathState GTOC
@@ -3297,23 +3290,37 @@ getChildPaths (path, obj) = foldlM f [] obj.orgDoc.cells
             let rawText = T.concat $ map extractBTokenStringOnly b.body
                 indexPath = T.pack $ decodeGPath path -- (ref:f:getChildPaths-start)
                 startingPath = T.dropEnd 10 indexPath -- (ref:f:getChildPaths-drop10)
-                rawChildPaths =
+                entries =
                   filter (not . T.null) . map T.strip $ T.lines rawText -- (ref:f:getChildPaths-blank-lines)
-                isIndexPath :: Text -> Bool
-                isIndexPath = (== "index.org") -- (ref:f:getChildPaths-isIndexPath)
-                (indexPaths, standardPaths) = partition isIndexPath rawChildPaths
-                toGPath' = mapMaybe (toGPath startingPath)
-                paths = toGPath' standardPaths -- (ref:f:getChildPaths-avoid-infinite-recursion)
-                invalidIndexPaths = toGPath' indexPaths
-            when (not $ null invalidIndexPaths) $ do
-              modify
-                $ \s ->
-                  s
-                    { invalidPaths = s.invalidPaths <> invalidIndexPaths
-                    }
-            results <- mapM lookupSingle paths
-            pure $ acc <> catMaybes results
+            (_, children) <- foldlM (addEntry startingPath) (mempty, []) entries
+            pure $ acc <> children
       _ -> pure acc
+    addEntry ::
+      Text ->
+      (Set GPath, [(GPath, Object)]) ->
+      Text ->
+      State PathState (Set GPath, [(GPath, Object)])
+    addEntry startingPath (seen, children) entry
+      | childPath == "index.org" =
+          bad "an index cannot list itself" -- (ref:f:getChildPaths-isIndexPath)
+      | Just gPath <- toGPath startingPath childPath =
+          if Set.member gPath seen -- (ref:f:getChildPaths-duplicate)
+            then bad "it is listed more than once"
+            else do
+              st <- get
+              case lookup gPath st.objMap of
+                Just o -> pure (Set.insert gPath seen, children <> [(gPath, o)])
+                Nothing ->
+                  bad $ "the archive has no object " <> T.pack (decodeGPath gPath)
+      | otherwise = bad "it is not a valid path"
+      where
+        childPath =
+          T.pack . dropTrailingPathSeparator . normalise $ T.unpack entry -- (ref:f:getChildPaths-normalise)
+        bad reason = do
+          let message =
+                show entry <> " in " <> T.pack (decodeGPath path) <> ": " <> reason
+          modify $ \s -> s {badEntries = s.badEntries <> [message]}
+          pure (seen, children)
     toGPath :: Text -> Text -> Maybe GPath
     toGPath startingPath textPath =
       let joinedPath = startingPath <> textPath -- (ref:f:getChildPaths-add-textPath)
@@ -3323,14 +3330,6 @@ getChildPaths (path, obj) = foldlM f [] obj.orgDoc.cells
               then (T.dropEnd 3 joinedPath) <> "lobj"
               else joinedPath <> "/index.lobj"
        in encodeGPath $ T.unpack constructedPath
-    lookupSingle :: GPath -> State PathState (Maybe (GPath, Object))
-    lookupSingle p = do
-      st <- get
-      case lookup p st.objMap of
-        Just o -> pure $ Just (p, o)
-        Nothing -> do
-          modify $ \s -> s {invalidPaths = s.invalidPaths <> [p]}
-          pure Nothing
     extractBTokenStringOnly :: BToken -> Text
     extractBTokenStringOnly = \case
       BTokenString text -> text
@@ -3353,13 +3352,27 @@ The sequence of operations (with the state of the path at each step) is below:
 
 We skip blank lines in the ~index~ block, and drop spaces around an entry
 [[(f:getChildPaths-blank-lines)]]. Otherwise, a blank line would become the path of
-the directory itself, and fail with ~Invalid GTOC object paths~. Such a line is
-handy for grouping the entries.
+the directory itself, and fail. Such a line is handy for grouping the entries.
 
-[[(f:getChildPaths-avoid-infinite-recursion)]] avoids recursing into another
-~index.org~ document, because that will lead to infinite recursion. The check at
-[[(f:getChildPaths-isIndexPath)]] doesn't take into account any directory slashes,
-because child paths may only refer to direct children within the same directory.
+We look up the path that we build from an entry as text, so we normalize the
+entry first [[(f:getChildPaths-normalise)]]. Otherwise ~./foo.org~ or ~sub/~ (with a
+trailing slash, as a directory is often written) would not match the objects
+~dir/foo.lobj~ and ~dir/sub/index.lobj~, even though they are in the archive. See
+[[t:0105-gtoc-normalized]].
+
+An ~index~ block may not list ~index.org~ [[(f:getChildPaths-isIndexPath)]], because
+that is the document that holds the block, and recursing into it would never
+end. The check doesn't take into account any directory slashes, because child
+paths may only refer to direct children within the same directory.
+
+An entry may only be listed once [[(f:getChildPaths-duplicate)]]. Otherwise the
+document would show up twice in the site contents. See
+[[t:0105-gtoc-duplicate]].
+
+For each bad entry, we record a message [[(data:PathState-badEntries)]] that quotes
+the entry as the user wrote it and names the ~index~ object that it is in. The
+path that we built out of it only comes up when there is no such object, and
+then it says which object we looked for.
 
 *** Tests
 
@@ -3496,9 +3509,9 @@ expectGTOC
       ( toString
           $ T.intercalate
             "\n"
-            [ "Invalid GTOC object paths:",
-              "  test/Lilac/CompileSpec/0105/invalid-paths/dir1/index.lobj",
-              "  test/Lilac/CompileSpec/0105/invalid-paths/README.lobj",
+            [ "Found bad entries in index blocks:",
+              "  \"dir1\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths/dir1/index.lobj",
+              "  \"README.org\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths/README.lobj",
               ""
             ]
       )
@@ -3534,10 +3547,118 @@ expectGTOC
       ( toString
           $ T.intercalate
             "\n"
-            [ "Invalid GTOC object paths:",
-              "  test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj",
-              "  test/Lilac/CompileSpec/0105/invalid-paths-self/dir1/index.lobj",
-              "  test/Lilac/CompileSpec/0105/invalid-paths-self/README.lobj",
+            [ "Found bad entries in index blocks:",
+              "  \"index.org\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: an index cannot list itself",
+              "  \"dir1\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths-self/dir1/index.lobj",
+              "  \"README.org\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths-self/README.lobj",
+              ""
+            ]
+      )
+  )
+#+end_src
+
+We normalize entries before we look them up, so ~./foo.org~ names ~foo.org~,
+and ~sub/~ names the directory ~sub~.
+
+#+name: ti:0105-gtoc-normalized-index
+#+header: :tangle test/Lilac/CompileSpec/0105/normalized/index.org
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000f018
+:END:
+
+This is an index file.
+
+,#+name: index
+,#+begin_src txt
+./foo.org
+sub/
+,#+end_src
+#+end_src
+
+#+name: ti:0105-gtoc-normalized-foo
+#+header: :tangle test/Lilac/CompileSpec/0105/normalized/foo.org
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000f019
+:END:
+
+foo
+#+end_src
+
+#+name: ti:0105-gtoc-normalized-sub-index
+#+header: :tangle test/Lilac/CompileSpec/0105/normalized/sub/index.org
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000f01a
+:END:
+
+This is the index of a subdirectory.
+#+end_src
+
+#+name: t:0105-gtoc-normalized
+#+begin_src haskell
+expectGTOC
+  [ "0105/normalized/index.org",
+    "0105/normalized/foo.org",
+    "0105/normalized/sub/index.org"
+  ]
+  ( Right
+      . GTOC
+      $ Node
+        (GPath "test/Lilac/CompileSpec/0105/normalized/index.lobj")
+        [ Node (GPath "test/Lilac/CompileSpec/0105/normalized/foo.lobj") [],
+          Node (GPath "test/Lilac/CompileSpec/0105/normalized/sub/index.lobj") []
+        ]
+  )
+#+end_src
+
+An entry that names the same document as an earlier one is an error, even when
+it is written differently.
+
+#+name: ti:0105-gtoc-duplicate-index
+#+header: :tangle test/Lilac/CompileSpec/0105/duplicate/index.org
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000f01b
+:END:
+
+This is an index file.
+
+,#+name: index
+,#+begin_src txt
+foo.org
+./foo.org
+,#+end_src
+#+end_src
+
+#+name: ti:0105-gtoc-duplicate-foo
+#+header: :tangle test/Lilac/CompileSpec/0105/duplicate/foo.org
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000f01c
+:END:
+
+foo
+#+end_src
+
+#+name: t:0105-gtoc-duplicate
+#+begin_src haskell
+expectGTOC
+  [ "0105/duplicate/index.org",
+    "0105/duplicate/foo.org"
+  ]
+  ( Left
+      ( toString
+          $ T.intercalate
+            "\n"
+            [ "Found bad entries in index blocks:",
+              "  \"./foo.org\" in test/Lilac/CompileSpec/0105/duplicate/index.lobj: it is listed more than once",
               ""
             ]
       )
@@ -4156,6 +4277,8 @@ Below are all of the individual test cases.
 <<t:0105-gtoc-basic>>
 <<t:0105-gtoc-invalid-paths>>
 <<t:0105-gtoc-invalid-paths-self>>
+<<t:0105-gtoc-normalized>>
+<<t:0105-gtoc-duplicate>>
 <<t:0105-gtoc-index-suffix>>
 <<t:0500-cumulativeOffsets-sanity>>
 #+end_src

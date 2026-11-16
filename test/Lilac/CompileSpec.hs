@@ -503,9 +503,9 @@ spec = do
         ( toString
             $ T.intercalate
               "\n"
-              [ "Invalid GTOC object paths:",
-                "  test/Lilac/CompileSpec/0105/invalid-paths/dir1/index.lobj",
-                "  test/Lilac/CompileSpec/0105/invalid-paths/README.lobj",
+              [ "Found bad entries in index blocks:",
+                "  \"dir1\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths/dir1/index.lobj",
+                "  \"README.org\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths/README.lobj",
                 ""
               ]
         )
@@ -518,10 +518,39 @@ spec = do
         ( toString
             $ T.intercalate
               "\n"
-              [ "Invalid GTOC object paths:",
-                "  test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj",
-                "  test/Lilac/CompileSpec/0105/invalid-paths-self/dir1/index.lobj",
-                "  test/Lilac/CompileSpec/0105/invalid-paths-self/README.lobj",
+              [ "Found bad entries in index blocks:",
+                "  \"index.org\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: an index cannot list itself",
+                "  \"dir1\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths-self/dir1/index.lobj",
+                "  \"README.org\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths-self/README.lobj",
+                ""
+              ]
+        )
+    )
+
+  expectGTOC
+    [ "0105/normalized/index.org",
+      "0105/normalized/foo.org",
+      "0105/normalized/sub/index.org"
+    ]
+    ( Right
+        . GTOC
+        $ Node
+          (GPath "test/Lilac/CompileSpec/0105/normalized/index.lobj")
+          [ Node (GPath "test/Lilac/CompileSpec/0105/normalized/foo.lobj") [],
+            Node (GPath "test/Lilac/CompileSpec/0105/normalized/sub/index.lobj") []
+          ]
+    )
+
+  expectGTOC
+    [ "0105/duplicate/index.org",
+      "0105/duplicate/foo.org"
+    ]
+    ( Left
+        ( toString
+            $ T.intercalate
+              "\n"
+              [ "Found bad entries in index blocks:",
+                "  \"./foo.org\" in test/Lilac/CompileSpec/0105/duplicate/index.lobj: it is listed more than once",
                 ""
               ]
         )

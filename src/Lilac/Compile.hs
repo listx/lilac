@@ -18,7 +18,6 @@ import Data.Aeson (eitherDecodeStrictText)
 import Data.Graph qualified as G
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
-import Data.List (partition)
 import Data.Map.Strict qualified as M
 import Data.Set qualified as Set
 import Data.Text qualified as T
@@ -144,7 +143,6 @@ import Relude
     snd,
     sort,
     unlines,
-    when,
     zip,
     (!!?),
     ($),
@@ -162,7 +160,7 @@ import Relude
 import Relude.Extra.Map (elems, insert, insertWith, lookup, lookupDefault, member)
 import System.Directory.OsPath qualified as D
 import System.Exit (die)
-import System.FilePath (splitDirectories, takeFileName)
+import System.FilePath (dropTrailingPathSeparator, normalise, splitDirectories, takeFileName)
 import System.OsPath qualified as P
 
 mkObject :: OrgDoc -> Object
@@ -861,26 +859,21 @@ findExternalOids orgDoc =
 type PathState :: Type
 data PathState = PathState
   { objMap :: Map GPath Object, --
-    invalidPaths :: [GPath] --
+    badEntries :: [Text] --
   }
 
 mkGTOC :: [(GPath, Object)] -> Either String GTOC
 mkGTOC pathObjs
   | Just pathObj <- findRootIndex pathObjs =
       let objMap = fromList pathObjs
-          invalidPaths = [] :: [GPath]
-          initialState = PathState objMap invalidPaths
+          initialState = PathState objMap []
           (gtoc, finalState) = runState (f pathObj) initialState
-       in if null finalState.invalidPaths
+       in if null finalState.badEntries
             then Right gtoc
             else
-              let paths =
-                    map
-                      (("  " <>) . T.pack . decodeGPath)
-                      finalState.invalidPaths
-               in Left
-                    $ "Invalid GTOC object paths:\n"
-                    <> (T.unpack $ unlines paths)
+              Left
+                $ "Found bad entries in index blocks:\n"
+                <> (T.unpack . unlines $ map ("  " <>) finalState.badEntries)
   | otherwise = Right . GTOC $ Node emptyGPath []
   where
     f :: (GPath, Object) -> State PathState GTOC
@@ -929,23 +922,37 @@ getChildPaths (path, obj) = foldlM f [] obj.orgDoc.cells
             let rawText = T.concat $ map extractBTokenStringOnly b.body
                 indexPath = T.pack $ decodeGPath path --
                 startingPath = T.dropEnd 10 indexPath --
-                rawChildPaths =
+                entries =
                   filter (not . T.null) . map T.strip $ T.lines rawText --
-                isIndexPath :: Text -> Bool
-                isIndexPath = (== "index.org") --
-                (indexPaths, standardPaths) = partition isIndexPath rawChildPaths
-                toGPath' = mapMaybe (toGPath startingPath)
-                paths = toGPath' standardPaths --
-                invalidIndexPaths = toGPath' indexPaths
-            when (not $ null invalidIndexPaths) $ do
-              modify
-                $ \s ->
-                  s
-                    { invalidPaths = s.invalidPaths <> invalidIndexPaths
-                    }
-            results <- mapM lookupSingle paths
-            pure $ acc <> catMaybes results
+            (_, children) <- foldlM (addEntry startingPath) (mempty, []) entries
+            pure $ acc <> children
       _ -> pure acc
+    addEntry ::
+      Text ->
+      (Set GPath, [(GPath, Object)]) ->
+      Text ->
+      State PathState (Set GPath, [(GPath, Object)])
+    addEntry startingPath (seen, children) entry
+      | childPath == "index.org" =
+          bad "an index cannot list itself" --
+      | Just gPath <- toGPath startingPath childPath =
+          if Set.member gPath seen --
+            then bad "it is listed more than once"
+            else do
+              st <- get
+              case lookup gPath st.objMap of
+                Just o -> pure (Set.insert gPath seen, children <> [(gPath, o)])
+                Nothing ->
+                  bad $ "the archive has no object " <> T.pack (decodeGPath gPath)
+      | otherwise = bad "it is not a valid path"
+      where
+        childPath =
+          T.pack . dropTrailingPathSeparator . normalise $ T.unpack entry --
+        bad reason = do
+          let message =
+                show entry <> " in " <> T.pack (decodeGPath path) <> ": " <> reason
+          modify $ \s -> s {badEntries = s.badEntries <> [message]}
+          pure (seen, children)
     toGPath :: Text -> Text -> Maybe GPath
     toGPath startingPath textPath =
       let joinedPath = startingPath <> textPath --
@@ -955,14 +962,6 @@ getChildPaths (path, obj) = foldlM f [] obj.orgDoc.cells
               then (T.dropEnd 3 joinedPath) <> "lobj"
               else joinedPath <> "/index.lobj"
        in encodeGPath $ T.unpack constructedPath
-    lookupSingle :: GPath -> State PathState (Maybe (GPath, Object))
-    lookupSingle p = do
-      st <- get
-      case lookup p st.objMap of
-        Just o -> pure $ Just (p, o)
-        Nothing -> do
-          modify $ \s -> s {invalidPaths = s.invalidPaths <> [p]}
-          pure Nothing
     extractBTokenStringOnly :: BToken -> Text
     extractBTokenStringOnly = \case
       BTokenString text -> text
