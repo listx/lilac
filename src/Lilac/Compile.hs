@@ -916,7 +916,8 @@ getChildPaths (path, obj) = foldlM f [] obj.orgDoc.cells
             let rawText = T.concat $ map extractBTokenStringOnly b.body
                 indexPath = T.pack $ decodeGPath path --
                 startingPath = T.dropEnd 10 indexPath --
-                rawChildPaths = T.lines rawText
+                rawChildPaths =
+                  filter (not . T.null) . map T.strip $ T.lines rawText --
                 isIndexPath :: Text -> Bool
                 isIndexPath = (== "index.org") --
                 (indexPaths, standardPaths) = partition isIndexPath rawChildPaths
