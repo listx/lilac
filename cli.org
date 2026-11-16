@@ -813,6 +813,12 @@ writing it back onto disk (next to where we found the Org file). The text of the
 Org file goes through [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:normalizeInput][f:normalizeInput]] first [[(lilacCompile-normalizeInput)]], as it
 does in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:parseOrgDoc][f:parseOrgDoc]].
 
+A parse error starts with the path of the Org file, followed by the line and the
+column, as in ~parse.org:6:4:~ [[(lilacCompile-sourceName)]]. This is the form that
+editors and other tools look for, in order to jump to the place of an error. So
+we decode the path, instead of using its ~show~, which would put it in double
+quotes.
+
 #+name: f:lilacCompile
 #+begin_src haskell
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
@@ -822,10 +828,11 @@ lilacCompile _globalOpts compileOpts = do
   where
     genObject inputPath = do
       input <- LU.readFileOrDie inputPath
+      sourceName <- P.decodeUtf inputPath
       let parseResult =
             MP.runParser
               (runStateT LP.orgDocParser defaultOrgParserState) -- (ref:run-orgDocParser)
-              (show inputPath)
+              sourceName -- (ref:lilacCompile-sourceName)
               (LP.normalizeInput input) -- (ref:lilacCompile-normalizeInput)
       case parseResult of
         Left errBundle -> do

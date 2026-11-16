@@ -555,10 +555,11 @@ lilacCompile _globalOpts compileOpts = do
   where
     genObject inputPath = do
       input <- LU.readFileOrDie inputPath
+      sourceName <- P.decodeUtf inputPath
       let parseResult =
             MP.runParser
               (runStateT LP.orgDocParser defaultOrgParserState) --
-              (show inputPath)
+              sourceName --
               (LP.normalizeInput input) --
       case parseResult of
         Left errBundle -> do
