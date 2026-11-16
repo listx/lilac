@@ -1695,6 +1695,35 @@ spec = do
       { anonBlockNumber = 1
       }
 
+  shouldParseWithState
+    "0007-blocks-noweb-escape"
+    ( nilOrgDoc
+        [ CBlock
+            Block
+              { parentOid = nilOid,
+                meta =
+                  fromList
+                    [ ("__anon_block_number", "1"),
+                      ("__block_type", "src"),
+                      ("__src_language", "c")
+                    ],
+                body =
+                  [ BTokenString "return (a<<b)>>c;\nx @<<y>> ",
+                    BTokenLinkTarget
+                      $ LinkTargetOid
+                        LinkOid
+                          { oid = nilOid,
+                            name = "foo"
+                          }
+                  ]
+              }
+        ]
+        []
+    )
+    defaultOrgParserState
+      { anonBlockNumber = 1
+      }
+
   shouldFailWithMessage
     "0007-blocks-duplicate-names"
     "cell name \"foo\" is not unique"

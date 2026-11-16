@@ -1567,11 +1567,14 @@ bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
       [ BTokenString
           <$> ( MP.takeWhile1P
                   (Just "block token")
-                  (`notElem` ['\n', ' ', '<'])
+                  (`notElem` ['\n', ' ', '<', '@'])
               ),
         BTokenString
           . T.singleton
           <$> (MP.label "left angle bracket" $ MP.satisfy (== '<')), --
+        BTokenString
+          . T.singleton
+          <$> (MP.label "at sign" $ MP.satisfy (== '@')), --
         BTokenString
           . T.singleton
           <$> (MP.label "space inside block" $ MP.satisfy isSpace)
@@ -1579,6 +1582,9 @@ bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
     parsers = [p | (b, p) <- extraParsers, b] <> baseParsers
     extraParsers =
       [ ( isSrcBlock && nowebOn,
+          BTokenString <$> nowebEscapeParser --
+        ),
+        ( isSrcBlock && nowebOn,
           BTokenLinkTarget <$> MP.try nowebLinkTargetParser --
         ),
         (lineLabelOn, BTokenLinkTarget <$> lineLabelParser)
@@ -1603,6 +1609,13 @@ someBTokensParser blockType nowebOn lineLabelOn =
             "\n"
           ]
     )
+
+nowebEscapeParser :: OrgParser Text
+nowebEscapeParser =
+  MP.choice
+    [ "@<<" <$ MP.try (string "@@<<"),
+      "<<" <$ MP.try (string "@<<")
+    ]
 
 nowebLinkTargetParser :: OrgParser LinkTarget
 nowebLinkTargetParser = do

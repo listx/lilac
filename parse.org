@@ -1127,6 +1127,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:bTokenParser>>
 <<f:zeroBTokensParser>>
 <<f:someBTokensParser>>
+<<f:nowebEscapeParser>>
 <<f:nowebLinkTargetParser>>
 <<f:lineLabelParser>>
 <<f:oidLinkParser>>
@@ -9761,11 +9762,14 @@ bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
       [ BTokenString
           <$> ( MP.takeWhile1P
                   (Just "block token")
-                  (`notElem` ['\n', ' ', '<'])
+                  (`notElem` ['\n', ' ', '<', '@'])
               ),
         BTokenString
           . T.singleton
           <$> (MP.label "left angle bracket" $ MP.satisfy (== '<')), -- (ref:f:bTokenParser-left-angle-bracket)
+        BTokenString
+          . T.singleton
+          <$> (MP.label "at sign" $ MP.satisfy (== '@')), -- (ref:f:bTokenParser-at-sign)
         BTokenString
           . T.singleton
           <$> (MP.label "space inside block" $ MP.satisfy isSpace)
@@ -9773,6 +9777,9 @@ bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
     parsers = [p | (b, p) <- extraParsers, b] <> baseParsers
     extraParsers =
       [ ( isSrcBlock && nowebOn,
+          BTokenString <$> nowebEscapeParser -- (ref:f:bTokenParser-nowebEscapeParser)
+        ),
+        ( isSrcBlock && nowebOn,
           BTokenLinkTarget <$> MP.try nowebLinkTargetParser -- (ref:f:bTokenParser-nowebLinkTargetParser)
         ),
         (lineLabelOn, BTokenLinkTarget <$> lineLabelParser)
@@ -9983,6 +9990,91 @@ nowebLinkTargetParser = do
 [[(open-angle-bracket-check)]] lets us parse ~<<<ok>>>~ as ~<~ followed by a Noweb link
 of ~ok~. If we didn't have this, we would treat the initial ~<<~ as starting the
 Noweb link and end up with ~<ok~ instead. See [[ti:0007-blocks-noweb-intraline]].
+
+Because the name of a Noweb reference can be almost anything, ordinary code can
+look like one. In C, ~return (a<<b)>>c;~ shifts ~a~ left and then right, but to us
+it is a reference to a block named ~b)~. Turning off Noweb references for the
+whole block with ~#+header: :noweb off~ works, but not for a block that also needs
+real references. So we have an escape: ~@<<~ is a literal ~<<~ that never starts a
+Noweb reference. This is the escape of Ramsey's Noweb, where our syntax for
+references comes from. An ~@~ right before ~<<~ is rare in code, so it seldom gets
+in the way. In the even rarer case that the code needs a literal ~@<<~, we write
+~@@<<~.
+
+[[f:nowebEscapeParser]] turns both escapes into the text that they stand for. It
+runs before [[f:nowebLinkTargetParser]] [[(f:bTokenParser-nowebEscapeParser)]], and
+only where that parser does, which is in source blocks with Noweb references
+on. So in any other block, ~@<<~ stays as it is. The parser for a run of
+ordinary characters in [[f:bTokenParser]] stops at an ~@~, so that the escape gets
+a chance to see it. We take an ~@~ that is not part of an escape on its own
+[[(f:bTokenParser-at-sign)]]. Tangling and weaving then see only the plain text,
+so the tangled file and the woven page both have ~<<~ in them. See
+[[ti:0007-blocks-noweb-escape]].
+
+#+name: f:nowebEscapeParser
+#+header: :noweb off
+#+begin_src haskell
+nowebEscapeParser :: OrgParser Text
+nowebEscapeParser =
+  MP.choice
+    [ "@<<" <$ MP.try (string "@@<<"),
+      "<<" <$ MP.try (string "@<<")
+    ]
+#+end_src
+
+The block above has Noweb references turned off, because otherwise the escapes
+in its own strings would be read as escapes too, and tangle as ~"<<"~ and ~"@<<"~.
+
+In the test below, the first line is the C code from above, and the second has
+an escaped ~@<<~ followed by a real reference.
+
+#+name: ti:0007-blocks-noweb-escape
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-noweb-escape
+#+header: :noweb off
+#+begin_src org
+,#+begin_src c
+return (a@<<b)>>c;
+x @@<<y>> <<foo>>
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-noweb-escape
+#+begin_src haskell
+shouldParseWithState
+  "0007-blocks-noweb-escape"
+  ( nilOrgDoc
+      <<Expected blocks for 0007-blocks-noweb-escape>>
+      []
+  )
+  defaultOrgParserState
+    { anonBlockNumber = 1
+    }
+#+end_src
+
+#+name: Expected blocks for 0007-blocks-noweb-escape
+#+header: :noweb off
+#+begin_src haskell
+[ CBlock
+    Block
+      { parentOid = nilOid,
+        meta =
+          fromList
+            [ ("__anon_block_number", "1"),
+              ("__block_type", "src"),
+              ("__src_language", "c")
+            ],
+        body =
+          [ BTokenString "return (a<<b)>>c;\nx @<<y>> ",
+            BTokenLinkTarget
+              $ LinkTargetOid
+                LinkOid
+                  { oid = nilOid,
+                    name = "foo"
+                  }
+          ]
+      }
+]
+#+end_src
 
 The [[f:oidReferenceParser]] [[(f:nowebLinkTargetParser-oidReferenceParser)]] parses
 information about the block being referenced, which we encode as a [[data:LinkOid]]
@@ -15672,6 +15764,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-noweb-off>>
 <<t:0007-blocks-noweb>>
 <<t:0007-blocks-noweb-intraline>>
+<<t:0007-blocks-noweb-escape>>
 <<t:0007-blocks-duplicate-names>>
 <<t:0007-blocks-duplicate-tangle-paths>>
 <<t:0007-blocks-duplicate-tangle-paths-anonymous>>

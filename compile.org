@@ -884,7 +884,7 @@ mkArchive projectConf pathObjs = do
           <> intercalate
             "\n"
             (map showNowebLink brokenNowebLinks)
-          <> "\nIf one of them is code that only looks like a Noweb reference, turn off the Noweb references of its block with \"#+header: :noweb off\"."
+          <> "\nIf one of them is code that only looks like a Noweb reference, write \"@@<<\" for its \"<<\", or turn off the Noweb references of its block with \"#+header: :noweb off\"."
     | brokenLinks /= [] ->
         pure
           . Left
@@ -1224,7 +1224,7 @@ expectArchiveError
         [ "Found Noweb references to blocks that don't exist:",
           "  id:00000000-0000-0000-0000-00000000d003::x in block \"a\" (test/Lilac/CompileSpec/0401-broken-links-noweb)",
           "  id:00000000-0000-0000-0000-00000000d000::c in block \"b\" (test/Lilac/CompileSpec/0401-broken-links-noweb)",
-          "If one of them is code that only looks like a Noweb reference, turn off the Noweb references of its block with \"#+header: :noweb off\"."
+          "If one of them is code that only looks like a Noweb reference, write \"@@<<\" for its \"<<\", or turn off the Noweb references of its block with \"#+header: :noweb off\"."
         ]
   )
 #+end_src
@@ -1569,7 +1569,11 @@ needs to know which block it is in, and that the link is a Noweb reference.
 
 So [[f:findBrokenNowebLinks]] looks at every Noweb link in every block, like
 [[f:findNowebLinksToNonBlocks]], and reports the ones that have no target with the
-name of their block. [[f:mkArchive]] adds a hint about ~:noweb off~ to the message.
+name of their block. [[f:mkArchive]] adds a hint to the message: the user can
+escape the ~<<~ as ~@<<~ (see [[id:d9b8b9d6-0334-4d9a-9146-d6bd158f0d77][Noweb reference]]), or turn off the Noweb references of
+the block. The source of that hint, and the tests that check it, write the
+escape as ~@@<<~, because their blocks have Noweb references on. So ~@<<~ in them
+would tangle as ~<<~.
 
 #+name: f:findBrokenNowebLinks
 #+begin_src haskell
@@ -1613,7 +1617,7 @@ expectArchiveError
         "\n"
         [ "Found Noweb references to blocks that don't exist:",
           "  id:00000000-0000-0000-0000-00000000d060::b) in block \"shift\" (test/Lilac/CompileSpec/0406-broken-noweb-links)",
-          "If one of them is code that only looks like a Noweb reference, turn off the Noweb references of its block with \"#+header: :noweb off\"."
+          "If one of them is code that only looks like a Noweb reference, write \"@@<<\" for its \"<<\", or turn off the Noweb references of its block with \"#+header: :noweb off\"."
         ]
   )
 #+end_src

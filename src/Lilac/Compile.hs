@@ -299,7 +299,7 @@ mkArchive projectConf pathObjs = do
           <> intercalate
             "\n"
             (map showNowebLink brokenNowebLinks)
-          <> "\nIf one of them is code that only looks like a Noweb reference, turn off the Noweb references of its block with \"#+header: :noweb off\"."
+          <> "\nIf one of them is code that only looks like a Noweb reference, write \"@<<\" for its \"<<\", or turn off the Noweb references of its block with \"#+header: :noweb off\"."
     | brokenLinks /= [] ->
         pure
           . Left
