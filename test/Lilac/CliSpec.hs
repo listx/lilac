@@ -21,7 +21,7 @@ import Relude
     (<>),
     (==),
   )
-import System.Directory (doesDirectoryExist, doesFileExist)
+import System.Directory (createDirectory, doesDirectoryExist, doesFileExist)
 import System.Exit (ExitCode (ExitFailure, ExitSuccess))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -127,6 +127,17 @@ spec = around withProject $ do
         "git"
         ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes", ".git-orderfile"]
       runInOk dir "lilac" ["lint", "hello-world.larc"]
+    it "checks the tangle paths against the files in --out-dir" $ \dir -> do
+      runInOk dir "git" ["init", "--quiet"]
+      runInOk
+        dir
+        "git"
+        ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes", ".git-orderfile"]
+      createDirectory (dir </> "sub")
+      runInOk
+        (dir </> "sub")
+        "lilac"
+        ["--project-conf", "../Lilac.toml", "lint", "../hello-world.larc", "--out-dir", ".."]
     it "reports a tangled file that Git doesn't track" $ \dir -> do
       runInOk dir "git" ["init", "--quiet"]
       runInOk dir "git" ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes"]

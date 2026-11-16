@@ -58,7 +58,7 @@ import Lilac.Types
       ),
     InitOpts (InitOpts, onlyLocalImports),
     LinkOid,
-    LintOpts (LintOpts, inputs),
+    LintOpts (LintOpts, inputs, outDir),
     Object (orgDoc),
     OrgDoc (cells),
     ProjectConf
@@ -242,7 +242,7 @@ import System.FilePath (normalise)
 import System.IO.Error (IOError, isAlreadyInUseError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
-import System.Process.Typed (proc, readProcessStdout, readProcessStdout_)
+import System.Process.Typed (proc, readProcessStdout, readProcessStdout_, setWorkingDir)
 import Text.Megaparsec qualified as MP
 import Toml (decode)
 import Toml.Schema
@@ -1150,11 +1150,21 @@ to see how these excluded pathspecs are defined).
 #+begin_src haskell
 type LintOpts :: Type
 data LintOpts = LintOpts
-  { inputs :: [OsPath] -- (ref:data:LintOpts-inputs)
+  { inputs :: [OsPath], -- (ref:data:LintOpts-inputs)
+    outDir :: OsPath -- (ref:data:LintOpts-outDir)
   }
 #+end_src
 
 The ~inputs~ [[(data:LintOpts-inputs)]] are paths to archive files.
+
+The tangle paths in the archives are relative to the ~--out-dir~ of ~lilac tangle~
+(see [[f:tangleOptsHandler]]), but Git lists the files that it tracks relative to
+the directory that it runs in. The two only line up if ~lilac lint~ looks at the
+same directory that ~lilac tangle~ wrote to. Suppose that a project keeps its Org
+files in ~doc~, and tangles from there with ~--out-dir ..~. Without the option
+below, it would have to run ~lilac lint~ from the parent directory. From ~doc~,
+~lilac lint~ would report every tangled file as not tracked. So ~lilac lint~ takes the same option
+[[(data:LintOpts-outDir)]], and runs Git in that directory (see [[f:gitLsFiles]]).
 
 #+name: f:lintOptsHandler
 #+begin_src haskell
@@ -1162,6 +1172,16 @@ lintOptsHandler :: OptionHandler LintOpts
 lintOptsHandler =
   LintOpts
     <$> (some $ argument readOsPath (metavar "ARCHIVES..."))
+    <*> ( option
+            readOsPath
+            ( long "out-dir"
+                <> metavar "DIR"
+                <> value mempty
+                <> showDefault
+                <> help
+                  "The directory that was given to the --out-dir option of lilac tangle. The tangle paths are relative to it, and only the files that Git tracks in it are checked."
+            )
+        )
 #+end_src
 
 [[f:lilacLint]] just reads all tangled paths in blocks across all cells in all
@@ -1174,7 +1194,7 @@ this to the list of tracked files, which are obtained by asking Git via
 lilacLint :: GlobalOpts -> LintOpts -> IO ()
 lilacLint globalOpts lintOpts = do
   projectConf <- readProjectConf globalOpts.projectConf
-  rawOutput <- gitLsFiles projectConf.nonTangledPathspecs
+  rawOutput <- gitLsFiles lintOpts.outDir projectConf.nonTangledPathspecs
   let trackedFiles =
         sort
           . map (TE.decodeUtf8Lenient . LBS.toStrict)
@@ -1246,12 +1266,30 @@ Lilac was trying to do [[(f:gitLsFiles-die)]]. If we threw an exception instead,
 ~readProcessStdout_~ does, the user would see the raw command line and a Haskell
 backtrace. These only matter to someone debugging Lilac itself.
 
+Git runs in the ~--out-dir~ of ~lilac lint~ [[(f:gitLsFiles-setWorkingDir)]], so that
+the paths that it prints are relative to that directory, like the tangle paths.
+The ~.~ pathspec limits them to that directory and the ones below it. The
+pathspecs from the project configuration usually have the ~top~ magic word, which
+makes them relative to the top of the repository instead, so they work from any
+directory. We check that the directory exists first
+[[(f:gitLsFiles-isDir)]], because otherwise starting Git would fail with an
+exception.
+
 #+name: f:gitLsFiles
 #+begin_src haskell
-gitLsFiles :: [Text] -> IO LByteString
-gitLsFiles pathspecs = do
+gitLsFiles :: OsPath -> [Text] -> IO LByteString
+gitLsFiles outDir pathspecs = do
   let args = ["ls-files", "-z", "--", "."] <> (map T.unpack pathspecs) -- (ref:f:gitLsFiles-z)
-      config = proc "git" args
+  dir <- P.decodeUtf outDir
+  isDir <- D.doesDirectoryExist outDir
+  unless (null dir || isDir) -- (ref:f:gitLsFiles-isDir)
+    . die
+    $ "lilac lint: cannot check "
+    <> show dir
+    <> ": not a directory"
+  let config
+        | null dir = proc "git" args
+        | otherwise = setWorkingDir dir $ proc "git" args -- (ref:f:gitLsFiles-setWorkingDir)
   (exitCode, out) <- readProcessStdout config
   unless (exitCode == ExitSuccess)
     $ die "lilac lint: could not list the files that Git tracks; run it inside a Git working tree" -- (ref:f:gitLsFiles-die)
@@ -2732,7 +2770,7 @@ import Relude
     (<>),
     (==),
   )
-import System.Directory (doesDirectoryExist, doesFileExist)
+import System.Directory (createDirectory, doesDirectoryExist, doesFileExist)
 import System.Exit (ExitCode (ExitFailure, ExitSuccess))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -2966,8 +3004,9 @@ describe "lilac weave" $ do
 ~lilac lint~ compares the tangled files with the files that Git tracks (see
 [[f:lilacLint]]), so these tests make the project a Git repository first. They only
 add files to the index, and never commit, so Git doesn't need to know who we
-are. The last test leaves Git out, and relies on the temporary directory not
-being inside some other repository. ~lilac init~ tangles six files, all but
+are. One test runs ~lilac lint~ from a subdirectory, with ~--out-dir~ pointing at
+the project (see [[(data:LintOpts-outDir)]]). The last test leaves Git out, and
+relies on the temporary directory not being inside some other repository. ~lilac init~ tangles six files, all but
 ~index.org~ itself, which the ~nonTangledPathspecs~ of its ~Lilac.toml~ leaves
 out.
 
@@ -2981,6 +3020,17 @@ describe "lilac lint" $ do
       "git"
       ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes", ".git-orderfile"]
     runInOk dir "lilac" ["lint", "hello-world.larc"]
+  it "checks the tangle paths against the files in --out-dir" $ \dir -> do
+    runInOk dir "git" ["init", "--quiet"]
+    runInOk
+      dir
+      "git"
+      ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes", ".git-orderfile"]
+    createDirectory (dir </> "sub")
+    runInOk
+      (dir </> "sub")
+      "lilac"
+      ["--project-conf", "../Lilac.toml", "lint", "../hello-world.larc", "--out-dir", ".."]
   it "reports a tangled file that Git doesn't track" $ \dir -> do
     runInOk dir "git" ["init", "--quiet"]
     runInOk dir "git" ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes"]

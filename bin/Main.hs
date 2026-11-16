@@ -38,7 +38,7 @@ import Lilac.Types
       ),
     InitOpts (InitOpts, onlyLocalImports),
     LinkOid,
-    LintOpts (LintOpts, inputs),
+    LintOpts (LintOpts, inputs, outDir),
     Object (orgDoc),
     OrgDoc (cells),
     ProjectConf
@@ -222,7 +222,7 @@ import System.FilePath (normalise)
 import System.IO.Error (IOError, isAlreadyInUseError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
-import System.Process.Typed (proc, readProcessStdout, readProcessStdout_)
+import System.Process.Typed (proc, readProcessStdout, readProcessStdout_, setWorkingDir)
 import Text.Megaparsec qualified as MP
 import Toml (decode)
 import Toml.Schema
@@ -427,6 +427,16 @@ lintOptsHandler :: OptionHandler LintOpts
 lintOptsHandler =
   LintOpts
     <$> (some $ argument readOsPath (metavar "ARCHIVES..."))
+    <*> ( option
+            readOsPath
+            ( long "out-dir"
+                <> metavar "DIR"
+                <> value mempty
+                <> showDefault
+                <> help
+                  "The directory that was given to the --out-dir option of lilac tangle. The tangle paths are relative to it, and only the files that Git tracks in it are checked."
+            )
+        )
 
 serveOptsHandler :: OptionHandler ServeOpts
 serveOptsHandler =
@@ -951,7 +961,7 @@ bootstrapLilac initOpts = do
 lilacLint :: GlobalOpts -> LintOpts -> IO ()
 lilacLint globalOpts lintOpts = do
   projectConf <- readProjectConf globalOpts.projectConf
-  rawOutput <- gitLsFiles projectConf.nonTangledPathspecs
+  rawOutput <- gitLsFiles lintOpts.outDir projectConf.nonTangledPathspecs
   let trackedFiles =
         sort
           . map (TE.decodeUtf8Lenient . LBS.toStrict)
@@ -986,10 +996,19 @@ lilacLint globalOpts lintOpts = do
       CBlock b -> lookup "tangle" b.meta
       _ -> Nothing
 
-gitLsFiles :: [Text] -> IO LByteString
-gitLsFiles pathspecs = do
+gitLsFiles :: OsPath -> [Text] -> IO LByteString
+gitLsFiles outDir pathspecs = do
   let args = ["ls-files", "-z", "--", "."] <> (map T.unpack pathspecs) --
-      config = proc "git" args
+  dir <- P.decodeUtf outDir
+  isDir <- D.doesDirectoryExist outDir
+  unless (null dir || isDir) --
+    . die
+    $ "lilac lint: cannot check "
+    <> show dir
+    <> ": not a directory"
+  let config
+        | null dir = proc "git" args
+        | otherwise = setWorkingDir dir $ proc "git" args --
   (exitCode, out) <- readProcessStdout config
   unless (exitCode == ExitSuccess)
     $ die "lilac lint: could not list the files that Git tracks; run it inside a Git working tree" --

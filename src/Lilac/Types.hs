@@ -928,7 +928,8 @@ data CompileOpts = CompileOpts
 
 type LintOpts :: Type
 data LintOpts = LintOpts
-  { inputs :: [OsPath] --
+  { inputs :: [OsPath], --
+    outDir :: OsPath --
   }
 
 type ServeOpts :: Type
