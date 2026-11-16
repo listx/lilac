@@ -2507,7 +2507,14 @@ footnoteDefinitionParser = do
   name <- footnoteReferenceParser
   _ <- onlySpaces
   modify (\s -> s {insideFootnoteDefinition = Just name})
-  (CParagraph prose) <- paragraphParser
+  definitionOffset <- MP.getOffset
+  definition <- paragraphParser
+  prose <-
+    case definition of
+      CParagraph prose -> pure prose
+      _ -> do
+        MP.setOffset definitionOffset --
+        fail "a footnote definition cannot be a glossary term"
   pState <- get
   o <- MP.getOffset
   when

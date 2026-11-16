@@ -2929,6 +2929,11 @@ spec = do
     "cannot have more than one group of footnote definitions"
     95
 
+  shouldFailWithMessage
+    "0013-footnotes-glossary-term"
+    "a footnote definition cannot be a glossary term"
+    25
+
   shouldParseWithState
     "0014-citations-csl-path"
     OrgDoc

@@ -5021,7 +5021,14 @@ footnoteDefinitionParser = do
   name <- footnoteReferenceParser
   _ <- onlySpaces
   modify (\s -> s {insideFootnoteDefinition = Just name})
-  (CParagraph prose) <- paragraphParser
+  definitionOffset <- MP.getOffset
+  definition <- paragraphParser
+  prose <-
+    case definition of
+      CParagraph prose -> pure prose
+      _ -> do
+        MP.setOffset definitionOffset -- (ref:f:footnoteDefinitionParser-not-a-paragraph)
+        fail "a footnote definition cannot be a glossary term"
   pState <- get
   o <- MP.getOffset
   when
@@ -5254,6 +5261,28 @@ shouldParseWithState
       glossary = M.empty,
       lineLabels = M.empty
     }
+#+end_src
+
+The definition of a footnote is a paragraph. In a list item, [[f:paragraphParser]]
+can also give back a glossary term, if the text has a ~::~ in it. A footnote
+can't be both, so we fail in that case
+[[(f:footnoteDefinitionParser-not-a-paragraph)]]. See
+[[ti:0013-footnotes-glossary-term]].
+
+#+name: ti:0013-footnotes-glossary-term
+#+header: :tangle test/Lilac/ParseSpec/0013-footnotes-glossary-term
+#+begin_src org
+Text [fn:1].
+
+  - [fn:1] foo :: bar
+#+end_src
+
+#+name: t:0013-footnotes-glossary-term
+#+begin_src haskell
+shouldFailWithMessage
+  "0013-footnotes-glossary-term"
+  "a footnote definition cannot be a glossary term"
+  25
 #+end_src
 
 [[ti:0013-footnotes-multiple-groups]] is like [[ti:0013-footnotes-complex]], but we have
@@ -15487,6 +15516,7 @@ Below are all of the individual test cases.
 <<t:0013-footnotes-simple>>
 <<t:0013-footnotes-complex>>
 <<t:0013-footnotes-multiple-groups>>
+<<t:0013-footnotes-glossary-term>>
 <<t:0014-citations-csl-path>>
 <<t:0014-citations-csl-json-paths>>
 <<t:0014-citations-bibliography-location>>
