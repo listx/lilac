@@ -377,6 +377,8 @@ bibliography. But it still exits with status 0, and the page gets the text
 read when we make the archive ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:getCitationDeps][f:getCitationDeps]]), so ~lilac archive~ could check
 every key and fail, like it does for broken links.
 
+Decision: yes, do this.
+
 ** Error messages
 
 *** DONE cli: name the file when an object or archive can't be decoded
@@ -526,6 +528,9 @@ commit that changes no Haskell source, so GHC never sees the new ~HEAD~. Fixing
 this for good may mean finding the version at run time for development builds,
 or a ~Makefile~ rule that forces a new build of ~bin/Main.hs~.
 
+Decision: I need a deeper analysis of this. Give me a richer description of the
+issue and the possible fixes.
+
 *** DONE init: run the subcommands with the same binary
 
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]] runs whichever ~lilac~ is first on ~PATH~, and not the binary that
@@ -579,6 +584,10 @@ subcommands from start to finish in a temporary directory.
 Update: [[id:e2e4e12d-8a06-4647-81f0-d24a59af80e4][the tests of ~lilac serve~]] cover ~urlPathToHtmlPath~ and ~staysInRoot~.
 The CLI still has no tests.
 
+Decision: add basic CLI tests (maybe a couple for each subcommand). Use a temp
+folder and run the tests there. It probably makes sense to test ~lilac init~
+first, and then use that for additional tests (because we need to bootstrap lilac).
+
 *** TODO build: fill in the package metadata that ~cabal check~ asks for
 
 ~cabal check~ warns that ~lilac.cabal~ has no ~source-repository~, ~category~, or
@@ -587,6 +596,9 @@ while Nix pins every dependency, but it will come up for [[id:ebd96c64-9143-4a18
 
 Update: ~lilac.cabal~ has all of the metadata. Only the upper bounds are left,
 and they need a decision about which versions to allow.
+
+Decision: just use the versions that are used by the current channel
+(nixos-26.05).
 
 *** DONE cli: small wording fixes
 
