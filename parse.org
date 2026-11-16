@@ -1054,7 +1054,7 @@ import Relude.Extra.Map
     notMember,
   )
 import Relude.Unsafe (fromJust)
-import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
+import System.FilePath (hasTrailingPathSeparator, isAbsolute, joinPath, normalise, splitDirectories, takeFileName)
 import System.OsPath qualified as P
 import Text.Megaparsec qualified as MP
 import Text.Megaparsec.Char (char, string, string')
@@ -9209,8 +9209,8 @@ blockMetaEntryParser = do
   let value
         | key == "tangle" = T.pack . normaliseTanglePath $ T.unpack rawValue -- (ref:blockMetaEntryParser-normalise)
         | otherwise = rawValue
-  when (key == "tangle" && elem value ["", "."]) $ do
-    MP.setOffset o
+  when (key == "tangle" && (elem value ["", "."] || namesDirectory (T.unpack rawValue))) $ do
+    MP.setOffset o -- (ref:blockMetaEntryParser-no-file)
     fail $ "tangle path " <> show rawValue <> " does not name a file"
   when (key == "tangle" && leavesOutDir (T.unpack value)) $ do
     MP.setOffset o -- (ref:blockMetaEntryParser-leavesOutDir)
@@ -9223,6 +9223,8 @@ blockMetaEntryParser = do
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] -- (ref:blockMetaEntryParser-isKeywordLetter)
     leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
+    namesDirectory path =
+      hasTrailingPathSeparator path || elem (takeFileName path) [".", ".."]
 #+end_src
 
 We only accept the headers that Lilac understands, which are listed in
@@ -9371,7 +9373,16 @@ normaliseTanglePath =
 #+end_src
 
 A path like ~foo/..~ comes out empty, and ~.~ stays as it is. Neither names a file
-that we could write, so [[f:blockMetaEntryParser]] fails for them.
+that we could write, so [[f:blockMetaEntryParser]] fails for them
+[[(blockMetaEntryParser-no-file)]]. See [[ti:0007-blocks-tangle-path-no-file]].
+
+Normalization also drops a slash at the end, so ~:tangle sub/~ would be written
+to a file named ~sub~. But a slash at the end says that the path is a directory,
+so most likely a file name was left out. The same goes for a path that ends with
+~/.~ or ~/..~, such as ~sub/a/..~, which would be written to ~sub~. So
+[[f:blockMetaEntryParser]] looks at the path as it was written (before
+normalization), and fails if it names a directory in this way. See
+[[ti:0007-blocks-tangle-path-trailing-slash]].
 
 A tangle path must also stay inside the directory that ~lilac tangle~ writes to,
 which is its ~--out-dir~. So [[f:blockMetaEntryParser]] fails for a path that is
@@ -9459,6 +9470,23 @@ a
 shouldFailWithMessage
   "0007-blocks-tangle-path-no-file"
   "tangle path \"some/..\" does not name a file"
+  18
+#+end_src
+
+#+name: ti:0007-blocks-tangle-path-trailing-slash
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-trailing-slash
+#+begin_src org
+,#+header: :tangle sub/
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-tangle-path-trailing-slash
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-tangle-path-trailing-slash"
+  "tangle path \"sub/\" does not name a file"
   18
 #+end_src
 
@@ -15869,6 +15897,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-duplicate-tangle-paths-normalized>>
 <<t:0007-blocks-duplicate-tangle-paths-dot-dot>>
 <<t:0007-blocks-tangle-path-no-file>>
+<<t:0007-blocks-tangle-path-trailing-slash>>
 <<t:0007-blocks-tangle-path-parent>>
 <<t:0007-blocks-tangle-path-absolute>>
 <<t:0007-blocks-special-commas>>

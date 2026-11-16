@@ -337,7 +337,7 @@ import Relude.Extra.Map
     notMember,
   )
 import Relude.Unsafe (fromJust)
-import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
+import System.FilePath (hasTrailingPathSeparator, isAbsolute, joinPath, normalise, splitDirectories, takeFileName)
 import System.OsPath qualified as P
 import Text.Megaparsec qualified as MP
 import Text.Megaparsec.Char (char, string, string')
@@ -1408,8 +1408,8 @@ blockMetaEntryParser = do
   let value
         | key == "tangle" = T.pack . normaliseTanglePath $ T.unpack rawValue --
         | otherwise = rawValue
-  when (key == "tangle" && elem value ["", "."]) $ do
-    MP.setOffset o
+  when (key == "tangle" && (elem value ["", "."] || namesDirectory (T.unpack rawValue))) $ do
+    MP.setOffset o --
     fail $ "tangle path " <> show rawValue <> " does not name a file"
   when (key == "tangle" && leavesOutDir (T.unpack value)) $ do
     MP.setOffset o --
@@ -1422,6 +1422,8 @@ blockMetaEntryParser = do
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] --
     leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
+    namesDirectory path =
+      hasTrailingPathSeparator path || elem (takeFileName path) [".", ".."]
 
 blockHeaderKeys :: [(Text, [Text])]
 blockHeaderKeys =

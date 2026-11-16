@@ -1780,6 +1780,11 @@ spec = do
     18
 
   shouldFailWithMessage
+    "0007-blocks-tangle-path-trailing-slash"
+    "tangle path \"sub/\" does not name a file"
+    18
+
+  shouldFailWithMessage
     "0007-blocks-tangle-path-parent"
     "tangle path \"a/../../x.txt\" must stay inside the directory that it is tangled into, so it cannot be absolute or go up with \"..\""
     18
