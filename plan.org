@@ -16,6 +16,9 @@ This document explains planned work (what's on the roadmap, etc).
   - The [[id:dcfbeff2-5a2e-4a84-bdb7-dae80e867838][Icebox]] section lists TODO items that are much more difficult to do, but
     are still interesting. It also has items which have a low priority.
 
+  - The [[id:ba015cfe-66c6-4575-86f9-5415801ec1ba][Audit]] section lists the findings of the latest audit of the codebase.
+    These have not been prioritized yet.
+
 New TODOs start out in the [[id:b27d3e53-ada2-4f9e-9f38-18e9252b8229][Backlog]] and over time they are then moved around to
 other sections as needed.
 
@@ -225,3 +228,268 @@ Allow users to disable automatic padding per-block.
 ** TODO doc: teach "pad-consecutive-noweb" (?) boolean metadata
 Allow users to set document-wide default for disabling automatic padding (which
 can be overridden at the block level)
+
+* Audit
+:PROPERTIES:
+:ID:       ba015cfe-66c6-4575-86f9-5415801ec1ba
+:END:
+
+These are the findings of an audit of the whole codebase, done on 2026-11-17 at
+the commit that prepares the 0.4.0.0 release. We fixed all of the findings of
+the previous audit, and none of them came back. ~make tangle~, ~make test~ (289
+examples), and ~make lint~ all pass.
+
+The items are grouped by kind, and the groups come roughly in order of severity.
+We reproduced every item with a ~lilac~ built from that commit, unless the item
+says that it comes from reading the code.
+
+The audit read the command line code, ~Lilac.Serve~, ~Lilac.Tangle~, and
+~Lilac.Compile~ in full, along with the ~Makefile~, the shell scripts, and the CI
+workflows. We only tested the parser and the weaver from the outside, with
+small documents, and by checking every internal link of our own woven site. All
+of these links resolve. We did not look at the ClojureScript frontend and the
+Nix release build.
+
+The items wait here until they are moved into the [[id:f3c2a043-2d0f-4d6c-a6d5-ce5f58a924c4][Prioritized TODOs]] or the
+[[id:b27d3e53-ada2-4f9e-9f38-18e9252b8229][Backlog]].
+
+** Wrong output
+
+*** TODO weave: keep pages inside ~--out-dir~
+
+The path of a page is the path of its object, joined onto the output directory
+([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]]). The path of an object is whatever was given to ~lilac archive~, so
+it can be absolute, or start with ~..~. In both cases the page lands outside of
+the output directory, and ~lilac weave~ still prints ~Finished weaving.~ and exits
+with status 0.
+
+  - After ~lilac archive /abs/doc/index.lobj~, the command ~lilac weave --out-dir
+    site~ writes ~/abs/doc/index.html~, next to the Org file. The ~site~ directory is
+    not even created. The links between pages are filesystem paths too (such as
+    ~href="/abs/doc/other.html"~).
+
+  - After ~lilac archive ../doc/index.lobj~ it writes ~site/../doc/index.html~.
+
+Build systems that work with absolute paths, and projects that archive from a
+build directory, run into this. Either make ~lilac archive~ reject object paths
+that are absolute or that go up with ~..~, or give it an option that says which
+directory the paths are relative to.
+
+*** TODO weave: don't leave dead links for ~file:~ links
+
+A ~file:~ link to something that isn't a Lilac document is woven as a relative
+link to that same path ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveLinkTarget][f:weaveLinkTarget]]). ~lilac archive~ checks that the file
+exists in the source tree, but nothing copies it into the site. So the link only
+works if the user copies the file next to the page by hand.
+
+Our own site has 15 of these dead links: 11 in ~build.html~ (to ~nix/sources.json~,
+~nix/sources.nix~, and ~nix/~), 3 in ~parse.html~ (to directories under
+~test/Lilac/ParseSpec~), and 1 in ~weave.html~ (to ~csl-styles~). They are marked as
+external links, and each one gives a 404.
+
+When ~repo~ is set in ~Lilac.toml~, we could point these links at the file in the
+repository instead. Otherwise, say in the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] that the linked files have
+to be copied into the site, and do so in [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Weave][make:Weave]].
+
+*** TODO tangle: treat ~sub/../foo~ and ~foo~ as the same tangle path
+
+This is what is left of the ~./foo~ item from the previous audit. We normalize
+tangle paths when we parse them ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:blockMetaEntryParser][f:blockMetaEntryParser]]), but ~normalise~
+leaves ~..~ alone. So root blocks with ~:tangle sub/../same.txt~ and ~:tangle
+same.txt~ still get past both checks for unique tangle paths. Both are written to
+the same file, the last one wins, and the file is written again on every run
+(~Tangled: 2~ each time). An empty ~sub~ directory is created as well.
+
+Collapse the ~..~ segments too, or reject them (see the next item).
+
+*** TODO tangle: decide if a tangle path may leave ~--out-dir~
+
+~:tangle ../escape.txt~ writes to the parent of the output directory, and an
+absolute path such as ~:tangle /home/me/x.txt~ ignores the output directory
+altogether, because [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlocks][f:expandRootBlocks]] joins the two paths as they are. The help
+text of ~--out-dir~ says that each tangle path "will be a child of" that
+directory.
+
+This may be wanted (it lets documents in a subdirectory tangle into the rest of
+the repository without ~--out-dir ..~). But it also means that tangling an archive
+from someone else can write anywhere that the user can. ~lilac lint~ can't match
+such a path with a tracked file either. If we don't want it, fail in the parser
+for a tangle path that is absolute or that goes up with ~..~.
+
+** Build
+
+*** TODO build: publish only the pages and their assets
+
+The recipe in [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Publish][make:Publish]] runs ~git add -A~ in ~site~, so it publishes everything
+that happens to be there. The prose says that the published site "is made up of
+the woven contents plus the vendored assets", but there is more:
+
+  - ~make prod-cljs~ puts the intermediate files of the ClojureScript compiler in
+    ~site/js/cljs-prod~ (59 files). CI runs it before ~make publish~, so every
+    publish from CI has them. Only ~site/js/lilac.js~ is needed.
+
+  - On a workstation, ~site/js/cljs-dev~ from Figwheel is there too (289 files,
+    7.5 MB).
+
+  - ~lilac weave~ never removes a page, so the pages of documents that were
+    renamed or deleted stay in ~site~. The local ~site~ has 3 of them
+    (~design/2026-08-07-flexible-glossary-items.html~,
+    ~design/2026-08-19-bidirectional-links.html~, and
+    ~design/2026-08-19-precise-link-targets.html~).
+
+The last ~gh-pages~ commit that was pushed from this workstation (2026-10-26) has
+all three kinds. A publish from CI starts from a fresh checkout, so it only has
+the first.
+
+Make the Figwheel builds write their intermediate files outside of ~site~ (only
+the ~:output-to~ file has to be there), and remove the old pages before weaving
+for a publish. Users of Lilac have the problem with old pages as well. ~lilac
+weave~ could print the HTML files in the output directory that it did not write,
+or get a flag to delete them.
+
+*** TODO build: drop the unused dependencies of the library
+
+GHC warns about this whenever it builds the library:
+
+#+begin_example
+<no location info>: warning: [GHC-42258] [-Wunused-packages]
+    The following packages were specified via -package or -package-id flags,
+    but were not needed for compilation:
+      - process-1.6.26.1 (exposed by flag -package-id process-1.6.26.1-9930)
+      - transformers-0.6.1.1 (exposed by flag -package-id transformers-0.6.1.1-65c8)
+#+end_example
+
+No module under ~src~ imports from either package (the executable and the tests
+use ~typed-process~, which they list themselves). Remove ~process~ and ~transformers~
+from the ~build-depends~ of the library in [[id:fd28007a-3f93-4393-979b-30b0d18416ff::lilac.cabal][lilac.cabal]].
+
+We build with ~-Weverything~ but without ~-Werror~, so warnings like this one are
+easy to miss. Consider ~-Werror~ for the build in CI.
+
+** Input that should be rejected
+
+*** TODO parse: let a block have text that looks like a Noweb reference
+
+In a source block, any ~<<~ that is followed later on the same line by ~>>~ is a
+Noweb reference, and its name can have almost any character in it
+([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:nowebLinkTargetParser][f:nowebLinkTargetParser]]). Ordinary code matches this:
+
+  - ~return (a<<b)>>c;~ in C is a reference to a block named ~b)~.
+
+  - ~cat <<<"$x" >>file~ in Bash is a ~<~, followed by a reference to a block named
+    ~"$x"~. The check for a third ~<~ only makes the parser start one character
+    later.
+
+Both fail in ~lilac archive~ with ~Found broken links~ and a line such as
+~id:...::b) (index.lobj)~. This names the object and not the block, and doesn't
+say that the link is a Noweb reference in code. The only way out is ~:noweb off~,
+which turns off every reference in the block.
+
+Add a way to escape a single ~<<~ (or require that a Noweb reference has no text
+after it other than what closes the line, as far as our own documents allow).
+Also name the block in the message, like we already do for Noweb references to
+something other than a block.
+
+*** TODO parse: fail for ~#+include~
+
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that ~#+include~ is not supported. But a ~#+include: "x.org"~
+line in the metadata at the top of a document (which is where these lines
+usually go) is read as document metadata with an unknown key, and is dropped
+without a word. The same goes for ~#+setupfile~. Further down in a document the
+line does fail, but the error points at the paragraph after it.
+
+We can't reject every unknown key here, because Org files have many harmless
+ones (~#+author~, ~#+startup~, and so on). Fail for the few keywords that pull in
+other content, and say that they are not supported.
+
+*** TODO archive: accept ~sub/~ and ~./sub~ in an ~index~ block
+
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:getChildPaths][f:getChildPaths]] makes the path of an object out of each entry as text, and looks
+it up as it is. So an entry with a trailing slash (~sub/~) or a leading ~./~ doesn't
+match, even though the object is in the archive:
+
+#+begin_example
+Invalid GTOC object paths:
+  sub//index.lobj
+#+end_example
+
+Normalize the entries first. The message could also be clearer, because the
+user never wrote this path and has no reason to know what a GTOC is. Name the
+~index.org~ file and the entry as it was written.
+
+An entry that is listed twice is accepted, and the document then shows up twice
+in the site contents. This should be an error as well.
+
+*** TODO parse: fail for ~:shebang~ without ~:tangle~
+
+A block with ~#+header: :shebang #!/bin/sh~ but without a ~:tangle~ header compiles
+fine, and the shebang is never used, because only root blocks get one
+([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlocks][f:expandRootBlocks]]). This is the same kind of mistake as the unknown headers
+that we reject since 0.4.0.0.
+
+** ~lilac serve~
+
+*** TODO serve: report a port that is already in use
+
+When another process has the port, ~lilac serve~ first says that it is serving,
+then says goodbye, and then prints a Haskell backtrace:
+
+#+begin_example
+Serving Lilac at http://127.0.0.1:8080
+Press Ctrl-C to shut down.
+
+Lilac server has stopped.
+Bye!
+lilac: Network.Socket.bind: resource busy (Address already in use)
+HasCallStack backtrace:
+  collectBacktraces, called at libraries/ghc-internal/src/GHC/Internal/Exception.hs:169:13 in ghc-internal:GHC.Internal.Exception
+#+end_example
+
+This is easy to run into, because the default port is always 8080. In
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacServe][f:lilacServe]], catch the error from ~runSettings~ and print one line that names the
+port and suggests ~--port~. Print the ~Serving Lilac at~ line only once the socket
+is bound (Warp has ~setBeforeMainLoop~ for this).
+
+*** TODO serve: inject the live reload script for ~/dir~ too
+
+[[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:urlPathToHtmlPath][f:urlPathToHtmlPath]] maps ~/design/~ to ~design/index.html~, but leaves ~/design~ (no
+slash at the end) alone. The static file server then answers that request with
+the same ~index.html~, without a redirect. So the page looks the same, but it has
+no live reload script and never reloads. Redirect to the path with the slash,
+or treat a path that names a directory like one that ends with a slash.
+
+** ~lilac lint~
+
+*** TODO lint: work from a directory other than the tangle root
+
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]] compares the tangle paths, which are relative to the ~--out-dir~ of
+~lilac tangle~, with the output of ~git ls-files -- .~, which is relative to the
+current directory and only lists what is below it. So ~lilac lint~ only works
+when it runs in the directory that was the ~--out-dir~ of ~lilac tangle~. From any
+other directory (for example from ~doc~, for a project that tangles with
+~--out-dir ..~), it reports every tangled file as ~tangled but not tracked~.
+
+Give ~lilac lint~ the same ~--out-dir~ option as ~lilac tangle~, or at least say in
+its help text where it has to run.
+
+** Housekeeping
+
+*** TODO cli: small fixes to the help text
+
+  - The description of ~lilac lint~ is "Look for tracked files that are not
+    tangled by Lilac", but it reports tangled files that are not tracked too.
+
+  - The help text of ~lilac weave --root-relative-prefix~ says that the prefix is
+    for "pulling static assets (CSS and JS)". It is also put in front of every
+    link to another page.
+
+  - ~lilac archive --help~ describes its ~OBJECTS...~ argument. The other
+    subcommands don't list their arguments at all under "Available options"
+    (~ORG_FILES...~ for ~compile~, ~ARCHIVES...~ for ~tangle~, ~weave~, and ~lint~, and
+    ~DIR~ for ~serve~), because they have no ~help~ text.
+
+*** TODO weave: add a ~favicon.png~ to our site, or make the link optional
+
+Every page links to ~/favicon.png~ ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::load-favicon][load-favicon]]), and the prose says that it is
+up to the user to put one there. Our own site has none, so each page load makes
+a request that gets a 404. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't mention the file either.
