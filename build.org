@@ -1635,6 +1635,8 @@ PAGES_GIT_NAME  ?= $(or $(shell git config user.name),pages-publisher)
 PAGES_GIT_EMAIL ?= $(or $(shell git config user.email),pages-publisher@localhost)
 
 publish: $(archive_file) weave $(vendored)
+	@test -d site/.git || { echo >&2 "site/.git is missing; run: git -C site init -b $(PAGES_BRANCH)"; exit 1; } # (ref:make:Publish-site-git)
+	@cmp -s site/js/lilac.js lilac.js.injectme || { echo >&2 "site/js/lilac.js is not the production build; run: make prod-cljs"; exit 1; } # (ref:make:Publish-prod-js)
 	rm -rf site/vendor
 	cp -r vendor site
 	touch site/.nojekyll
@@ -1649,6 +1651,20 @@ publish: $(archive_file) weave $(vendored)
 #+end_src
 
 The published site is made up of the woven contents plus the vendored assets.
+
+The recipe runs ~git add -A~, ~git commit~, and ~git push -f~ inside ~site~, which is
+meant to be a Git repository of its own (CI makes one with ~git -C site init~).
+If it isn't one, Git looks further up, and finds the repository of Lilac itself.
+These commands would then commit everything that is staged there as ~update~,
+and force-push it to the ~gh-pages~ branch. So we check for ~site/.git~ first
+[[(make:Publish-site-git)]].
+
+We also check that ~site/js/lilac.js~ is the production build of the JavaScript
+[[(make:Publish-prod-js)]], which is the copy in ~lilac.js.injectme~ after ~make
+prod-cljs~. [[make:Weave]] leaves ~site/js~ alone on purpose, so that the
+development build from Figwheel can live there. Without the check, a publish
+from a workstation would upload whatever Figwheel put there last (or nothing, in
+a fresh clone).
 
 #+name: make:Vendor assets
 #+begin_src makefile

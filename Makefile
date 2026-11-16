@@ -65,6 +65,8 @@ PAGES_GIT_NAME  ?= $(or $(shell git config user.name),pages-publisher)
 PAGES_GIT_EMAIL ?= $(or $(shell git config user.email),pages-publisher@localhost)
 
 publish: $(archive_file) weave $(vendored)
+	@test -d site/.git || { echo >&2 "site/.git is missing; run: git -C site init -b $(PAGES_BRANCH)"; exit 1; } #
+	@cmp -s site/js/lilac.js lilac.js.injectme || { echo >&2 "site/js/lilac.js is not the production build; run: make prod-cljs"; exit 1; } #
 	rm -rf site/vendor
 	cp -r vendor site
 	touch site/.nojekyll
