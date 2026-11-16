@@ -7,7 +7,106 @@
 
 ** v0.4.0.0
 
+Improvements:
+
+  - Make ~lilac compile~ and ~lilac weave~ work on documents in parallel, and
+    make ~lilac tangle~ expand each root block only once. With the development
+    build, ~lilac compile~ went from 8.6 to 3.5 seconds for Lilac's own 17
+    documents, and ~lilac weave~ from 4.2 to 2.5 seconds. ~lilac tangle~
+    expanded most root blocks several times, once for each name and line label
+    that leads to it, and reported ~Blocks to process: 693~ for 303 root blocks.
+
+      - 8bb23862 (tangle: expand each root block only once, 2026-11-16)
+
+      - 7923fdf7 (compile, weave: work on documents in parallel, 2026-11-16)
+
+  - Make ~lilac weave~ write only the pages that changed, as ~lilac tangle~
+    already does for files. With ~lilac serve~ running, the open page reloaded
+    after every ~make weave~, whether it changed or not. a565cbcb (weave: only
+    write pages that changed, 2026-11-16)
+
+  - Accept files with Windows line endings, a byte order mark, or no newline at
+    the end. These failed with messages that sent the user looking in the wrong
+    place, such as ~required document ID property not found~ at line 1.
+    16506a40 (parse: accept CRLF line endings, a BOM, and no final newline,
+    2026-11-16)
+
+  - Accept keywords in uppercase, such as ~#+BEGIN_SRC~ and ~#+NAME:~, as Orgmode
+    does. 1f02f065 (parse: accept keywords in uppercase, 2026-11-16)
+
+  - Let ~#+lilac_~ settings, such as ~#+lilac_maxListLevel~, come anywhere among
+    the other document metadata, as the [[id:75bea01b-b487-4709-978b-2156f4233ebb][user manual]] says. They had to come
+    after all of it, and otherwise the error pointed at the first paragraph of
+    the document. c878ebd7 (parse: let Lilac extensions come anywhere in the
+    document metadata, 2026-11-16)
+
+  - Make error messages say what is wrong, and where.
+
+      - Name the object or archive that can't be decoded, such as one made by
+        an older version of Lilac, and suggest making it again. Only the error
+        from Aeson was printed. b46e8913 (cli: name the file that can't be
+        decoded, 2026-11-16)
+
+      - Name an input file that isn't valid UTF-8, instead of dying with an
+        uncaught exception and a Haskell backtrace. 63fb10f6 (util: report
+        input files that aren't valid UTF-8, 2026-11-16)
+
+      - Print each cycle of Noweb references as a list of its blocks, with the
+        paths of their objects, instead of the internal form of a tree.
+        b1d8b288 (archive: list the blocks of each Noweb cycle, 2026-11-16)
+
+      - Print the path at the start of a parse error without quotes, as in
+        ~a.org:6:4:~, so that editors can jump to it. c0fc79c6 (compile: print
+        the path in parse errors without quotes, 2026-11-16)
+
+      - Say what is wrong with a footnote definition that is also a glossary
+        term, instead of failing with ~Pattern match failure in 'do' block~.
+        582f52b9 (parse: fail properly for a footnote definition that is a
+        glossary term, 2026-11-16)
+
+      - Say that ~lilac lint~ must run inside a Git working tree, instead of
+        printing the raw ~git ls-files~ command and a Haskell backtrace.
+        e3a145e3 (lint: explain the failure outside of a Git repository,
+        2026-11-16)
+
+      - Don't mention a heading level 0, which doesn't exist, when the first
+        heading of a document is too deep. a28953de (parse: don't mention a
+        heading level 0, 2026-11-16)
+
+      - Fix a typo in the help of ~lilac tangle --out-dir~. f65a8e2c (cli: fix a
+        typo in the help of tangle --out-dir, 2026-11-16)
+
 Changes:
+
+  - Make ~lilac serve~ listen on ~127.0.0.1~ by default, and add a ~--host~
+    option for serving to other machines. It printed a ~localhost~ URL, but
+    listened on every IPv4 interface, so the served directory was open to the
+    whole local network. bcd055fa (serve: listen on the loopback address by
+    default, 2026-11-16)
+
+  - Fail for a ~#+header:~ line with an unknown key, with a value that its key
+    doesn't take, or with more than one header. All of these were accepted
+    without a word. A misspelled ~:tangel~ left the block untangled, the Orgmode
+    value ~:noweb no~ left its Noweb references active, and ~#+header: :tangle
+    foo.txt :noweb off~ tangled to a file named ~foo.txt :noweb off~. The
+    [[id:75bea01b-b487-4709-978b-2156f4233ebb][user manual]] lists the headers that Lilac knows. Documents with other
+    headers no longer compile. 1e0119f9 (parse: reject block headers that Lilac
+    doesn't know, 2026-11-16)
+
+  - Fail for an unknown key in ~Lilac.toml~. A misspelled key, such as
+    ~citationstyle~, was ignored, so its setting didn't take effect. f793733e
+    (cli: reject unknown keys in the project configuration, 2026-11-16)
+
+  - Make ~lilac archive~ fail for a Noweb reference to something other than a
+    block, such as a table, a figure, an equation, a document, or a heading.
+    Such a reference passed the check for broken links, and tangling put
+    nothing in its place, so a file was written with text missing. 24425947
+    (archive: reject Noweb references to cells that are not blocks, 2026-11-16)
+
+  - Print in color only when standard output is a terminal that supports it,
+    and never when ~NO_COLOR~ is set. Piped output, CI logs, and the output that
+    ~lilac init~ passes on from its subcommands all had escape codes in them.
+    ed0c1936 (cli: print in color only to a terminal, 2026-11-16)
 
   - Give every element of a woven page its own HTML ~id~. Different names could
     get the same ~id~, because every character other than ASCII letters, digits,
@@ -54,8 +153,13 @@ Changes:
   - Fail to parse a heading whose ~:ID:~ is not a UUID, as we already did for
     the ~:ID:~ of a document. Such a heading was treated as if it had no ID, so
     links to it failed as broken links, which pointed at the link instead of
-    at the ID. Documents with such headings no longer compile. b69f7028 (parse:
-    reject heading IDs that are not UUIDs, 2026-11-14)
+    at the ID. Documents with such headings no longer compile. The error for
+    either kind of ID now points at its value.
+
+      - b69f7028 (parse: reject heading IDs that are not UUIDs, 2026-11-14)
+
+      - fa940fe0 (parse: report an ID that isn't a UUID at the ID itself,
+        2026-11-16)
 
   - Fail to tangle when a Noweb reference that is not the first one on its line
     expands to more than one line. In a line like ~foo(<<a>>, <<b>>)~, the
@@ -84,12 +188,16 @@ Changes:
     (neither from its own ~#+cite_export~ nor from ~citationStyle~ in
     ~Lilac.toml~) lost every citation from its woven page. Now ~lilac weave~
     prints the warnings from Citeproc to standard error with the path of the
-    document, and ~lilac archive~ fails for a document with citations but no
-    style.
+    document. ~lilac archive~ fails for a document with citations but no style,
+    and for a citation key that is in none of the bibliographies that the
+    document can use.
 
       - 7eb96ffc (weave: print citation warnings, 2026-11-14)
 
       - b98be318 (archive: fail for citations without a CSL style, 2026-11-15)
+
+      - f734ec2b (archive: fail for citation keys that are in no bibliography,
+        2026-11-16)
 
   - Make ~lilac init~ refuse to run when any of the files that it would generate
     already exists, and list the ones that do. It printed "already exists,
@@ -193,6 +301,76 @@ Fixes:
       - 73ef5884 (user manual: pass rev to release.nix in the Nix setup,
         2026-11-07)
 
+  - Remove the comma that escapes ~*~ or ~#+~ at the start of a line in a block
+    even when the line has another comma later on. So ~,* foo, bar~ was tangled
+    and woven as it was, while ~,* foo~ became ~* foo~. f55bc606 (parse: drop a
+    special comma when the line has other commas, 2026-11-16)
+
+  - Treat ~:tangle ./foo.txt~ and ~:tangle foo.txt~ as the same path. Both got
+    past the checks for duplicate tangle paths, and were then written to the
+    same file in turn, which rewrote it on every run. 80bd42da (parse:
+    normalize tangle paths, 2026-11-16)
+
+  - Report the error of a ~#+header:~ line that can't be parsed, also for a block
+    without a ~#+name~. Such a block was parsed as a paragraph from its
+    ~#+header:~ line on, so two blocks without a name could tangle to the same
+    path, and the second one was woven as prose. b2e0be82 (parse: don't parse a
+    block with a bad header as a paragraph, 2026-11-16)
+
+  - Keep the citations in the definitions that ~#+print_glossary: global~ brings
+    in from other pages. They came out as nothing, or as some other citation
+    of the current page. Their links, like those of footnotes there, now go
+    to the page of the definition. b41f4fdf (weave: keep citations in
+    definitions from other pages, 2026-11-16)
+
+  - Don't let ~lilac serve~ send HTML files from outside of the served directory.
+    A request for ~/../outside.html~ returned that file from the parent
+    directory, so any HTML file that the user could read was reachable.
+    9ddbf0fd (serve: don't read HTML files outside of the served directory,
+    2026-11-16)
+
+  - Make ~lilac serve~ fail for a directory that doesn't exist. It started
+    anyway, printed an uncaught exception from the thread that watches for
+    changes, and answered every request with a 404. It also stops now if that
+    thread dies for any other reason. 217f8016 (serve: fail when there is no
+    directory, or no file watcher, 2026-11-16)
+
+  - Make ~lilac lint~ work with tracked files that have non-ASCII characters in
+    their names. Git quoted such names, so ~lilac lint~ reported each one twice:
+    once as tracked but not tangled, and once as tangled but not tracked.
+    a21fbdc9 (lint: read the paths from git ls-files -z, 2026-11-16)
+
+  - Skip blank lines in an ~index~ block. One gave ~Invalid GTOC object paths:
+    /index.lobj~. 4c00bfab (archive: skip blank lines in index blocks,
+    2026-11-16)
+
+  - Make ~lilac init~ run its subcommands with its own binary. It ran whichever
+    ~lilac~ was first on ~PATH~, which for a binary started by its path (such as
+    ~result/bin/lilac init~) was another version of Lilac, or nothing at all.
+    The generated ~Makefile~ now runs the binary in its ~LILAC~ variable, which
+    defaults to ~lilac~.
+    5ec7c0d5 (init: run the subcommands with the binary that runs init,
+    2026-11-16)
+
+  - Fix the order of the rules in the ~Makefile~ that ~lilac init~ generates.
+    ~weave~ and ~lint~ didn't depend on ~tangle~, so ~make weave~ alone used the
+    old ~Lilac.toml~, and ~make -j~ could read it while it was being written. The
+    archive didn't depend on ~Lilac.toml~, so a change to it alone left the site
+    as it was. A ~Makefile~ made by an older ~lilac init~ keeps these problems
+    until you change it in the same way.
+
+      - 2e710506 (build: rebuild the archive when its other inputs change,
+        2026-11-16)
+
+      - f8bfc2a3 (init: make weave and lint depend on tangle in the generated
+        Makefile, 2026-11-16)
+
+  - Check the files that the scripts from ~lilac init --only-local-imports~
+    download against known hashes, and fail on HTTP errors, which were saved
+    as if they were the file. The MathJax script also skipped a package that
+    was there in another version, so a change of its ~VERSION~ had no effect.
+    6ef1a4ec (build: verify the vendored downloads, 2026-11-16)
+
 Documentation:
 
   - Correct places where the prose disagreed with the code or with other prose.
@@ -238,6 +416,47 @@ Development:
     unknown path, so no file was reset in exactly the case the reset is for (a
     new module that doesn't compile). 8d5a18ee (build: reset untracked tangled
     files in tangle-loop.sh, 2026-11-14)
+
+  - Rebuild the archive when ~Lilac.toml~, the bibliography, or the CSL style
+    changes. After an edit to ~bib.json~ alone, ~make weave~ had nothing to do.
+    2e710506 (build: rebuild the archive when its other inputs change,
+    2026-11-16)
+
+  - Make ~make publish~ fail unless ~site~ is a Git repository of its own, and
+    unless ~site/js/lilac.js~ is the production build. Otherwise its ~git add
+    -A~, ~git commit~, and ~git push -f~ would act on Lilac's own repository.
+    24cc9512 (build: check the site directory before publishing, 2026-11-16)
+
+  - Make ~stamp-new-version.sh~ fail unless ~lilac.cabal~ has the version from
+    ~index.org~, which it only gets from ~make tangle~. a99f1e1e (build: check
+    the tangled version before stamping a release, 2026-11-16)
+
+  - Keep ~lilac --version~ up to date in Cabal builds. It kept naming the commit
+    at which ~bin/Main.hs~ was last compiled, often with a ~-dirty~ that no longer
+    held. Now the ~lilac~ wrapper and the ~Makefile~ write the output of ~git
+    describe~ to ~.lilac-git-version~, which Cabal and GHC both watch.
+
+      - c6807344 (build: make the version splice depend on HEAD, 2026-11-16)
+
+      - 61de532f (build: keep lilac --version up to date in Cabal builds,
+        2026-11-16)
+
+  - Fill in the package metadata and the dependency bounds that ~cabal check~
+    asks for, with the versions in the nixos-26.05 channel.
+
+      - 12855888 (build: fill in the package metadata that cabal check asks
+        for, 2026-11-16)
+
+      - d73759cf (build: bound the dependencies to the versions in
+        nixos-26.05, 2026-11-16)
+
+  - Test ~lilac serve~ and every subcommand of the CLI. The CLI tests run the
+    ~lilac~ binary in a temporary project made with ~lilac init~.
+
+      - 723e97dc (serve: test how request paths map to files, 2026-11-16)
+
+      - 77da4774 (test: run the lilac binary in temporary projects,
+        2026-11-16)
 
 ** v0.3.0.0
 
