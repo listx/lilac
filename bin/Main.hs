@@ -323,7 +323,7 @@ subcommandHandler =
         "lint"
         $ info
           (ComLint <$> lintOptsHandler)
-          (progDesc "Look for tracked files that are not tangled by Lilac.")
+          (progDesc "Check that Git tracks exactly the files that Lilac tangles.")
     cmdInit =
       command
         "init"
@@ -334,7 +334,11 @@ subcommandHandler =
 tangleOptsHandler :: OptionHandler TangleOpts
 tangleOptsHandler =
   TangleOpts
-    <$> (some $ argument readGPath (metavar "ARCHIVES..."))
+    <$> ( some
+            $ argument
+              readGPath
+              (metavar "ARCHIVES..." <> help "Archives to tangle.")
+        )
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -352,7 +356,11 @@ tangleOptsHandler =
 weaveOptsHandler :: OptionHandler WeaveOpts
 weaveOptsHandler =
   WeaveOpts
-    <$> (many $ argument readOsPath (metavar "ARCHIVES...")) --
+    <$> ( many --
+            $ argument
+              readOsPath
+              (metavar "ARCHIVES..." <> help "Archives to weave.")
+        )
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -399,7 +407,11 @@ weaveOptsHandler =
 compileOptsHandler :: OptionHandler CompileOpts
 compileOptsHandler =
   CompileOpts
-    <$> (some $ argument readOsPath (metavar "ORG_FILES..."))
+    <$> ( some
+            $ argument
+              readOsPath
+              (metavar "ORG_FILES..." <> help "Org files to compile.")
+        )
 
 archiveOptsHandler :: OptionHandler ArchiveOpts
 archiveOptsHandler =
@@ -426,7 +438,11 @@ archiveOptsHandler =
 lintOptsHandler :: OptionHandler LintOpts
 lintOptsHandler =
   LintOpts
-    <$> (some $ argument readOsPath (metavar "ARCHIVES..."))
+    <$> ( some
+            $ argument
+              readOsPath
+              (metavar "ARCHIVES..." <> help "Archives to check.")
+        )
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -441,7 +457,7 @@ lintOptsHandler =
 serveOptsHandler :: OptionHandler ServeOpts
 serveOptsHandler =
   ServeOpts
-    <$> (argument readOsPath (metavar "DIR"))
+    <$> (argument readOsPath (metavar "DIR" <> help "Directory to serve."))
     <*> ( strOption
             ( long "host"
                 <> metavar "HOST"

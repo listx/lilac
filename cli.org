@@ -783,7 +783,7 @@ subcommandHandler =
         "lint"
         $ info
           (ComLint <$> lintOptsHandler)
-          (progDesc "Look for tracked files that are not tangled by Lilac.")
+          (progDesc "Check that Git tracks exactly the files that Lilac tangles.")
     cmdInit =
       command
         "init"
@@ -828,7 +828,11 @@ The ~inputs~ option just takes a list of paths to Org files.
 compileOptsHandler :: OptionHandler CompileOpts
 compileOptsHandler =
   CompileOpts
-    <$> (some $ argument readOsPath (metavar "ORG_FILES..."))
+    <$> ( some
+            $ argument
+              readOsPath
+              (metavar "ORG_FILES..." <> help "Org files to compile.")
+        )
 #+end_src
 
 In [[f:lilacCompile]], for each Org file, we run [[id:0aa99372-14d1-4023-8db9-85b9078bc498::f:orgDocParser][f:orgDocParser]] [[(run-orgDocParser)]]
@@ -1024,7 +1028,11 @@ location. See the help text in [[f:tangleOptsHandler]] for details.
 tangleOptsHandler :: OptionHandler TangleOpts
 tangleOptsHandler =
   TangleOpts
-    <$> (some $ argument readGPath (metavar "ARCHIVES..."))
+    <$> ( some
+            $ argument
+              readGPath
+              (metavar "ARCHIVES..." <> help "Archives to tangle.")
+        )
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -1171,7 +1179,11 @@ below, it would have to run ~lilac lint~ from the parent directory. From ~doc~,
 lintOptsHandler :: OptionHandler LintOpts
 lintOptsHandler =
   LintOpts
-    <$> (some $ argument readOsPath (metavar "ARCHIVES..."))
+    <$> ( some
+            $ argument
+              readOsPath
+              (metavar "ARCHIVES..." <> help "Archives to check.")
+        )
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -1347,7 +1359,11 @@ help texts of the two flags promise.
 weaveOptsHandler :: OptionHandler WeaveOpts
 weaveOptsHandler =
   WeaveOpts
-    <$> (many $ argument readOsPath (metavar "ARCHIVES...")) -- (ref:f:weaveOptsHandler-many)
+    <$> ( many -- (ref:f:weaveOptsHandler-many)
+            $ argument
+              readOsPath
+              (metavar "ARCHIVES..." <> help "Archives to weave.")
+        )
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -1400,11 +1416,12 @@ inside this directory, if you use --write-css and --write-js.
 
 #+header: :tangle src/Lilac/cli/weave/root-relative-prefix.txt
 #+begin_src txt
-Prefix to use for pulling static assets (CSS and JS). For
-example, CSS is pulled from
-"/<ROOT_RELATIVE_PREFIX>/css/default.css". This is useful if
-for example you want to host your contents in a subdirectory
-of your server root (instead of the root).
+Prefix for the links to the pages and to the static assets
+(CSS, JS, and the favicon). For example, CSS is pulled from
+"/<ROOT_RELATIVE_PREFIX>/css/default.css", and a page
+"foo.org" is linked as "/<ROOT_RELATIVE_PREFIX>/foo.html".
+This is useful if for example you want to host your contents
+in a subdirectory of your server root (instead of the root).
 #+end_src
 
 The [[f:lilacWeave]] function weaves all objects (Org files) it finds inside an
@@ -1606,7 +1623,7 @@ with ~--host 0.0.0.0~.
 serveOptsHandler :: OptionHandler ServeOpts
 serveOptsHandler =
   ServeOpts
-    <$> (argument readOsPath (metavar "DIR"))
+    <$> (argument readOsPath (metavar "DIR" <> help "Directory to serve."))
     <*> ( strOption
             ( long "host"
                 <> metavar "HOST"
