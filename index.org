@@ -285,6 +285,11 @@ prior to being versioned), or if we signaled that an unreleased version is still
 
 You should first bump the version at [[Lilac version]], and then run
 [[stamp-new-version.sh]] to pick up the version bump diff as part of the new commit.
+The version only reaches ~lilac.cabal~ and ~Lilac.toml~ through ~make tangle~, and
+~nix/version.nix~ reads it from ~lilac.cabal~. So the script checks that
+~lilac.cabal~ has the new version [[(stamp-cabal-version)]]. Otherwise a forgotten
+~make tangle~ would give us a release commit and tag with the old version in
+these files.
 
 If the repo uses [[https://jj-vcs.github.io/jj/][Jujutsu]], we have to create the commit with ~jj~ [[(stamp-jj-commit)]]. Otherwise
 ~git commit~ leaves behind a stray duplicate, because Jujutsu has already snapshotted
@@ -314,6 +319,12 @@ fi
 
 version="$(awk \
 	'/^#\+name: Lilac version$/{getline; getline; print}' index.org)"
+
+cabal_version="$(awk '/^version:/ {print $2}' lilac.cabal)" # (ref:stamp-cabal-version)
+if [[ "${cabal_version}" != "${version}" ]]; then
+	echo >&2 "lilac.cabal has version ${cabal_version}, not ${version}; please run 'make tangle' first."
+	exit 1
+fi
 
 if [[ -d .jj ]]; then
 	if [[ -z "$(jj diff --summary)" ]]; then # (ref:stamp-jj-empty-check)

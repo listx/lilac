@@ -16,6 +16,12 @@ fi
 version="$(awk \
 	'/^#\+name: Lilac version$/{getline; getline; print}' index.org)"
 
+cabal_version="$(awk '/^version:/ {print $2}' lilac.cabal)" #
+if [[ "${cabal_version}" != "${version}" ]]; then
+	echo >&2 "lilac.cabal has version ${cabal_version}, not ${version}; please run 'make tangle' first."
+	exit 1
+fi
+
 if [[ -d .jj ]]; then
 	if [[ -z "$(jj diff --summary)" ]]; then #
 		echo >&2 "nothing to commit; please bump the version first."
