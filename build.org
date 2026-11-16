@@ -2568,13 +2568,11 @@ library
     , lucid2 ^>=0.0.20250303
     , megaparsec ^>=9.7.0
     , network-uri ^>=2.6.4.2
-    , process ^>=1.6.26.1
     , skylighting ^>=0.14.7
     , stm ^>=2.5.3.1
     , template-haskell ^>=2.22.0.0
     , text ^>=2.1.3
     , time ^>=1.12.2
-    , transformers ^>=0.6.1.1
     , uuid ^>=1.3.16.1
     , wai ^>=3.2.4
     , wai-websockets ^>=3.0.1.2
@@ -2668,6 +2666,11 @@ configuring the package. Then we change its bound to the version that
 ~ghc-pkg field <package> version~ prints in the development shell. We leave out
 ~base~, which comes with GHC and already has a bound, and our own libraries
 ~lilac~ and ~lilac-internal~.
+
+Each component lists only the packages that its own modules import from. GHC
+tells us when a package is no longer needed, because ~-Weverything~ includes
+~-Wunused-packages~, which names every listed package that a component doesn't
+use.
 
 ~.lilac-git-version~ is in ~extra-source-files~ so that Cabal calls GHC again
 when the version in it changes, which keeps ~lilac --version~ up to date in
