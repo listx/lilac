@@ -1014,6 +1014,7 @@ import Relude
     reverse,
     runStateT,
     show,
+    snd,
     sort,
     take,
     toEnum,
@@ -1033,6 +1034,7 @@ import Relude
     (<),
     (<$),
     (<$>),
+    (<*>),
     (<=),
     (<>),
     (<|>),
@@ -9406,7 +9408,8 @@ blockStartParser = do
               "quote",
               "verse"
             ]
-      blockMetaParser = many $ lexeme blockMetaEntryParser
+      blockMetaParser =
+        many $ (,) <$> MP.getOffset <*> lexeme blockMetaEntryParser
   _ <-
     MP.try
       . MP.lookAhead
@@ -9419,7 +9422,13 @@ blockStartParser = do
   let blockName = case lookup "name" metaKVs of
         Just name -> Just ("name", name)
         Nothing -> Nothing
-  blockMetaKVs <- fromList <$> blockMetaParser
+  blockMetaEntries <- blockMetaParser
+  let blockMetaKVs = fromList $ map snd blockMetaEntries
+  case [o | (o, ("shebang", _)) <- blockMetaEntries] of -- (ref:f:blockStartParser-shebang)
+    (o : _) | notMember "tangle" blockMetaKVs -> do
+      MP.setOffset o
+      fail "the \":shebang\" header needs a \":tangle\" header too, because only a tangled file gets a shebang line"
+    _ -> pure ()
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
   srcLang <- MP.optional $ do
@@ -9447,6 +9456,31 @@ true because other things (like figures) can have a ~#+name~ associated with the
 We fail the parse if we detect a ~#+begin_src~ block without an accompanying
 language [[(f:blockStartParser-require-lang)]]; see [[ti:0007-block-src-without-lang]]
 for an example.
+
+A ~:shebang~ header only does something for a root block, because
+[[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlock][f:expandRootBlock]] puts the shebang line at the top of the tangled file. On any
+other block it would be ignored without a word. So we fail
+[[(f:blockStartParser-shebang)]], and point at the ~:shebang~ header. This is why
+[[f:blockStartParser]] keeps the offset of each header. See
+[[ti:0007-blocks-header-shebang-without-tangle]].
+
+#+name: ti:0007-blocks-header-shebang-without-tangle
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-header-shebang-without-tangle
+#+begin_src org
+,#+name: foo
+,#+header: :shebang #!/bin/sh
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-header-shebang-without-tangle
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-header-shebang-without-tangle"
+  "the \":shebang\" header needs a \":tangle\" header too, because only a tangled file gets a shebang line"
+  12
+#+end_src
 
 The language itself can be any word without whitespace in it
 [[(f:blockStartParser-isSrcLanguageChar)]]. We don't restrict it further, because
@@ -15508,6 +15542,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-header-unknown-key>>
 <<t:0007-blocks-header-bad-value>>
 <<t:0007-blocks-header-several-per-line>>
+<<t:0007-blocks-header-shebang-without-tangle>>
 <<t:0007-blocks-duplicate-tangle-paths-normalized>>
 <<t:0007-blocks-special-commas>>
 <<t:0007-blocks-no-name-with-opening-parenthesis>>

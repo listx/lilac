@@ -297,6 +297,7 @@ import Relude
     reverse,
     runStateT,
     show,
+    snd,
     sort,
     take,
     toEnum,
@@ -316,6 +317,7 @@ import Relude
     (<),
     (<$),
     (<$>),
+    (<*>),
     (<=),
     (<>),
     (<|>),
@@ -1494,7 +1496,8 @@ blockStartParser = do
               "quote",
               "verse"
             ]
-      blockMetaParser = many $ lexeme blockMetaEntryParser
+      blockMetaParser =
+        many $ (,) <$> MP.getOffset <*> lexeme blockMetaEntryParser
   _ <-
     MP.try
       . MP.lookAhead
@@ -1507,7 +1510,13 @@ blockStartParser = do
   let blockName = case lookup "name" metaKVs of
         Just name -> Just ("name", name)
         Nothing -> Nothing
-  blockMetaKVs <- fromList <$> blockMetaParser
+  blockMetaEntries <- blockMetaParser
+  let blockMetaKVs = fromList $ map snd blockMetaEntries
+  case [o | (o, ("shebang", _)) <- blockMetaEntries] of --
+    (o : _) | notMember "tangle" blockMetaKVs -> do
+      MP.setOffset o
+      fail "the \":shebang\" header needs a \":tangle\" header too, because only a tangled file gets a shebang line"
+    _ -> pure ()
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
   srcLang <- MP.optional $ do

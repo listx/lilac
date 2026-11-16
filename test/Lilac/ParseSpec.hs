@@ -1722,6 +1722,11 @@ spec = do
     18
 
   shouldFailWithMessage
+    "0007-blocks-header-shebang-without-tangle"
+    "the \":shebang\" header needs a \":tangle\" header too, because only a tangled file gets a shebang line"
+    12
+
+  shouldFailWithMessage
     "0007-blocks-duplicate-tangle-paths-normalized"
     "tangle path \"some/path.sh\" is not unique"
     101
