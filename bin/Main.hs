@@ -130,6 +130,7 @@ import Options.Applicative
     option,
     prefs,
     progDesc,
+    readerError,
     short,
     showDefault,
     showHelpOnEmpty,
@@ -156,6 +157,7 @@ import Relude
     concat,
     concatMap,
     decodeUtf8,
+    elem,
     fail,
     filter,
     filterM,
@@ -218,7 +220,7 @@ import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
-import System.FilePath (normalise)
+import System.FilePath (isAbsolute, normalise, splitDirectories)
 import System.IO.Error (IOError, isAlreadyInUseError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
@@ -241,6 +243,16 @@ readOsPath = f =<< str
 
 readGPath :: ReadM GPath
 readGPath = encodeGPath . normalise =<< str --
+
+readObjectPath :: ReadM GPath
+readObjectPath = do
+  gPath <- readGPath
+  let fp = decodeGPath gPath
+  when (isAbsolute fp || elem ".." (splitDirectories fp)) --
+    . readerError
+    $ "the path of an object must stay inside the current directory, not "
+    <> show fp
+  pure gPath
 
 type OptionHandler :: Type -> Type
 type OptionHandler = Options.Applicative.Parser
@@ -418,7 +430,7 @@ archiveOptsHandler =
   ArchiveOpts
     <$> ( some
             $ argument
-              readGPath
+              readObjectPath
               ( metavar "OBJECTS..."
                   <> help
                     "Objects to combine into an archive."

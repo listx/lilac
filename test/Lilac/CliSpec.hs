@@ -85,6 +85,11 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "Found broken links"
       doesFileExist (dir </> "project.larc") `shouldReturn` False
+    it "refuses an object outside of the current directory" $ \dir -> do
+      (exitCode, output) <-
+        runIn dir "lilac" ["archive", "../foo.lobj", "--out-file", "project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "must stay inside the current directory"
 
   describe "lilac tangle" $ do
     it "writes each root block to its file" $ \dir -> do

@@ -150,6 +150,7 @@ import Options.Applicative
     option,
     prefs,
     progDesc,
+    readerError,
     short,
     showDefault,
     showHelpOnEmpty,
@@ -176,6 +177,7 @@ import Relude
     concat,
     concatMap,
     decodeUtf8,
+    elem,
     fail,
     filter,
     filterM,
@@ -238,7 +240,7 @@ import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
-import System.FilePath (normalise)
+import System.FilePath (isAbsolute, normalise, splitDirectories)
 import System.IO.Error (IOError, isAlreadyInUseError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
@@ -348,6 +350,7 @@ options, and the functions that operate on them.
 #+begin_src haskell
 <<f:readOsPath>>
 <<f:readGPath>>
+<<f:readObjectPath>>
 <<data:OptionHandler>>
 <<f:globalOptionsHandler>>
 <<f:subcommandHandler>>
@@ -909,7 +912,7 @@ archiveOptsHandler =
   ArchiveOpts
     <$> ( some
             $ argument
-              readGPath
+              readObjectPath
               ( metavar "OBJECTS..."
                   <> help
                     "Objects to combine into an archive."
@@ -925,6 +928,29 @@ archiveOptsHandler =
                   "Output file path for the archive."
             )
         )
+#+end_src
+
+The paths of the objects are more than names. [[f:weavePage]] puts the page of each
+object at its path under the ~--out-dir~ of ~lilac weave~, and the links between
+pages are built from them too. An absolute path, or one that goes up with ~..~,
+would make ~lilac weave~ write the page outside of ~--out-dir~. With an absolute
+path, the page would end up right next to the Org file. ~lilac weave~ would also
+link to it with a path on the filesystem.
+So [[f:readObjectPath]] only takes paths that stay inside the current directory
+[[(f:readObjectPath-check)]]. To archive the objects of a project from elsewhere,
+run ~lilac archive~ in the directory of the project, for example with ~make -C~.
+
+#+name: f:readObjectPath
+#+begin_src haskell
+readObjectPath :: ReadM GPath
+readObjectPath = do
+  gPath <- readGPath
+  let fp = decodeGPath gPath
+  when (isAbsolute fp || elem ".." (splitDirectories fp)) -- (ref:f:readObjectPath-check)
+    . readerError
+    $ "the path of an object must stay inside the current directory, not "
+    <> show fp
+  pure gPath
 #+end_src
 
 The act of archiving is pretty simple. It just reads in all of the object files
@@ -2971,6 +2997,11 @@ describe "lilac archive" $ do
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "Found broken links"
     doesFileExist (dir </> "project.larc") `shouldReturn` False
+  it "refuses an object outside of the current directory" $ \dir -> do
+    (exitCode, output) <-
+      runIn dir "lilac" ["archive", "../foo.lobj", "--out-file", "project.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "must stay inside the current directory"
 #+end_src
 
 ** ~lilac tangle~
