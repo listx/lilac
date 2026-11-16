@@ -57,6 +57,8 @@ import Lilac.Types
         CRichBlock,
         CTable
       ),
+    Citation (cites),
+    Cite (id),
     Figure (caption, link, meta, parentOid),
     Footnote (body, name),
     GCI (GCI, unGCI),
@@ -282,6 +284,7 @@ mkArchive projectConf pathObjs = do
       citationsWithoutStyle = findCitationsWithoutStyle projectConf pathObjsNonEmpty --
   brokenFileLinks <- findBrokenFileLinks pathObjs
   (csls, bibs) <- getCitationDeps projectConf pathObjsNonEmpty
+  unknownCitationKeys <- findUnknownCitationKeys projectConf bibs pathObjsNonEmpty --
   if
     | duplicateOids /= [] ->
         pure
@@ -325,6 +328,13 @@ mkArchive projectConf pathObjs = do
           <> intercalate
             "\n"
             (map (\gPath -> "  " <> decodeGPath gPath) citationsWithoutStyle)
+    | unknownCitationKeys /= [] ->
+        pure
+          . Left
+          $ "Found citation keys that are in no bibliography:\n"
+          <> intercalate
+            "\n"
+            (map showUnknownCitationKey unknownCitationKeys)
     | otherwise ->
         case mkGTOC pathObjs of
           Left err -> pure $ Left err
@@ -369,6 +379,9 @@ mkArchive projectConf pathObjs = do
     showDuplicateOids :: (OID, [GPath]) -> String
     showDuplicateOids (oid, gPaths) =
       "  " <> show oid <> " (" <> (show $ map decodeGPath gPaths) <> ")"
+    showUnknownCitationKey :: (GPath, Text) -> String
+    showUnknownCitationKey (gPath, key) =
+      "  @" <> T.unpack key <> " (" <> decodeGPath gPath <> ")"
 
 combineSymbolsAndGlossary ::
   [(GPath, Object)] ->
@@ -1022,6 +1035,34 @@ getBibliography filePath = do
 
 parseBibliography :: Text -> Either String [CP.Reference (CslJson Text)]
 parseBibliography = eitherDecodeStrictText
+
+findUnknownCitationKeys ::
+  ProjectConf ->
+  Map FilePath [CP.Reference (CslJson Text)] ->
+  [(GPath, Object)] ->
+  IO [(GPath, Text)]
+findUnknownCitationKeys projectConf bibs pathObjs =
+  concat <$> mapM f pathObjs
+  where
+    f :: (GPath, Object) -> IO [(GPath, Text)]
+    f (gPath, obj) = do
+      bibPaths <- makeRelativeToObjectPath gPath obj.orgDoc.bibPaths
+      let knownKeys =
+            Set.fromList
+              [ ref.referenceId.unItemId
+              | bibPath <- projectConf.bibliography <> bibPaths,
+                ref <- lookupDefault [] bibPath bibs
+              ]
+          citedKeys =
+            Set.fromList
+              [ cite.id
+              | citation <- obj.orgDoc.citations,
+                cite <- citation.cites
+              ]
+      pure
+        . map (\key -> (gPath, key))
+        . Set.toList
+        $ Set.difference citedKeys knownKeys
 
 makeRelativeToObjectPath :: GPath -> [FilePath] -> IO [FilePath]
 makeRelativeToObjectPath objGPath fps = do

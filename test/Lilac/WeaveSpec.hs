@@ -453,6 +453,10 @@ spec = do
     $ Left "Found citations without a CSL style"
 
   expectCiteprocResult
+    "0400-citeproc-unknown-key"
+    $ Left "Found citation keys that are in no bibliography:\n  @nope ("
+
+  expectCiteprocResult
     "0400-citeproc-superscript"
     $ Right
       CP.Result
