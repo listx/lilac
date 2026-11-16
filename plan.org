@@ -291,6 +291,9 @@ When ~repo~ is set in ~Lilac.toml~, we could point these links at the file in th
 repository instead. Otherwise, say in the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] that the linked files have
 to be copied into the site, and do so in [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Weave][make:Weave]].
 
+Decision: These should link to the file in the repository (keep it
+self-contained).
+
 *** DONE tangle: treat ~sub/../foo~ and ~foo~ as the same tangle path
 
 This is what is left of the ~./foo~ item from the previous audit. We normalize
@@ -315,6 +318,8 @@ the repository without ~--out-dir ..~). But it also means that tangling an archi
 from someone else can write anywhere that the user can. ~lilac lint~ can't match
 such a path with a tracked file either. If we don't want it, fail in the parser
 for a tangle path that is absolute or that goes up with ~..~.
+
+Decision: tangling may *not* leave ~--out-dir~.
 
 ** Build
 
@@ -374,6 +379,8 @@ easy to miss. Consider ~-Werror~ for the build in CI.
 
 Update: the two packages are gone. ~-Werror~ in CI is still open.
 
+Decision: Yes, use ~-Werror~ in CI.
+
 ** Input that should be rejected
 
 *** TODO parse: let a block have text that looks like a Noweb reference
@@ -401,6 +408,9 @@ something other than a block.
 Update: the message names the block, says that the link is a Noweb reference,
 and suggests ~:noweb off~. A way to escape a single ~<<~ still needs a
 decision about its syntax.
+
+Decision: use ~@<<~ for a literal ~<<~ (and ~@@<<~ for a literal ~@<<~), as in
+Ramsey's Noweb.
 
 *** DONE parse: fail for ~#+include~
 
@@ -505,3 +515,5 @@ its help text where it has to run.
 Every page links to ~/favicon.png~ ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::load-favicon][load-favicon]]), and the prose says that it is
 up to the user to put one there. Our own site has none, so each page load makes
 a request that gets a 404. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't mention the file either.
+
+Decision: Only link to the favicon when it exists.
