@@ -253,6 +253,9 @@ Nix release build.
 The items wait here until they are moved into the [[id:f3c2a043-2d0f-4d6c-a6d5-ce5f58a924c4][Prioritized TODOs]] or the
 [[id:b27d3e53-ada2-4f9e-9f38-18e9252b8229][Backlog]].
 
+After we fixed these items, we did a follow-up audit on the same day. Its
+findings are under [[id:cec1cc7f-6f17-4d0c-8334-5f10324b64ab][Follow-up audit]], at the end of this section.
+
 ** Wrong output
 
 *** DONE weave: keep pages inside ~--out-dir~
@@ -519,3 +522,71 @@ up to the user to put one there. Our own site has none, so each page load makes
 a request that gets a 404. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't mention the file either.
 
 Decision: Only link to the favicon when it exists.
+
+** Follow-up audit
+:PROPERTIES:
+:ID:       cec1cc7f-6f17-4d0c-8334-5f10324b64ab
+:END:
+
+We did this audit on 2026-11-17, after we fixed or decided all of the items
+above. ~make tangle~, ~make test~ (304 examples, also with ~-Werror~), and ~make
+lint~ all pass, and every internal link of our own woven site resolves.
+
+It covered what the first audit left out. We read the ClojureScript frontend
+(~src/fe~) and the Nix files in full, and neither has a problem worth an item. The frontend looks elements up by the ids that the weaver makes, and those
+are plain ASCII, so even headings with other characters in them work. We probed
+the parser and the weaver again with small documents, and read every change
+that we made for the items above once more. We reproduced every item with a
+~lilac~ built from the sources of that day.
+
+*** TODO parse: accept a footnote reference right after a word
+
+We don't read ~Text[fn:a] more.~ as a reference to the footnote ~a~. Only
+~Text [fn:a] more.~ (with a space) works. But Orgmode's own examples put the
+reference right after the word, as in
+~The Org homepage[fn:1] now looks a lot better~. The reference then stays in
+the text as it is, and the document fails at its very end with
+~unused footnote definitions: a~. This sends the user looking at the
+definition instead of the reference.
+
+Let [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:footnoteLinkParser][f:footnoteLinkParser]] match in the middle of a word too, or at least
+point the error at the place where the reference was expected.
+
+*** TODO tangle: reject a tangle path that ends with a slash
+
+~:tangle sub/~ tangles to a file named ~sub~, because [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:normaliseTanglePath][f:normaliseTanglePath]]
+drops the trailing slash. A slash at the end says that the path is a directory,
+so this is most likely a mistake (a file name was left out). Fail for it, like we
+do for a tangle path that comes out empty.
+
+*** TODO weave: check the value of ~--root-relative-prefix~
+
+The prefix is put after a ~/~ in every link to a page or an asset, so it can only
+be a path. But we accept anything. For example, ~--root-relative-prefix
+https://example.com/x/~ gives links such as ~/https://example.com/x/other.html~,
+and ~../up~ gives ~/../up/other.html~. Both are broken, and ~lilac weave~ says
+nothing. Fail for a value with a scheme (~://~) or a ~..~ in it.
+
+*** TODO parse: explain a link with a space in its target
+
+~[[https://x.y/a b][spaced]]~ fails with ~unexpected '['~ and ~expecting end of input
+or space~, at the ~[[~ of the link. Orgmode accepts spaces in link targets (and
+percent-encodes them on export). Either accept them in URLs, or say that the
+target of the link can't have a space in it.
+
+*** TODO doc: list horizontal rules as unsupported
+
+A line of five or more dashes is a horizontal rule in Orgmode. Lilac weaves it
+as a paragraph with the text ~-----~. The section of the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] about
+unsupported Orgmode features doesn't mention them. Add them there, or weave
+them as ~<hr>~.
+
+*** TODO release notes: add the changes made for the audits
+
+We finished [[id:1b7255d6-5d8a-4082-8d84-4852f66333dc][release-notes.org]] for 0.4.0.0 before these audits, so it says
+nothing about the changes that we made for them. Several of them change what users see:
+documents that used to compile now fail (~:shebang~ without ~:tangle~,
+~#+include~, tangle paths that leave ~--out-dir~), ~@<<~ in a source block is now
+an escape, ~lilac archive~ refuses object paths outside of the current directory,
+and ~Lilac.toml~ has a new key, ~repoFilePrefix~. Decide whether these go into the
+notes for 0.4.0.0, or for the version after it.
