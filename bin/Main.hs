@@ -1,11 +1,12 @@
 module Main (main) where
 
 import Control.Concurrent (forkIO, myThreadId, throwTo)
+import Control.Concurrent.Async (mapConcurrently, mapConcurrently_)
 import Control.Concurrent.STM
   ( newBroadcastTChanIO,
     newTVarIO,
   )
-import Control.Exception (SomeException, catch, finally)
+import Control.Exception (SomeException, catch, evaluate, finally)
 import Data.Aeson (FromJSON, ToJSON, eitherDecodeStrictText, encodeFile)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
@@ -556,8 +557,8 @@ parseRawProjectConf input =
 
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
 lilacCompile _globalOpts compileOpts = do
-  objsAndPaths <- mapM genObject compileOpts.inputs
-  mapM_ writeObjToPath objsAndPaths
+  objsAndPaths <- mapConcurrently genObject compileOpts.inputs --
+  mapConcurrently_ writeObjToPath objsAndPaths
   where
     genObject inputPath = do
       input <- LU.readFileOrDie inputPath
@@ -705,7 +706,7 @@ lilacWeave globalOpts weaveOpts = do
         encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
       putStrLn $ "Weaving " <> fp
       pages <-
-        mapM
+        mapConcurrently --
           (uncurry $ weavePage projectConf outDir' rootRelativePrefix archive)
           $ M.toList archive.objects
       let duplicates =
@@ -747,11 +748,8 @@ weavePage projectConf outDir rootRelativePrefix archive objPath obj = do
             rootRelativePrefix = rootRelativePrefix,
             citeprocResult = result
           }
-  pure
-    ( fp,
-      P.combine outDirOsPath outPath,
-      LW.renderAsText weaveConf $ LW.weaveObject obj
-    )
+  html <- evaluate . LW.renderAsText weaveConf $ LW.weaveObject obj --
+  pure (fp, P.combine outDirOsPath outPath, html)
 
 lilacJs :: Text
 lilacJs = TE.decodeUtf8 $(embedFile "lilac.js.injectme")

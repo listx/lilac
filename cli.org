@@ -21,11 +21,12 @@ The boilerplate involves [[id:ce9af5ef-6559-4ffb-82c1-a439214eda6d][option handl
 module Main (main) where
 
 import Control.Concurrent (forkIO, myThreadId, throwTo)
+import Control.Concurrent.Async (mapConcurrently, mapConcurrently_)
 import Control.Concurrent.STM
   ( newBroadcastTChanIO,
     newTVarIO,
   )
-import Control.Exception (SomeException, catch, finally)
+import Control.Exception (SomeException, catch, evaluate, finally)
 import Data.Aeson (FromJSON, ToJSON, eitherDecodeStrictText, encodeFile)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
@@ -823,7 +824,13 @@ compileOptsHandler =
 
 In [[f:lilacCompile]], for each Org file, we run [[id:0aa99372-14d1-4023-8db9-85b9078bc498::f:orgDocParser][f:orgDocParser]] [[(run-orgDocParser)]]
 and then call [[id:01da95fe-ba23-4481-9833-428423392f5f::f:mkObject][f:mkObject]] [[(run-mkObject)]] to turn it into an object, before
-writing it back onto disk (next to where we found the Org file). The text of the
+writing it back onto disk (next to where we found the Org file). Each Org file is
+independent of the others, so we parse them all at once in separate threads, and
+then write the objects at once too [[(lilacCompile-mapConcurrently)]]. The binary
+runs with ~-N~ (see [[id:fd28007a-3f93-4393-979b-30b0d18416ff::GHC threaded flags][GHC threaded flags]]), so these threads run on all cores, and the
+whole run takes about as long as the largest document does on its own. We still
+parse all files before we write any object, so that an error in one of them
+leaves all objects as they were. The text of the
 Org file goes through [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:normalizeInput][f:normalizeInput]] first [[(lilacCompile-normalizeInput)]], as it
 does in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:parseOrgDoc][f:parseOrgDoc]].
 
@@ -837,8 +844,8 @@ quotes.
 #+begin_src haskell
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
 lilacCompile _globalOpts compileOpts = do
-  objsAndPaths <- mapM genObject compileOpts.inputs
-  mapM_ writeObjToPath objsAndPaths
+  objsAndPaths <- mapConcurrently genObject compileOpts.inputs -- (ref:lilacCompile-mapConcurrently)
+  mapConcurrently_ writeObjToPath objsAndPaths
   where
     genObject inputPath = do
       input <- LU.readFileOrDie inputPath
@@ -1393,7 +1400,7 @@ lilacWeave globalOpts weaveOpts = do
         encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
       putStrLn $ "Weaving " <> fp
       pages <-
-        mapM
+        mapConcurrently -- (ref:f:lilacWeave-mapConcurrently)
           (uncurry $ weavePage projectConf outDir' rootRelativePrefix archive)
           $ M.toList archive.objects
       let duplicates =
@@ -1424,6 +1431,15 @@ already on disk [[(f:lilacWeave-write-if-changed)]]. Most of the pages stay the 
 after an edit to one document. If we rewrote them anyway, ~lilac serve~ would
 reload every open page after every ~make weave~, whether it changed or not.
 
+The pages are independent of each other, so [[f:lilacWeave]] weaves them all at once
+in separate threads [[(f:lilacWeave-mapConcurrently)]]. [[f:weavePage]] has to evaluate
+the HTML of its page itself [[(f:weavePage-evaluate)]]. Otherwise, because Haskell
+is lazy, its thread would only hand back an unevaluated expression for it. The
+real work would then happen later, one page after another in the main thread,
+when we look for duplicate IDs. Note that the HTML is a strict ~Text~, so
+evaluating it evaluates all of it. Warnings about citations come from these threads too, so
+they may come out in any order.
+
 #+name: f:weavePage
 #+begin_src haskell
 weavePage ::
@@ -1450,11 +1466,8 @@ weavePage projectConf outDir rootRelativePrefix archive objPath obj = do
             rootRelativePrefix = rootRelativePrefix,
             citeprocResult = result
           }
-  pure
-    ( fp,
-      P.combine outDirOsPath outPath,
-      LW.renderAsText weaveConf $ LW.weaveObject obj
-    )
+  html <- evaluate . LW.renderAsText weaveConf $ LW.weaveObject obj -- (ref:f:weavePage-evaluate)
+  pure (fp, P.combine outDirOsPath outPath, html)
 #+end_src
 
 The path of each HTML file is the path of its object file with the extension
