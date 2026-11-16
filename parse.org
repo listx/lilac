@@ -1054,7 +1054,7 @@ import Relude.Extra.Map
     notMember,
   )
 import Relude.Unsafe (fromJust)
-import System.FilePath (normalise)
+import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
 import System.OsPath qualified as P
 import Text.Megaparsec qualified as MP
 import Text.Megaparsec.Char (char, string, string')
@@ -1119,6 +1119,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<blockHeaderKeys>>
 <<f:failIfBlockHeadersWithoutBlock>>
 <<f:assertUniqueTanglePath>>
+<<f:normaliseTanglePath>>
 <<f:blockParser>>
 <<f:firstParentOid>>
 <<f:blockStartParser>>
@@ -9102,8 +9103,11 @@ blockMetaEntryParser = do
     $ "only one header may be given per \"#+header:\" line"
   MP.setOffset afterLine
   let value
-        | key == "tangle" = T.pack . normalise $ T.unpack rawValue -- (ref:blockMetaEntryParser-normalise)
+        | key == "tangle" = T.pack . normaliseTanglePath $ T.unpack rawValue -- (ref:blockMetaEntryParser-normalise)
         | otherwise = rawValue
+  when (key == "tangle" && elem value ["", "."]) $ do
+    MP.setOffset o
+    fail $ "tangle path " <> show rawValue <> " does not name a file"
   assertUniqueTanglePath key value o -- (ref:blockMetaEntryParser-assertUniqueTanglePath)
   pure (key, value)
   where
@@ -9232,6 +9236,73 @@ would count as two different paths, here and in every later step, such as
 [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]] and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]]. But both blocks would be written
 to the same file. See [[ti:0007-blocks-duplicate-tangle-paths-normalized]]. We do
 the same for the paths of objects, in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readGPath][f:readGPath]].
+
+~normalise~ from the ~filepath~ package removes ~.~ segments and repeated slashes,
+but it leaves ~..~ alone, because ~a/b/..~ is only the same directory as ~a~ when
+~b~ is not a symbolic link. So [[f:normaliseTanglePath]] also drops each ~..~
+together with the directory before it [[(f:normaliseTanglePath-collapse)]], and
+~some/dir/../path.sh~ becomes ~some/path.sh~. A tangle path names a file that
+Lilac is about to write, not one that it looks up, so we choose the meaning that
+the text has on its face. A ~..~ at the start of the path, or one that follows
+another ~..~, has no directory before it to cancel, so it stays. Neither can a ~..~
+go above the root of an absolute path. See
+[[ti:0007-blocks-duplicate-tangle-paths-dot-dot]].
+
+#+name: f:normaliseTanglePath
+#+begin_src haskell
+normaliseTanglePath :: FilePath -> FilePath
+normaliseTanglePath =
+  joinPath . reverse . foldl' collapse [] . splitDirectories . normalise
+  where
+    collapse (dir : dirs) ".."
+      | dir /= "..", not (isAbsolute dir) = dirs -- (ref:f:normaliseTanglePath-collapse)
+    collapse dirs part = part : dirs
+#+end_src
+
+A path like ~foo/..~ comes out empty, and ~.~ stays as it is. Neither names a file
+that we could write, so [[f:blockMetaEntryParser]] fails for them.
+
+#+name: ti:0007-blocks-duplicate-tangle-paths-dot-dot
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-duplicate-tangle-paths-dot-dot
+#+header: :noweb off
+#+begin_src org
+,#+name: foo
+,#+header: :tangle some/path.sh
+,#+begin_src sh
+a
+,#+end_src
+
+,#+name: bar
+,#+header: :tangle some/dir/../path.sh
+,#+begin_src sh
+b
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-duplicate-tangle-paths-dot-dot
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-duplicate-tangle-paths-dot-dot"
+  "tangle path \"some/path.sh\" is not unique"
+  101
+#+end_src
+
+#+name: ti:0007-blocks-tangle-path-no-file
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-no-file
+#+begin_src org
+,#+header: :tangle some/..
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-tangle-path-no-file
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-tangle-path-no-file"
+  "tangle path \"some/..\" does not name a file"
+  18
+#+end_src
 
 #+name: ti:0007-blocks-duplicate-tangle-paths
 #+header: :tangle test/Lilac/ParseSpec/0007-blocks-duplicate-tangle-paths
@@ -15544,6 +15615,8 @@ Below are all of the individual test cases.
 <<t:0007-blocks-header-several-per-line>>
 <<t:0007-blocks-header-shebang-without-tangle>>
 <<t:0007-blocks-duplicate-tangle-paths-normalized>>
+<<t:0007-blocks-duplicate-tangle-paths-dot-dot>>
+<<t:0007-blocks-tangle-path-no-file>>
 <<t:0007-blocks-special-commas>>
 <<t:0007-blocks-no-name-with-opening-parenthesis>>
 <<t:0007-blocks-non-rich>>

@@ -337,7 +337,7 @@ import Relude.Extra.Map
     notMember,
   )
 import Relude.Unsafe (fromJust)
-import System.FilePath (normalise)
+import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
 import System.OsPath qualified as P
 import Text.Megaparsec qualified as MP
 import Text.Megaparsec.Char (char, string, string')
@@ -1390,8 +1390,11 @@ blockMetaEntryParser = do
     $ "only one header may be given per \"#+header:\" line"
   MP.setOffset afterLine
   let value
-        | key == "tangle" = T.pack . normalise $ T.unpack rawValue --
+        | key == "tangle" = T.pack . normaliseTanglePath $ T.unpack rawValue --
         | otherwise = rawValue
+  when (key == "tangle" && elem value ["", "."]) $ do
+    MP.setOffset o
+    fail $ "tangle path " <> show rawValue <> " does not name a file"
   assertUniqueTanglePath key value o --
   pure (key, value)
   where
@@ -1426,6 +1429,14 @@ assertUniqueTanglePath "tangle" path offset = do
       { tanglePaths = Set.insert path pState.tanglePaths
       }
 assertUniqueTanglePath _ _ _ = pure ()
+
+normaliseTanglePath :: FilePath -> FilePath
+normaliseTanglePath =
+  joinPath . reverse . foldl' collapse [] . splitDirectories . normalise
+  where
+    collapse (dir : dirs) ".."
+      | dir /= "..", not (isAbsolute dir) = dirs --
+    collapse dirs part = part : dirs
 
 blockParser :: OrgParser Cell
 blockParser = do
