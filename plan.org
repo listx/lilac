@@ -520,6 +520,12 @@ it again when it compiles ~bin/Main.hs~ again. So a development binary printed
 Release builds are fine, because Nix gives them ~LILAC_GIT_VERSION~. Calling
 ~addDependentFile~ for ~.git/HEAD~ would make GHC run the splice again.
 
+Update: [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacVersion][f:lilacVersion]] does this, but it is only half of a fix. Cabal checks on
+its own whether a package is up to date. It doesn't call GHC at all after a
+commit that changes no Haskell source, so GHC never sees the new ~HEAD~. Fixing
+this for good may mean finding the version at run time for development builds,
+or a ~Makefile~ rule that forces a new build of ~bin/Main.hs~.
+
 *** TODO init: run the subcommands with the same binary
 
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]] runs whichever ~lilac~ is first on ~PATH~, and not the binary that

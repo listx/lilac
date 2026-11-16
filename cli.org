@@ -2324,14 +2324,19 @@ import Control.Monad.Trans.Cont
     callCC,
     evalContT,
   )
+import Data.List (stripPrefix)
 import Language.Haskell.TH (Exp, Q, runIO, stringE)
+import Language.Haskell.TH.Syntax (addDependentFile)
 import Relude
-  ( IO,
+  ( FilePath,
+    IO,
+    Maybe (Just, Nothing),
     MonadTrans,
     String,
     filter,
     fromMaybe,
     lift,
+    mapM_,
     not,
     null,
     pure,
@@ -2340,11 +2345,16 @@ import Relude
     (/=),
     (<$>),
     (=<<),
+    (||),
   )
+import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
+import System.FilePath ((</>))
+import System.IO (readFile')
 import System.Process (readProcess)
 
 <<f:lilacVersion>>
+<<f:gitHeadFiles>>
 <<f:getGitVersion>>
 <<f:tryLilacGitVersion>>
 <<f:tryLilacProjectRoot>>
@@ -2358,7 +2368,59 @@ calls [[f:getGitVersion]] where most of the heavy lifting happens.
 #+name: f:lilacVersion
 #+begin_src haskell
 lilacVersion :: Q Exp
-lilacVersion = stringE =<< runIO (filter (/= '\n') <$> getGitVersion)
+lilacVersion = do
+  mapM_ addDependentFile =<< runIO gitHeadFiles -- (ref:f:lilacVersion-addDependentFile)
+  stringE =<< runIO (filter (/= '\n') <$> getGitVersion)
+#+end_src
+
+GHC runs a Template Haskell splice only when it compiles the module with the
+splice in it (~bin/Main.hs~ for us), and it only compiles a module again when the
+module or something that it depends on has changed. A new commit is not such a
+change. So without help, a binary built with Cabal would keep the version of
+the commit at which ~bin/Main.hs~ last changed, along with a ~-dirty~ that may no
+longer be true. So we
+tell GHC that the splice depends on the files that say which commit ~HEAD~ is
+[[(f:lilacVersion-addDependentFile)]], with [[f:gitHeadFiles]]. When one of them
+has changed, GHC compiles ~bin/Main.hs~ again, and runs the splice again.
+
+This only helps when GHC gets to look at ~bin/Main.hs~ at all. Cabal decides on
+its own whether a package is up to date, from the source files that it knows
+about, and doesn't call GHC if none of them changed. So after a commit that
+changes no Haskell source, ~cabal build~ still says ~Up to date~, and the version
+is stale until the next change to some Haskell source of the executable or of
+the library.
+
+This doesn't notice a change to the working tree alone (which would add or
+remove the ~-dirty~ suffix), because there is no single file for that. Release
+builds don't need any of this, because Nix gives them ~LILAC_GIT_VERSION~ (see
+[[f:tryLilacGitVersion]]), and builds each one from scratch.
+
+[[f:gitHeadFiles]] gives ~.git/HEAD~. When ~HEAD~ is detached, as it is in a
+repository that Jujutsu shares with Git, this file names the commit directly.
+Otherwise it names a branch, such as ~ref: refs/heads/main~. In that case, the
+commit is in the file of the branch, so we give that file too, if it exists.
+Note that a branch can also live in ~.git/packed-refs~, until it moves again.
+Outside of a Git repository, or
+without ~LILAC_PROJECT_ROOT~, there is nothing to depend on.
+
+#+name: f:gitHeadFiles
+#+begin_src haskell
+gitHeadFiles :: IO [FilePath]
+gitHeadFiles = do
+  projectRoot <- getEnv "LILAC_PROJECT_ROOT"
+  let gitDir = projectRoot </> ".git"
+      headFile = gitDir </> "HEAD"
+  headExists <- doesFileExist headFile
+  if null projectRoot || not headExists
+    then pure []
+    else do
+      contents <- readFile' headFile
+      case stripPrefix "ref: " $ filter (/= '\n') contents of
+        Nothing -> pure [headFile]
+        Just ref -> do
+          let refFile = gitDir </> ref
+          refExists <- doesFileExist refFile
+          pure $ if refExists then [headFile, refFile] else [headFile]
 #+end_src
 
 In [[f:getGitVersion]] we use the continuation monad transformer to make the IO
