@@ -1074,12 +1074,21 @@ correctly inform Make that it won't need to run batch compilation again.
 The [[make:Build archive]] rule says we should rebuild ~lilac.larc~ if any of the
 object files are missing or newer than ~lilac.larc~.
 
+The objects are not the only inputs of ~lilac archive~, though. It also reads the
+project configuration. It then parses the bibliography and the CSL style that
+the configuration names, and stores them in the archive. So these files are
+prerequisites too [[(make:Build archive-inputs)]]. Without them, an edit to
+~bib.json~ alone would leave nothing for ~make weave~ to do. The site would then
+keep the old bibliography until some Org file changed. These extra prerequisites are not
+objects, so the recipe only passes the objects in ~$^~ to ~lilac archive~.
+
 #+name: make:Build archive
 #+begin_src makefile
 archive_file := lilac.larc
+archive_inputs := Lilac.toml bib.json csl-styles/ieee.csl # (ref:make:Build archive-inputs)
 
-$(archive_file): $(obj_files)
-	$(LILAC) archive $^ --out-file $@
+$(archive_file): $(obj_files) $(archive_inputs)
+	$(LILAC) archive $(filter %.lobj,$^) --out-file $@
 #+end_src
 
 In order to create the ~lilac.larc~ archive file of the entire Lilac project, for

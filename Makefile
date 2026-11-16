@@ -21,9 +21,10 @@ $(obj_files) &: $(org_files)
 	touch $(obj_files) #
 
 archive_file := lilac.larc
+archive_inputs := Lilac.toml bib.json csl-styles/ieee.csl #
 
-$(archive_file): $(obj_files)
-	$(LILAC) archive $^ --out-file $@
+$(archive_file): $(obj_files) $(archive_inputs)
+	$(LILAC) archive $(filter %.lobj,$^) --out-file $@
 
 test: tangle
 	cabal test --test-show-details=direct --test-option=--format=progress

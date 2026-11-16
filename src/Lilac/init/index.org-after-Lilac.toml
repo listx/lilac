@@ -26,8 +26,8 @@ $(obj_files) &: $(org_files)
 	lilac compile $?
 	touch $(obj_files)
 
-$(archive_file): $(obj_files)
-	lilac archive $^ --out-file $@
+$(archive_file): $(obj_files) Lilac.toml
+	lilac archive $(filter %.lobj,$^) --out-file $@
 
 tangle: $(archive_file)
 	lilac tangle $< --out-dir .
@@ -51,6 +51,11 @@ clean:
 
 <<git-orderfile-gitconfig>>
 #+end_src
+
+The archive depends on ~Lilac.toml~ as well as on the objects, because ~lilac
+archive~ reads it. If you set ~bibliography~ or ~citationStyle~ in ~Lilac.toml~, add
+those files to the prerequisites of the archive too, because ~lilac archive~ reads
+them and stores what it finds in the archive.
 
 * Git
 
