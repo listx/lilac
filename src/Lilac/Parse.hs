@@ -386,7 +386,6 @@ orgDocParser :: OrgParser OrgDoc
 orgDocParser = do
   _ <- optional skipNewlinesAndComments --
   (docOid, cslPath, bibPaths, meta) <- docMetaParser --
-  _ <- lilacExtensionsParser
   cells <- many cellParser
   failIfActiveRichBlock --
   MP.eof
@@ -474,7 +473,15 @@ docMetaParser :: OrgParser (OID, Maybe FilePath, [FilePath], Map Text Text)
 docMetaParser = do
   topLevelDrawerProps <- propertiesDrawerParser
   _ <- optional skipNewlinesAndComments
-  metaKVsList <- many $ lexeme docMetaEntryParser
+  metaKVsList <-
+    catMaybes
+      <$> many
+        ( lexeme
+            $ MP.choice
+              [ Nothing <$ lilacExtensionsParser, --
+                Just <$> docMetaEntryParser
+              ]
+        )
   let (bibPathsText, remainingKVs) = collectValsFor "bibliography" metaKVsList
       metaKVs = fromList remainingKVs
       bibPaths = map T.unpack bibPathsText
@@ -500,13 +507,11 @@ docMetaParser = do
       pure (oid, cslPath, bibPaths, topLevelDrawerProps <> metaKVs)
 
 lilacExtensionsParser :: OrgParser ()
-lilacExtensionsParser = do
-  void
-    . many
-    $ MP.choice
-      [ maxHeadingLevelParser,
-        maxListLevelParser
-      ]
+lilacExtensionsParser =
+  MP.choice
+    [ maxHeadingLevelParser,
+      maxListLevelParser
+    ]
 
 maxHeadingLevelParser :: OrgParser ()
 maxHeadingLevelParser = do

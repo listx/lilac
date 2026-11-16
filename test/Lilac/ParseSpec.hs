@@ -290,6 +290,30 @@ spec = do
       }
 
   shouldParseWithState
+    "0004-headings-extension-before-title"
+    ( ( nilOrgDoc
+          [ plainHeading 1 [1],
+            plainHeading 2 [1, 1],
+            plainHeading 3 [1, 1, 1],
+            plainHeading 4 [1, 1, 1, 1]
+          ]
+          []
+      )
+        { meta =
+            fromList
+              [ ("ID", "00000000-0000-0000-0000-000000000000"),
+                ("title", "T")
+              ]
+        }
+    )
+    defaultOrgParserState
+      { headingOidStack = take 4 $ repeat Nothing,
+        headingLevel = 4,
+        headingSectionNumber = [1, 1, 1, 1],
+        orgParserConf = L.defaultOrgParserConf {maxHeadingLevel = 4}
+      }
+
+  shouldParseWithState
     "0004-headings-unlimited"
     ( nilOrgDoc
         [ plainHeading 1 [1],

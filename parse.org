@@ -1226,7 +1226,6 @@ orgDocParser :: OrgParser OrgDoc
 orgDocParser = do
   _ <- optional skipNewlinesAndComments -- (ref:first-newlines-comments-skip)
   (docOid, cslPath, bibPaths, meta) <- docMetaParser -- (ref:doc-metadata-parsing)
-  _ <- lilacExtensionsParser
   cells <- many cellParser
   failIfActiveRichBlock -- (ref:f:orgDocParser-failIfActiveRichBlock)
   MP.eof
@@ -1430,7 +1429,11 @@ think we are expecting ~: ~ followed by a value when we encounter ~#+begin_src
 
 Similarly, we also do not parse any [[id:84edd33a-a146-4a46-ac0a-cd1c3d0926d3][Lilac extensions]]
 [[(avoidParsingLilacExtensions)]] because they can only be parsed by the
-[[f:lilacExtensionsParser]].
+[[f:lilacExtensionsParser]]. [[f:docMetaParser]] tries both parsers on every line of
+the document metadata [[(f:docMetaParser-lilacExtensionsParser)]], so a Lilac
+extension can come before, between, or after the other metadata lines. This
+matters because the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says to put a ~#+lilac_maxListLevel~ line next to
+~#+title~, so users can't be expected to know about a fixed order.
 
 We avoid parsing keys with a double underscore [[(avoid-double-underscores)]],
 because that's reserved for internal use by Lilac. Having the restriction at
@@ -1447,7 +1450,15 @@ docMetaParser :: OrgParser (OID, Maybe FilePath, [FilePath], Map Text Text)
 docMetaParser = do
   topLevelDrawerProps <- propertiesDrawerParser
   _ <- optional skipNewlinesAndComments
-  metaKVsList <- many $ lexeme docMetaEntryParser
+  metaKVsList <-
+    catMaybes
+      <$> many
+        ( lexeme
+            $ MP.choice
+              [ Nothing <$ lilacExtensionsParser, -- (ref:f:docMetaParser-lilacExtensionsParser)
+                Just <$> docMetaEntryParser
+              ]
+        )
   let (bibPathsText, remainingKVs) = collectValsFor "bibliography" metaKVsList
       metaKVs = fromList remainingKVs
       bibPaths = map T.unpack bibPathsText
@@ -1542,16 +1553,16 @@ defaultOrgParserConf =
 If you want to deviate from the defaults, you have to specify these in your
 top-level document metadata, for [[f:lilacExtensionsParser]] to pick up.
 
+[[f:lilacExtensionsParser]] parses a single Lilac extension.
+
 #+name: f:lilacExtensionsParser
 #+begin_src haskell
 lilacExtensionsParser :: OrgParser ()
-lilacExtensionsParser = do
-  void
-    . many
-    $ MP.choice
-      [ maxHeadingLevelParser,
-        maxListLevelParser
-      ]
+lilacExtensionsParser =
+  MP.choice
+    [ maxHeadingLevelParser,
+      maxListLevelParser
+    ]
 #+end_src
 
 The [[f:maxHeadingLevelParser]] resembles the [[f:docMetaEntryParser]], but the main
@@ -8298,6 +8309,46 @@ shouldParseWithState
       headingLevel = 12,
       headingSectionNumber = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
       orgParserConf = L.defaultOrgParserConf {maxHeadingLevel = 20}
+    }
+#+end_src
+
+A Lilac extension may come before the other document metadata.
+
+#+name: ti:0004-headings-extension-before-title
+#+header: :tangle test/Lilac/ParseSpec/0004-headings-extension-before-title
+#+begin_src org
+,#+lilac_maxHeadingLevel: 4
+,#+title: T
+,* 1
+,** 2
+,*** 3
+,**** 4
+#+end_src
+
+#+name: t:0004-headings-extension-before-title
+#+begin_src haskell
+shouldParseWithState
+  "0004-headings-extension-before-title"
+  ( ( nilOrgDoc
+        [ plainHeading 1 [1],
+          plainHeading 2 [1, 1],
+          plainHeading 3 [1, 1, 1],
+          plainHeading 4 [1, 1, 1, 1]
+        ]
+        []
+    )
+      { meta =
+          fromList
+            [ ("ID", "00000000-0000-0000-0000-000000000000"),
+              ("title", "T")
+            ]
+      }
+  )
+  defaultOrgParserState
+    { headingOidStack = take 4 $ repeat Nothing,
+      headingLevel = 4,
+      headingSectionNumber = [1, 1, 1, 1],
+      orgParserConf = L.defaultOrgParserConf {maxHeadingLevel = 4}
     }
 #+end_src
 
@@ -15338,6 +15389,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-properties-drawer-clash>>
 <<t:0004-headings>>
 <<t:0004-headings-20>>
+<<t:0004-headings-extension-before-title>>
 <<t:0004-headings-unlimited>>
 <<t:0004-headings-limited>>
 <<t:0004-headings-prohibited>>
