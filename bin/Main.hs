@@ -79,6 +79,7 @@ import Lilac.Types
         archive,
         citeprocResult,
         citeprocResults,
+        hasFavicon,
         originObjectPath,
         projectConf,
         rootRelativePrefix
@@ -752,6 +753,8 @@ lilacWeave globalOpts weaveOpts = do
       rootRelativePrefix <-
         encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
       putStrLn $ "Weaving " <> fp
+      hasFavicon <- --
+        D.doesFileExist $ P.combine outDir (P.unsafeEncodeUtf "favicon.png")
       citeprocResults <- --
         M.fromList
           <$> mapConcurrently
@@ -762,7 +765,7 @@ lilacWeave globalOpts weaveOpts = do
       pages <-
         mapConcurrently --
           ( uncurry
-              $ weavePage projectConf outDir' rootRelativePrefix archive citeprocResults
+              $ weavePage projectConf outDir' rootRelativePrefix archive citeprocResults hasFavicon
           )
           . M.toList
           $ M.intersectionWith (,) archive.objects citeprocResults
@@ -787,10 +790,11 @@ weavePage ::
   GPath ->
   Archive ->
   Map GPath (CP.Result Prose) ->
+  Bool ->
   GPath ->
   (Object, CP.Result Prose) ->
   IO (FilePath, P.OsPath, Text)
-weavePage projectConf outDir rootRelativePrefix archive citeprocResults objPath (obj, result) = do
+weavePage projectConf outDir rootRelativePrefix archive citeprocResults hasFavicon objPath (obj, result) = do
   let fp = decodeGPath objPath
       ext = P.unsafeEncodeUtf "html"
       outPath = P.replaceExtension (P.unsafeEncodeUtf fp) ext
@@ -804,7 +808,8 @@ weavePage projectConf outDir rootRelativePrefix archive citeprocResults objPath 
             originObjectPath = objPath,
             rootRelativePrefix = rootRelativePrefix,
             citeprocResult = result,
-            citeprocResults = citeprocResults
+            citeprocResults = citeprocResults,
+            hasFavicon = hasFavicon
           }
   html <- evaluate . LW.renderAsText weaveConf $ LW.weaveObject obj --
   pure (fp, P.combine outDirOsPath outPath, html)

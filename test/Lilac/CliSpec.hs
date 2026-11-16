@@ -123,6 +123,16 @@ spec = around withProject $ do
         ["weave", "project.larc", "--out-dir", "full", "--write-css", "--write-js"]
       doesDirectoryExist (dir </> "full" </> "css") `shouldReturn` True
       doesDirectoryExist (dir </> "full" </> "js") `shouldReturn` True
+    it "links to the favicon only if there is one" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      withoutIcon <- readFileBS (dir </> "out" </> "foo.html")
+      (decodeUtf8 withoutIcon :: String) `shouldNotContain` "favicon.png"
+      writeFileText (dir </> "out" </> "favicon.png") ""
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      withIcon <- readFileBS (dir </> "out" </> "foo.html")
+      (decodeUtf8 withIcon :: String) `shouldContain` "favicon.png"
 
   describe "lilac lint" $ do
     it "passes when Git tracks every tangled file" $ \dir -> do

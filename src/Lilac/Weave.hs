@@ -177,6 +177,7 @@ import Lilac.Types
       ( archive,
         citeprocResult,
         citeprocResults,
+        hasFavicon,
         originObjectPath,
         projectConf,
         rootRelativePrefix
@@ -383,8 +384,9 @@ weaveObject object = doctypehtml_ $ do
     cssPath <- getRootRelativePath "css/default.css" --
     link_ [rel_ "stylesheet", href_ cssPath]
 
-    faviconPath <- getRootRelativePath "favicon.png"
-    link_ [rel_ "shortcut icon", type_ "image/png", href_ faviconPath]
+    when weaveConf.hasFavicon $ do
+      faviconPath <- getRootRelativePath "favicon.png"
+      link_ [rel_ "shortcut icon", type_ "image/png", href_ faviconPath]
     let onlyLocalImports'
           | Just htmlHead <- weaveConf.projectConf.htmlHead =
               htmlHead.onlyLocalImports

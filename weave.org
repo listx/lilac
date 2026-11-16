@@ -226,6 +226,7 @@ import Lilac.Types
       ( archive,
         citeprocResult,
         citeprocResults,
+        hasFavicon,
         originObjectPath,
         projectConf,
         rootRelativePrefix
@@ -541,7 +542,8 @@ data WeaveConf = WeaveConf
     originObjectPath :: GPath, -- (ref:data:WeaveConf-originObjectPath)
     rootRelativePrefix :: GPath,
     citeprocResult :: CP.Result Prose, -- (ref:data:WeaveConf-citeprocResult)
-    citeprocResults :: Map GPath (CP.Result Prose) -- (ref:data:WeaveConf-citeprocResults)
+    citeprocResults :: Map GPath (CP.Result Prose), -- (ref:data:WeaveConf-citeprocResults)
+    hasFavicon :: Bool -- (ref:data:WeaveConf-hasFavicon)
   }
 #+end_src
 
@@ -1294,12 +1296,17 @@ getRootRelativePath path = do
 
 The favicon path is hardcoded to be at the root of the site, like the CSS and JS
 (see [[f:getRootRelativePath]]). It's up to the user whether they want to have one
-or not (and if they want one, it has to be ~favicon.png~).
+or not (and if they want one, it has to be ~favicon.png~). We only link to it if
+there is one ([[(data:WeaveConf-hasFavicon)]]), because otherwise every page would
+ask for a file that isn't there, and the browser would get a 404 each time.
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] looks for ~favicon.png~ in its ~--out-dir~, so the file has to
+be there before weaving.
 
 #+name: load-favicon
 #+begin_src haskell
-faviconPath <- getRootRelativePath "favicon.png"
-link_ [rel_ "shortcut icon", type_ "image/png", href_ faviconPath]
+when weaveConf.hasFavicon $ do
+  faviconPath <- getRootRelativePath "favicon.png"
+  link_ [rel_ "shortcut icon", type_ "image/png", href_ faviconPath]
 #+end_src
 
 *** Fonts
@@ -2850,7 +2857,8 @@ describe "0306-root-relative-prefix" $ do
                 originObjectPath = path,
                 rootRelativePrefix = GPath "/docs",
                 citeprocResult = CP.Result [] [] [],
-                citeprocResults = mempty
+                citeprocResults = mempty,
+                hasFavicon = False
               }
           woven = LW.renderAsText weaveConf $ LW.weaveObject obj
           bPath :: String
@@ -7915,6 +7923,7 @@ import Lilac.Types
         archive,
         citeprocResult,
         citeprocResults,
+        hasFavicon,
         originObjectPath,
         projectConf,
         rootRelativePrefix
@@ -8024,7 +8033,8 @@ getWovenFromPath path = do
                     originObjectPath = inputOrgFileGPath,
                     rootRelativePrefix = GPath "/",
                     citeprocResult = result,
-                    citeprocResults = mempty
+                    citeprocResults = mempty,
+                    hasFavicon = False
                   }
           pure
             . Right

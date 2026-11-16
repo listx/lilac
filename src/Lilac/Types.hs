@@ -747,7 +747,8 @@ data WeaveConf = WeaveConf
     originObjectPath :: GPath, --
     rootRelativePrefix :: GPath,
     citeprocResult :: CP.Result Prose, --
-    citeprocResults :: Map GPath (CP.Result Prose) --
+    citeprocResults :: Map GPath (CP.Result Prose), --
+    hasFavicon :: Bool --
   }
 
 type Object :: Type
