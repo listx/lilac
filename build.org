@@ -483,6 +483,7 @@ cabal.project.local
 dist-newstyle
 orgdoc.json
 result*
+target/
 ,*~
 ,*.css
 ,*.html
@@ -1675,6 +1676,9 @@ PAGES_REMOTE ?= $(shell git remote get-url $$(git config branch.main.remote) || 
 PAGES_GIT_NAME  ?= $(or $(shell git config user.name),pages-publisher)
 PAGES_GIT_EMAIL ?= $(or $(shell git config user.email),pages-publisher@localhost)
 
+woven_pages = $(patsubst ./%.org,%.html,$(org_files))
+stale_pages = $(filter-out $(woven_pages),$(patsubst site/%,%,$(shell find site -name '*.html' -not -path 'site/js/*' -not -path 'site/vendor/*' 2>/dev/null)))
+
 publish: $(archive_file) weave $(vendored)
 	@test -d site/.git || { echo >&2 "site/.git is missing; run: git -C site init -b $(PAGES_BRANCH)"; exit 1; } # (ref:make:Publish-site-git)
 	@cmp -s site/js/lilac.js lilac.js.injectme || { echo >&2 "site/js/lilac.js is not the production build; run: make prod-cljs"; exit 1; } # (ref:make:Publish-prod-js)
@@ -1684,6 +1688,7 @@ publish: $(archive_file) weave $(vendored)
 	echo $(PAGES_DOMAIN) > site/CNAME
 	cd site && \
 		git add -A && \
+		git rm -r -q --cached --ignore-unmatch -- js/cljs-dev js/cljs-prod $(stale_pages) && \
 		{ git diff --cached --quiet || \
 			git -c user.name="$(PAGES_GIT_NAME)" -c user.email="$(PAGES_GIT_EMAIL)" \
 			commit -q -m "update"; } && \
@@ -1692,6 +1697,27 @@ publish: $(archive_file) weave $(vendored)
 #+end_src
 
 The published site is made up of the woven contents plus the vendored assets.
+
+The recipe adds everything in ~site~ with ~git add -A~, and then takes back what
+doesn't belong there:
+
+  - ~js/cljs-dev~, the development build of the JavaScript from Figwheel (see
+    [[id:783de6bf-e36b-4c9e-a405-2a86d0897795::cfg:lilac-fe-build][cfg:lilac-fe-build]]), which is only there on a workstation. The pages
+    only need ~js/lilac.js~.
+
+  - ~js/cljs-prod~, where the production build used to keep its intermediate
+    files, before it moved them out of ~site~ (see
+    [[id:7e6758c8-a642-4cfa-9e03-498163d6ce68::cfg:lilac-fe-build-prod][cfg:lilac-fe-build-prod]]). An older ~site~ may still have it.
+
+  - The pages of documents that were renamed or deleted. ~lilac weave~ only
+    writes pages, and never removes one, so these stay in ~site~. ~stale_pages~
+    lists the HTML files in ~site~ that don't come from one of the ~org_files~
+    (see [[make:Org files]]).
+
+These files stay in ~site~, so that ~make publish~ doesn't get in the way of a
+Figwheel session. ~git rm --cached~ only leaves them out of the published commit.
+In CI, ~site~ starts from a fresh checkout, so only ~js/cljs-prod~ ever came up
+there.
 
 The recipe runs ~git add -A~, ~git commit~, and ~git push -f~ inside ~site~, which is
 meant to be a Git repository of its own (CI makes one with ~git -C site init~).

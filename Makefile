@@ -65,6 +65,9 @@ PAGES_REMOTE ?= $(shell git remote get-url $$(git config branch.main.remote) || 
 PAGES_GIT_NAME  ?= $(or $(shell git config user.name),pages-publisher)
 PAGES_GIT_EMAIL ?= $(or $(shell git config user.email),pages-publisher@localhost)
 
+woven_pages = $(patsubst ./%.org,%.html,$(org_files))
+stale_pages = $(filter-out $(woven_pages),$(patsubst site/%,%,$(shell find site -name '*.html' -not -path 'site/js/*' -not -path 'site/vendor/*' 2>/dev/null)))
+
 publish: $(archive_file) weave $(vendored)
 	@test -d site/.git || { echo >&2 "site/.git is missing; run: git -C site init -b $(PAGES_BRANCH)"; exit 1; } #
 	@cmp -s site/js/lilac.js lilac.js.injectme || { echo >&2 "site/js/lilac.js is not the production build; run: make prod-cljs"; exit 1; } #
@@ -74,6 +77,7 @@ publish: $(archive_file) weave $(vendored)
 	echo $(PAGES_DOMAIN) > site/CNAME
 	cd site && \
 		git add -A && \
+		git rm -r -q --cached --ignore-unmatch -- js/cljs-dev js/cljs-prod $(stale_pages) && \
 		{ git diff --cached --quiet || \
 			git -c user.name="$(PAGES_GIT_NAME)" -c user.email="$(PAGES_GIT_EMAIL)" \
 			commit -q -m "update"; } && \

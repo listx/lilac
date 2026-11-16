@@ -184,9 +184,16 @@ file.
 {:main lilac.core
  :optimizations :advanced
  :output-to "site/js/lilac.js"
- :output-dir "site/js/cljs-prod"
- :asset-path "site/js/cljs-prod"}
+ :output-dir "target/cljs-prod"} ; (ref:cfg:lilac-fe-build-prod-output-dir)
 #+end_src
+
+The pages only need the ~:output-to~ file. The compiler also writes the
+JavaScript of each namespace (and some of its own state) to ~:output-dir~
+[[(cfg:lilac-fe-build-prod-output-dir)]], which it reads again on the next build.
+We keep that directory out of ~site~, because [[id:4f0fc50e-b528-4d6e-82b4-4cd1c8c8881e::make:Publish][make:Publish]] publishes whatever
+is in ~site~. Git also ignores the directory (see [[id:fd28007a-3f93-4393-979b-30b0d18416ff::.gitignore][.gitignore]]). There is no
+~:asset-path~ either, because a page only loads other files with it in a build
+without optimizations.
 
 You can run it like this:
 
