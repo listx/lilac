@@ -7,7 +7,7 @@ import Control.Concurrent.STM
   ( newBroadcastTChanIO,
     newTVarIO,
   )
-import Control.Exception (SomeException, catch, evaluate, finally)
+import Control.Exception (SomeException, catch, evaluate, finally, throwIO)
 import Data.Aeson (FromJSON, ToJSON, eitherDecodeStrictText, encodeFile)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
@@ -105,6 +105,7 @@ import Network.Wai.Application.Static (defaultFileServerSettings, staticApp)
 import Network.Wai.Handler.Warp
   ( defaultSettings,
     runSettings,
+    setBeforeMainLoop,
     setHost,
     setPort,
   )
@@ -172,6 +173,7 @@ import Relude
     maybe,
     mempty,
     newEmptyMVar,
+    newIORef,
     newMVar,
     not,
     null,
@@ -182,6 +184,7 @@ import Relude
     putStr,
     putStrLn,
     putTextLn,
+    readIORef,
     readMaybe,
     reverse,
     runStateT,
@@ -195,6 +198,7 @@ import Relude
     uncurry,
     unless,
     when,
+    writeIORef,
     ($),
     (&&),
     (+),
@@ -215,6 +219,7 @@ import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
 import System.FilePath (normalise)
+import System.IO.Error (IOError, isAlreadyInUseError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
 import System.Process.Typed (proc, readProcessStdout, readProcessStdout_)
@@ -796,16 +801,17 @@ lilacServe globalOpts serveOpts = do
         logLock
         globalOpts.verbose
       `catch` \(e :: SomeException) -> throwTo mainThread e --
-  putTextLn
-    $ "Serving Lilac at http://"
-    <> serveOpts.host
-    <> ":"
-    <> show serveOpts.port
-  putTextLn "Press Ctrl-C to shut down."
+  serving <- newIORef False
 
-  let settings =
-        setHost (fromString $ toString serveOpts.host) --
+  let address = serveOpts.host <> ":" <> show serveOpts.port
+      settings =
+        setBeforeMainLoop announce --
+          . setHost (fromString $ toString serveOpts.host) --
           $ setPort serveOpts.port defaultSettings
+      announce = do
+        writeIORef serving True
+        putTextLn $ "Serving Lilac at http://" <> address
+        putTextLn "Press Ctrl-C to shut down."
       server =
         liveReloadMiddleware
           targetDir
@@ -814,13 +820,25 @@ lilacServe globalOpts serveOpts = do
           globalOpts.verbose
           $ staticApp (defaultFileServerSettings targetDir)
       teardown = do
-        putTextLn "\nLilac server has stopped."
+        wasServing <- readIORef serving
+        when wasServing $ putTextLn "\nLilac server has stopped."
         putMVar shutdownSignal ()
         takeMVar fsWatcherDone
-        putTextLn "Bye!"
+        when wasServing $ putTextLn "Bye!"
+      portInUse :: IOError -> IO ()
+      portInUse e
+        | isAlreadyInUseError e =
+            die
+              . toString
+              $ "cannot serve at "
+              <> address
+              <> ": the port is already in use (choose another one with --port)"
+        | otherwise = throwIO e
 
-  runSettings settings server --
-    `finally` teardown --
+  ( runSettings settings server --
+      `finally` teardown --
+    )
+    `catch` portInUse --
 
 lilacInit :: GlobalOpts -> InitOpts -> IO ()
 lilacInit globalOpts initOpts = do
