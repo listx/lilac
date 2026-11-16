@@ -207,7 +207,7 @@ import Relude
 import Relude.Extra.Map (lookup)
 import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
-import System.Environment (lookupEnv)
+import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (die, exitFailure)
 import System.FilePath (normalise)
 import System.OsPath (OsPath)
@@ -900,9 +900,10 @@ mkIndexOrg initOpts uuid =
 
 bootstrapLilac :: InitOpts -> IO ()
 bootstrapLilac initOpts = do
+  self <- getExecutablePath --
   let runLilac :: [String] -> IO ()
       runLilac args = do
-        outputLBS <- readProcessStdout_ $ proc "lilac" args
+        outputLBS <- readProcessStdout_ $ proc self args
         putLBS outputLBS
   runLilac ["compile", "index.org"]
   runLilac ["archive", "index.lobj", "--out-file", "hello-world.larc"]
@@ -910,7 +911,7 @@ bootstrapLilac initOpts = do
   when initOpts.onlyLocalImports $ do
     putLBS =<< readProcessStdout_ (proc "bash" ["vendor-mathjax.sh"])
     putLBS =<< readProcessStdout_ (proc "bash" ["vendor-source-fonts.sh"])
-  putLBS =<< readProcessStdout_ (proc "make" ["tangle", "weave"]) --
+  putLBS =<< readProcessStdout_ (proc "make" ["LILAC=" <> self, "tangle", "weave"]) --
   putTextLn
     "Done. Run `git add` on the generated files, and then run `make` to tangle, weave, and lint."
 

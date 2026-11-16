@@ -12,6 +12,8 @@ Lilac.
 #+name: Makefile
 #+header: :tangle Makefile
 #+begin_src makefile
+LILAC ?= lilac
+
 org_files = \
 	index.org
 
@@ -23,24 +25,24 @@ all: tangle weave lint
 .PHONY: all
 
 $(obj_files) &: $(org_files)
-	lilac compile $?
+	$(LILAC) compile $?
 	touch $(obj_files)
 
 $(archive_file): $(obj_files) Lilac.toml
-	lilac archive $(filter %.lobj,$^) --out-file $@
+	$(LILAC) archive $(filter %.lobj,$^) --out-file $@
 
 tangle: $(archive_file)
-	lilac tangle $< --out-dir .
+	$(LILAC) tangle $< --out-dir .
 	touch tangle
 
 weave: $(archive_file) tangle
-	lilac weave $< --out-dir site --write-css --write-js
+	$(LILAC) weave $< --out-dir site --write-css --write-js
 	rm -rf site/vendor
 	if [ -d vendor ]; then cp -r vendor site; fi
 	touch weave
 
 lint: $(archive_file) tangle
-	lilac lint $<
+	$(LILAC) lint $<
 	touch lint
 
 clean:

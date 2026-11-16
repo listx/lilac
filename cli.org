@@ -227,7 +227,7 @@ import Relude
 import Relude.Extra.Map (lookup)
 import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
-import System.Environment (lookupEnv)
+import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (die, exitFailure)
 import System.FilePath (normalise)
 import System.OsPath (OsPath)
@@ -1824,9 +1824,10 @@ out of the ~index.org~ file (which is from [[text:index.org]]).
 #+begin_src haskell
 bootstrapLilac :: InitOpts -> IO ()
 bootstrapLilac initOpts = do
+  self <- getExecutablePath -- (ref:f:bootstrapLilac-self)
   let runLilac :: [String] -> IO ()
       runLilac args = do
-        outputLBS <- readProcessStdout_ $ proc "lilac" args
+        outputLBS <- readProcessStdout_ $ proc self args
         putLBS outputLBS
   runLilac ["compile", "index.org"]
   runLilac ["archive", "index.lobj", "--out-file", "hello-world.larc"]
@@ -1834,10 +1835,16 @@ bootstrapLilac initOpts = do
   when initOpts.onlyLocalImports $ do
     putLBS =<< readProcessStdout_ (proc "bash" ["vendor-mathjax.sh"])
     putLBS =<< readProcessStdout_ (proc "bash" ["vendor-source-fonts.sh"])
-  putLBS =<< readProcessStdout_ (proc "make" ["tangle", "weave"]) -- (ref:f:bootstrapLilac-make)
+  putLBS =<< readProcessStdout_ (proc "make" ["LILAC=" <> self, "tangle", "weave"]) -- (ref:f:bootstrapLilac-make)
   putTextLn
     "Done. Run `git add` on the generated files, and then run `make` to tangle, weave, and lint."
 #+end_src
+
+We run the subcommands with the binary that is running ~lilac init~
+[[(f:bootstrapLilac-self)]], and pass it on to ~make~ in ~LILAC~ too, so that all of
+the generated files come from one version of Lilac. The first ~lilac~ on ~PATH~
+could be another version, or there could be none at all, if the binary was
+started by its path (as in ~result/bin/lilac init~).
 
 We call ~make~ [[(f:bootstrapLilac-make)]] with only the ~tangle~ and ~weave~ targets,
 and not the default ~all~ target. That target also runs ~lint~, which fails in a
@@ -1943,6 +1950,8 @@ Lilac.
 ,#+name: Makefile
 ,#+header: :tangle Makefile
 ,#+begin_src makefile
+LILAC ?= lilac
+
 org_files = \
 	index.org
 
@@ -1954,24 +1963,24 @@ all: tangle weave lint
 .PHONY: all
 
 $(obj_files) &: $(org_files)
-	lilac compile $?
+	$(LILAC) compile $?
 	touch $(obj_files)
 
 $(archive_file): $(obj_files) Lilac.toml
-	lilac archive $(filter %.lobj,$^) --out-file $@
+	$(LILAC) archive $(filter %.lobj,$^) --out-file $@
 
 tangle: $(archive_file)
-	lilac tangle $< --out-dir .
+	$(LILAC) tangle $< --out-dir .
 	touch tangle
 
 weave: $(archive_file) tangle
-	lilac weave $< --out-dir site --write-css --write-js
+	$(LILAC) weave $< --out-dir site --write-css --write-js
 	rm -rf site/vendor
 	if [ -d vendor ]; then cp -r vendor site; fi
 	touch weave
 
 lint: $(archive_file) tangle
-	lilac lint $<
+	$(LILAC) lint $<
 	touch lint
 
 clean:
