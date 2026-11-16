@@ -2092,6 +2092,8 @@ MAIN_PACKAGE="mathjax"
 FONT_PACKAGE="mathjax-newcm-font"
 VERSION="4.1.2"
 
+<<sh:check_sha256>>
+
 mkdir -p vendor
 pushd vendor
 
@@ -2100,18 +2102,22 @@ download_tarball()
 	local package
 	local version
 	local url_prefix
+	local sha256
 	local tarball
 	package="${1:-}"
 	version="${2:-}"
 	tarball="${package}-${version}.tgz"
 	url_prefix="${3:-}"
+	sha256="${4:-}"
 
-	if [[ -d "${package}" ]]; then
-		echo "${package} directory already exists; skipping"
+	if grep -qF "\"version\": \"${version}\"" "${package}/package.json" 2>/dev/null; then # (ref:vendor-mathjax-skip)
+		echo "${package} ${version} already exists; skipping"
 		return 0
 	fi
 
-	curl -OL "${url_prefix}/-/${tarball}"
+	curl -fOL "${url_prefix}/-/${tarball}"
+	check_sha256 "${tarball}" "${sha256}" # (ref:vendor-mathjax-check)
+	rm -rf -- "${package}" package
 	tar xzvf "${tarball}"
 	mv package "${package}"
 	rm "${tarball}"
@@ -2120,16 +2126,49 @@ download_tarball()
 download_tarball \
 	"${MAIN_PACKAGE}" \
 	"${VERSION}" \
-	"https://registry.npmjs.org/mathjax"
+	"https://registry.npmjs.org/mathjax" \
+	2a5290bab9a1979e71027fcf7f77b99da32d38174d7d0f7a902d18de210a5192
 download_tarball \
 	"${FONT_PACKAGE}" \
 	"${VERSION}" \
-	"https://registry.npmjs.org/@mathjax/${FONT_PACKAGE}"
+	"https://registry.npmjs.org/@mathjax/${FONT_PACKAGE}" \
+	b3cea0209e6b602592a1584129ba464d5888ee809a3964f07bd3fa00cedaee60
 #+end_src
 
-~download_tarball~ skips a package whose directory already exists, so that you
-can run the script again. You may need to do that if the second download
-failed, for example.
+~download_tarball~ skips a package that is already there in the right version
+[[(vendor-mathjax-skip)]], so that you can run the script again. You may need to
+do that if the second download failed, for example. It looks for the version in the ~package.json~ of
+the package. Otherwise it replaces the package, so that a change to ~VERSION~
+takes effect without having to delete the ~vendor~ directory first.
+
+We compare each tarball with a known SHA-256 hash before unpacking it
+[[(vendor-mathjax-check)]], with [[sh:check_sha256]]. So a download that went wrong, or
+a tarball that someone changed on the way, stops the script instead of ending up
+on every page of the site. The hashes are those of the tarballs of version
+4.1.2, which match the ~sha512~ integrity hashes that the npm registry publishes
+for them. If you change ~VERSION~, update them too. ~curl -f~ makes ~curl~ fail for
+an HTTP error, instead of saving the error page under the name of the tarball.
+
+#+name: sh:check_sha256
+#+begin_src bash
+check_sha256()
+{
+	local file="${1}"
+	local expected="${2}"
+	local actual
+	if command -v sha256sum >/dev/null; then
+		actual="$(sha256sum "${file}" | cut -d' ' -f1)"
+	else
+		actual="$(shasum -a 256 "${file}" | cut -d' ' -f1)" # (ref:check_sha256-shasum)
+	fi
+	if [[ "${actual}" != "${expected}" ]]; then
+		echo >&2 "${file}: expected SHA-256 ${expected}, got ${actual}"
+		return 1
+	fi
+}
+#+end_src
+
+macOS has no ~sha256sum~, but it has ~shasum~ [[(check_sha256-shasum)]].
 
 *** Source family of fonts
 :PROPERTIES:
@@ -2165,22 +2204,40 @@ url_sans="https://raw.githubusercontent.com/adobe-fonts/source-sans/3.052R"
 url_serif="https://raw.githubusercontent.com/adobe-fonts/source-serif/4.005R"
 url_code="https://raw.githubusercontent.com/adobe-fonts/source-code-pro/2.042R-u%2F1.062R-i%2F1.026R-vf"
 
+<<sh:check_sha256>>
+
+download()
+{
+	curl -fOL "${1}"
+	check_sha256 "$(basename "${1}")" "${2}"
+}
+
 mkdir -p vendor/source-fonts
 pushd vendor/source-fonts
 
-curl -OL "${url_sans}/WOFF2/VF/SourceSans3VF-Italic.otf.woff2"
-curl -OL "${url_sans}/WOFF2/VF/SourceSans3VF-Upright.otf.woff2"
+download "${url_sans}/WOFF2/VF/SourceSans3VF-Italic.otf.woff2" \
+	2cac627e742dec5b6fa73a0ad243a97e189c362ea11ae85c22b2e52b214d00a3
+download "${url_sans}/WOFF2/VF/SourceSans3VF-Upright.otf.woff2" \
+	f9e4eac0e8f8ffdae91cf6eff3962b96e81417cba5c728bc1c89efe9510e7653
 
-curl -OL "${url_serif}/WOFF2/VAR/SourceSerif4Variable-Italic.otf.woff2"
-curl -OL "${url_serif}/WOFF2/VAR/SourceSerif4Variable-Roman.otf.woff2"
+download "${url_serif}/WOFF2/VAR/SourceSerif4Variable-Italic.otf.woff2" \
+	da0aa4649d3a48d10809ee4c55099abe797653abfceda94abd31b2f42a3e0f0f
+download "${url_serif}/WOFF2/VAR/SourceSerif4Variable-Roman.otf.woff2" \
+	f146ee102dddcc5bc7a2cf4af5bcf129832195941b92bd0a512626f390688c1e
 
-curl -OL "${url_code}/WOFF2/VF/SourceCodeVF-Italic.otf.woff2"
-curl -OL "${url_code}/WOFF2/VF/SourceCodeVF-Upright.otf.woff2"
+download "${url_code}/WOFF2/VF/SourceCodeVF-Italic.otf.woff2" \
+	abfb4e6c65ac8c669dbb5dbc1cf0701e1b1ea97c453c0d80f76c3544439ead2d
+download "${url_code}/WOFF2/VF/SourceCodeVF-Upright.otf.woff2" \
+	32a6d848b6ab7ed47ccdcfb84ab182faa333ce44afed8a470b59e1eda846895c
 
 cat <<EOF >source-fonts.css
 <<text:source-fonts.css>>
 EOF
 #+end_src
+
+As with MathJax, we check each font against its SHA-256 hash after downloading
+it, with [[sh:check_sha256]]. These are the hashes of the fonts at the release tags
+in the URLs above.
 
 Having [[text:source-fonts.css]] as a separate block gives us syntax highlighting.
 
