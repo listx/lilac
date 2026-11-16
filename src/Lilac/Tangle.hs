@@ -6,12 +6,12 @@ import Lilac.Types
     BToken (BTokenLinkTarget, BTokenPadding, BTokenString),
     Block (body, meta),
     Cell (CBlock),
-    LCI (unLCI),
     LinkOid (name),
     LinkTarget (LinkTargetLineLabel, LinkTargetOid),
-    Object (orgDoc, symbols),
+    Object (orgDoc),
     OrgDoc (cells),
     gciToObjCell,
+    getTangledBlocks,
   )
 import Relude
   ( Bool (False, True),
@@ -19,7 +19,6 @@ import Relude
     Maybe (Just),
     String,
     Text,
-    concat,
     fmap,
     foldl',
     foldlM,
@@ -32,7 +31,6 @@ import Relude
     reverse,
     show,
     when,
-    (!!?),
     ($),
     (&&),
     (.),
@@ -40,7 +38,7 @@ import Relude
     (<>),
     (==),
   )
-import Relude.Extra.Map (lookup)
+import Relude.Extra.Map (elems, lookup)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
 
@@ -49,19 +47,11 @@ expandRootBlocks archive outDir =
   mapM (expandRootBlock archive) rootBlocks
   where
     rootBlocks =
-      concat $ foldl' getRootBlocksFromObject [] archive.objects
-    getRootBlocksFromObject ::
-      [[(OsPath, Block)]] ->
-      Object ->
-      [[(OsPath, Block)]]
-    getRootBlocksFromObject acc object =
-      foldl' (getRootBlock object.orgDoc.cells) [] object.symbols : acc
-    getRootBlock cells acc lci --
-      | Just (CBlock b) <- cells !!? lci.unLCI,
-        Just tPath <- lookup "tangle" b.meta,
-        Just tOsPath <- P.encodeUtf $ T.unpack tPath =
-          (P.combine outDir tOsPath, b) : acc
-      | otherwise = acc
+      [ (P.combine outDir tOsPath, b)
+      | object <- elems archive.objects,
+        (tPath, b) <- getTangledBlocks object.orgDoc.cells, --
+        Just tOsPath <- [P.encodeUtf $ T.unpack tPath]
+      ]
 
 expandRootBlock :: Archive -> (OsPath, Block) -> Either String (OsPath, Text)
 expandRootBlock archive (tanglePath, rootBlock) = do
