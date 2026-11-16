@@ -176,6 +176,7 @@ import Lilac.Types
     WeaveConf
       ( archive,
         citeprocResult,
+        citeprocResults,
         originObjectPath,
         projectConf,
         rootRelativePrefix
@@ -1794,9 +1795,23 @@ weaveCollectedGlossaryTerm (lciPair@(lciStart, _), objPath) = do
                             style = styleMaskFrom []
                           }
                     ]
-            weaveProse glossaryTerm.definition
-            weaveRemainingGlossaryDefinition lciPair extObj.orgDoc.cells
+            let externalConf =
+                  weaveConf
+                    { citeprocResult =
+                        lookupDefault (CP.Result [] [] []) objPath weaveConf.citeprocResults
+                    }
+            toHtmlRaw
+              . pointPageAnchorsTo (T.takeWhile (/= '#') externalLinkAnchor) --
+              . renderAsText externalConf --
+              $ do
+                weaveProse glossaryTerm.definition
+                weaveRemainingGlossaryDefinition lciPair extObj.orgDoc.cells
     | otherwise -> toHtml @Text "error: glossary term processing error"
+
+pointPageAnchorsTo :: Text -> Text -> Text
+pointPageAnchorsTo docPath =
+  T.replace "href=\"#ref-" ("href=\"" <> docPath <> "#ref-")
+    . T.replace "href=\"#footnote-" ("href=\"" <> docPath <> "#footnote-")
 
 weaveRemainingGlossaryDefinition :: (LCI, LCI) -> [Cell] -> HtmlWeaver ()
 weaveRemainingGlossaryDefinition (lciStart, lciEnd) cells = do

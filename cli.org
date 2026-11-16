@@ -20,6 +20,7 @@ The boilerplate involves [[id:ce9af5ef-6559-4ffb-82c1-a439214eda6d][option handl
 #+begin_src haskell
 module Main (main) where
 
+import Citeproc qualified as CP
 import Control.Concurrent (forkIO, myThreadId, throwTo)
 import Control.Concurrent.Async (mapConcurrently, mapConcurrently_)
 import Control.Concurrent.STM
@@ -71,6 +72,7 @@ import Lilac.Types
         repo,
         version
       ),
+    Prose,
     RawProjectConf
       ( bibliography,
         citationStyle,
@@ -96,6 +98,7 @@ import Lilac.Types
       ( WeaveConf,
         archive,
         citeprocResult,
+        citeprocResults,
         originObjectPath,
         projectConf,
         rootRelativePrefix
@@ -163,6 +166,7 @@ import Relude
     IO,
     Int,
     LByteString,
+    Map,
     Maybe (Just, Nothing),
     MonadFail,
     String,
@@ -1399,10 +1403,20 @@ lilacWeave globalOpts weaveOpts = do
       rootRelativePrefix <-
         encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
       putStrLn $ "Weaving " <> fp
+      citeprocResults <- -- (ref:f:lilacWeave-citeprocResults)
+        M.fromList
+          <$> mapConcurrently
+            ( \(objPath, obj) ->
+                (objPath,) <$> LW.prepareCitations projectConf objPath obj archive
+            )
+            (M.toList archive.objects)
       pages <-
         mapConcurrently -- (ref:f:lilacWeave-mapConcurrently)
-          (uncurry $ weavePage projectConf outDir' rootRelativePrefix archive)
-          $ M.toList archive.objects
+          ( uncurry
+              $ weavePage projectConf outDir' rootRelativePrefix archive citeprocResults
+          )
+          . M.toList
+          $ M.intersectionWith (,) archive.objects citeprocResults
       let duplicates =
             [ "  " <> pageFp <> ": " <> T.unpack htmlId
             | (pageFp, _, html) <- pages,
@@ -1431,14 +1445,18 @@ already on disk [[(f:lilacWeave-write-if-changed)]]. Most of the pages stay the 
 after an edit to one document. If we rewrote them anyway, ~lilac serve~ would
 reload every open page after every ~make weave~, whether it changed or not.
 
-The pages are independent of each other, so [[f:lilacWeave]] weaves them all at once
-in separate threads [[(f:lilacWeave-mapConcurrently)]]. [[f:weavePage]] has to evaluate
-the HTML of its page itself [[(f:weavePage-evaluate)]]. Otherwise, because Haskell
-is lazy, its thread would only hand back an unevaluated expression for it. The
-real work would then happen later, one page after another in the main thread,
-when we look for duplicate IDs. Note that the HTML is a strict ~Text~, so
-evaluating it evaluates all of it. Warnings about citations come from these threads too, so
-they may come out in any order.
+Before weaving any page, [[f:lilacWeave]] runs Citeproc for every page
+[[(f:lilacWeave-citeprocResults)]], because a page can show the definitions of
+glossary terms from other pages, along with their citations (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveCollectedGlossaryTerm][f:weaveCollectedGlossaryTerm]]). After that, the pages are independent of each
+other, so [[f:lilacWeave]] weaves them all at once in separate threads
+[[(f:lilacWeave-mapConcurrently)]]. [[f:weavePage]] has to evaluate the HTML of its
+page itself [[(f:weavePage-evaluate)]]. Otherwise, because Haskell is lazy, its
+thread would only hand back an unevaluated expression for it. The real work
+would then happen later, one page after another in the main thread, when we
+look for duplicate IDs. Note that the HTML is a strict ~Text~, so evaluating it
+evaluates all of it. [[f:weavePage]] also prints the warnings about the citations
+of its page, which may come out in any order because of the threads.
 
 #+name: f:weavePage
 #+begin_src haskell
@@ -1447,15 +1465,15 @@ weavePage ::
   GPath ->
   GPath ->
   Archive ->
+  Map GPath (CP.Result Prose) ->
   GPath ->
-  Object ->
+  (Object, CP.Result Prose) ->
   IO (FilePath, P.OsPath, Text)
-weavePage projectConf outDir rootRelativePrefix archive objPath obj = do
+weavePage projectConf outDir rootRelativePrefix archive citeprocResults objPath (obj, result) = do
   let fp = decodeGPath objPath
       ext = P.unsafeEncodeUtf "html"
       outPath = P.replaceExtension (P.unsafeEncodeUtf fp) ext
   outDirOsPath <- P.encodeUtf $ decodeGPath outDir
-  result <- LW.prepareCitations projectConf objPath obj archive
   forM_ (LW.citationWarnings obj result) $ \warning ->
     T.hPutStrLn stderr $ "warning: " <> T.pack fp <> ": " <> warning -- (ref:f:weavePage-citationWarnings)
   let weaveConf =
@@ -1464,7 +1482,8 @@ weavePage projectConf outDir rootRelativePrefix archive objPath obj = do
             archive = archive,
             originObjectPath = objPath,
             rootRelativePrefix = rootRelativePrefix,
-            citeprocResult = result
+            citeprocResult = result,
+            citeprocResults = citeprocResults
           }
   html <- evaluate . LW.renderAsText weaveConf $ LW.weaveObject obj -- (ref:f:weavePage-evaluate)
   pure (fp, P.combine outDirOsPath outPath, html)

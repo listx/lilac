@@ -225,6 +225,7 @@ import Lilac.Types
     WeaveConf
       ( archive,
         citeprocResult,
+        citeprocResults,
         originObjectPath,
         projectConf,
         rootRelativePrefix
@@ -491,6 +492,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:withoutHtmlIds>>
 <<f:htmlIdStart>>
 <<f:weaveCollectedGlossaryTerm>>
+<<f:pointPageAnchorsTo>>
 <<f:weaveRemainingGlossaryDefinition>>
 <<f:getRootRelativeOrgDocCellLink>>
 <<f:getRootRelativeOrgDocLink>>
@@ -538,9 +540,16 @@ data WeaveConf = WeaveConf
     archive :: Archive,
     originObjectPath :: GPath, -- (ref:data:WeaveConf-originObjectPath)
     rootRelativePrefix :: GPath,
-    citeprocResult :: CP.Result Prose
+    citeprocResult :: CP.Result Prose, -- (ref:data:WeaveConf-citeprocResult)
+    citeprocResults :: Map GPath (CP.Result Prose) -- (ref:data:WeaveConf-citeprocResults)
   }
 #+end_src
+
+The ~citeprocResult~ [[(data:WeaveConf-citeprocResult)]] holds the citations and the
+bibliography of the page that we are weaving. The ~citeprocResults~
+[[(data:WeaveConf-citeprocResults)]] hold the same for every page, because a page can
+show prose from other pages, with citations in it (see
+[[f:weaveCollectedGlossaryTerm]]).
 
 The ~originObjectPath~ [[(data:WeaveConf-originObjectPath)]] is used to check whether
 a given [[id:f8254d58-7a3d-4595-a265-e0d6255e6ab5::data:LinkOid][data:LinkOid]] refers to a cell that exists in the current object being
@@ -2840,7 +2849,8 @@ describe "0306-root-relative-prefix" $ do
                 archive = archive,
                 originObjectPath = path,
                 rootRelativePrefix = GPath "/docs",
-                citeprocResult = CP.Result [] [] []
+                citeprocResult = CP.Result [] [] [],
+                citeprocResults = mempty
               }
           woven = LW.renderAsText weaveConf $ LW.weaveObject obj
           bPath :: String
@@ -5101,8 +5111,17 @@ weaveCollectedGlossaryTerm (lciPair@(lciStart, _), objPath) = do
                             style = styleMaskFrom []
                           }
                     ]
-            weaveProse glossaryTerm.definition
-            weaveRemainingGlossaryDefinition lciPair extObj.orgDoc.cells
+            let externalConf =
+                  weaveConf
+                    { citeprocResult =
+                        lookupDefault (CP.Result [] [] []) objPath weaveConf.citeprocResults
+                    }
+            toHtmlRaw
+              . pointPageAnchorsTo (T.takeWhile (/= '#') externalLinkAnchor) -- (ref:external-term-anchors)
+              . renderAsText externalConf -- (ref:external-term-citations)
+              $ do
+                weaveProse glossaryTerm.definition
+                weaveRemainingGlossaryDefinition lciPair extObj.orgDoc.cells
     | otherwise -> toHtml @Text "error: glossary term processing error"
 #+end_src
 
@@ -5114,6 +5133,23 @@ In contrast, [[(external-term)]] weaves external terms (terms that are defined i
 /another/ document). These may need disambiguation, so we weave the
 ~externalOrgDocName~ [[(external-doc-name)]]. Getting the ~externalOrgDocName~ (and the
 link to it) is handled by [[f:getRootRelativeOrgDocCellLink]].
+
+The definition of an external term comes from another page, and two kinds of
+things in it only make sense on that page. A citation is a number that points
+into the citations of its own page, so we weave the definition with the
+Citeproc result of that page [[(external-term-citations)]]. Otherwise it would come
+out as nothing, or as some other citation of the current page. Also, the links
+of citations and footnotes go to anchors on their own page, such as
+~#ref-knuth_literate_1984~. These anchors are not on the current page. So we make them
+point to the other page [[(external-term-anchors)]], with [[f:pointPageAnchorsTo]].
+
+#+name: f:pointPageAnchorsTo
+#+begin_src haskell
+pointPageAnchorsTo :: Text -> Text -> Text
+pointPageAnchorsTo docPath =
+  T.replace "href=\"#ref-" ("href=\"" <> docPath <> "#ref-")
+    . T.replace "href=\"#footnote-" ("href=\"" <> docPath <> "#footnote-")
+#+end_src
 
 #+name: f:getRootRelativeOrgDocCellLink
 #+begin_src haskell
@@ -7856,6 +7892,7 @@ import Lilac.Types
       ( WeaveConf,
         archive,
         citeprocResult,
+        citeprocResults,
         originObjectPath,
         projectConf,
         rootRelativePrefix
@@ -7889,6 +7926,7 @@ import Relude
     fst,
     map,
     mapM_,
+    mempty,
     otherwise,
     pure,
     reverse,
@@ -7963,7 +8001,8 @@ getWovenFromPath path = do
                     archive = archive,
                     originObjectPath = inputOrgFileGPath,
                     rootRelativePrefix = GPath "/",
-                    citeprocResult = result
+                    citeprocResult = result,
+                    citeprocResults = mempty
                   }
           pure
             . Right

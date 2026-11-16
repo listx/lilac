@@ -1,5 +1,6 @@
 module Main (main) where
 
+import Citeproc qualified as CP
 import Control.Concurrent (forkIO, myThreadId, throwTo)
 import Control.Concurrent.Async (mapConcurrently, mapConcurrently_)
 import Control.Concurrent.STM
@@ -51,6 +52,7 @@ import Lilac.Types
         repo,
         version
       ),
+    Prose,
     RawProjectConf
       ( bibliography,
         citationStyle,
@@ -76,6 +78,7 @@ import Lilac.Types
       ( WeaveConf,
         archive,
         citeprocResult,
+        citeprocResults,
         originObjectPath,
         projectConf,
         rootRelativePrefix
@@ -143,6 +146,7 @@ import Relude
     IO,
     Int,
     LByteString,
+    Map,
     Maybe (Just, Nothing),
     MonadFail,
     String,
@@ -705,10 +709,20 @@ lilacWeave globalOpts weaveOpts = do
       rootRelativePrefix <-
         encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
       putStrLn $ "Weaving " <> fp
+      citeprocResults <- --
+        M.fromList
+          <$> mapConcurrently
+            ( \(objPath, obj) ->
+                (objPath,) <$> LW.prepareCitations projectConf objPath obj archive
+            )
+            (M.toList archive.objects)
       pages <-
         mapConcurrently --
-          (uncurry $ weavePage projectConf outDir' rootRelativePrefix archive)
-          $ M.toList archive.objects
+          ( uncurry
+              $ weavePage projectConf outDir' rootRelativePrefix archive citeprocResults
+          )
+          . M.toList
+          $ M.intersectionWith (,) archive.objects citeprocResults
       let duplicates =
             [ "  " <> pageFp <> ": " <> T.unpack htmlId
             | (pageFp, _, html) <- pages,
@@ -729,15 +743,15 @@ weavePage ::
   GPath ->
   GPath ->
   Archive ->
+  Map GPath (CP.Result Prose) ->
   GPath ->
-  Object ->
+  (Object, CP.Result Prose) ->
   IO (FilePath, P.OsPath, Text)
-weavePage projectConf outDir rootRelativePrefix archive objPath obj = do
+weavePage projectConf outDir rootRelativePrefix archive citeprocResults objPath (obj, result) = do
   let fp = decodeGPath objPath
       ext = P.unsafeEncodeUtf "html"
       outPath = P.replaceExtension (P.unsafeEncodeUtf fp) ext
   outDirOsPath <- P.encodeUtf $ decodeGPath outDir
-  result <- LW.prepareCitations projectConf objPath obj archive
   forM_ (LW.citationWarnings obj result) $ \warning ->
     T.hPutStrLn stderr $ "warning: " <> T.pack fp <> ": " <> warning --
   let weaveConf =
@@ -746,7 +760,8 @@ weavePage projectConf outDir rootRelativePrefix archive objPath obj = do
             archive = archive,
             originObjectPath = objPath,
             rootRelativePrefix = rootRelativePrefix,
-            citeprocResult = result
+            citeprocResult = result,
+            citeprocResults = citeprocResults
           }
   html <- evaluate . LW.renderAsText weaveConf $ LW.weaveObject obj --
   pure (fp, P.combine outDirOsPath outPath, html)

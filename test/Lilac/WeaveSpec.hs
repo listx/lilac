@@ -31,6 +31,7 @@ import Lilac.Types
       ( WeaveConf,
         archive,
         citeprocResult,
+        citeprocResults,
         originObjectPath,
         projectConf,
         rootRelativePrefix
@@ -64,6 +65,7 @@ import Relude
     fst,
     map,
     mapM_,
+    mempty,
     otherwise,
     pure,
     reverse,
@@ -238,7 +240,8 @@ spec = do
                   archive = archive,
                   originObjectPath = path,
                   rootRelativePrefix = GPath "/docs",
-                  citeprocResult = CP.Result [] [] []
+                  citeprocResult = CP.Result [] [] [],
+                  citeprocResults = mempty
                 }
             woven = LW.renderAsText weaveConf $ LW.weaveObject obj
             bPath :: String
@@ -872,7 +875,8 @@ getWovenFromPath path = do
                     archive = archive,
                     originObjectPath = inputOrgFileGPath,
                     rootRelativePrefix = GPath "/",
-                    citeprocResult = result
+                    citeprocResult = result,
+                    citeprocResults = mempty
                   }
           pure
             . Right
