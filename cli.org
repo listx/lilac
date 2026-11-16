@@ -2710,6 +2710,332 @@ writeFileRobustly path contentToWrite = do
     writeHandler e = die $ "could not write " <> show path <> ": " <> show e
 #+end_src
 
+* Tests
+:PROPERTIES:
+:ID:       ffe9c051-0a18-4279-8260-f3f50a1c0a95
+:END:
+
+The other test suites call the library directly, but most of what can go wrong
+in the CLI is in how the subcommands deal with the outside world: files that
+are missing or already there, paths given on the command line, exit codes, and
+other programs such as ~make~ and ~git~. So these tests run the ~lilac~ binary
+itself, as a user would, and look at its output and at the files it leaves
+behind.
+
+The test suite lists ~lilac:lilac~ in its ~build-tool-depends~ (see
+[[id:6fe8f5c2-bf13-4ebe-9fdb-6bda59a919a8][Cabal configuration]]). This makes Cabal build the binary before the tests, and put
+it first on ~PATH~ while they run. So the tests get the binary built from the
+same sources, and not some other ~lilac~ on ~PATH~, like the ~cabal run~ wrapper of
+the development shell. The Nix build has to do the same by hand (see
+[[id:fd28007a-3f93-4393-979b-30b0d18416ff::nix:Haskell overlays][nix:Haskell overlays]]).
+
+Every test starts in a new temporary directory where [[f:withProject]] has run
+~lilac init~. That is how a user starts a project, and it gives us a working
+~index.org~, ~Lilac.toml~, and ~Makefile~ to build on. It takes well under a second,
+so each test can afford its own directory. The tests run in parallel, and this
+way they never see each other's files.
+
+#+name: module:Lilac.CliSpec
+#+header: :tangle test/Lilac/CliSpec.hs
+#+begin_src haskell
+module Lilac.CliSpec (spec) where
+
+import Relude
+  ( Bool (False, True),
+    FilePath,
+    IO,
+    String,
+    Text,
+    decodeUtf8,
+    filterM,
+    fmap,
+    not,
+    pure,
+    readFileBS,
+    show,
+    toString,
+    unless,
+    writeFileText,
+    ($),
+    (.),
+    (<>),
+    (==),
+  )
+import System.Directory (doesDirectoryExist, doesFileExist)
+import System.Exit (ExitCode (ExitFailure, ExitSuccess))
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
+import System.Process.Typed (proc, readProcess, setWorkingDir)
+import Test.Hspec
+  ( Spec,
+    around,
+    describe,
+    expectationFailure,
+    it,
+    shouldBe,
+    shouldContain,
+    shouldReturn,
+  )
+
+spec :: Spec
+spec = around withProject $ do
+  <<t:cli-init>>
+  <<t:cli-compile>>
+  <<t:cli-archive>>
+  <<t:cli-tangle>>
+  <<t:cli-weave>>
+  <<t:cli-lint>>
+  <<t:cli-serve>>
+
+<<f:withProject>>
+<<f:runIn>>
+<<f:runInOk>>
+<<f:writeFooOrg>>
+<<data:helloBlock>>
+<<f:buildFoo>>
+#+end_src
+
+** Helpers
+
+[[f:withProject]] runs a test in a new project made by ~lilac init~. The temporary
+directory goes away after the test, whether it passes or not.
+
+#+name: f:withProject
+#+begin_src haskell
+withProject :: (FilePath -> IO ()) -> IO ()
+withProject test =
+  withSystemTempDirectory "lilac-cli" $ \dir -> do
+    runInOk dir "lilac" ["init"]
+    test dir
+#+end_src
+
+[[f:runIn]] runs a program in the given directory, and returns its exit code with
+everything that it printed. We put standard output and standard error together,
+because the tests only check that a message is there, and not where it went.
+
+#+name: f:runIn
+#+begin_src haskell
+runIn :: FilePath -> FilePath -> [String] -> IO (ExitCode, Text)
+runIn dir program args = do
+  (exitCode, out, err) <- readProcess . setWorkingDir dir $ proc program args
+  pure (exitCode, decodeUtf8 out <> decodeUtf8 err)
+#+end_src
+
+[[f:runInOk]] is for the steps that set up a test, which have to succeed. If one
+fails, the test fails with its output, instead of with a confusing error from a
+later step.
+
+#+name: f:runInOk
+#+begin_src haskell
+runInOk :: FilePath -> FilePath -> [String] -> IO ()
+runInOk dir program args = do
+  (exitCode, output) <- runIn dir program args
+  unless (exitCode == ExitSuccess)
+    . expectationFailure
+    $ program
+    <> " "
+    <> show args
+    <> " failed with "
+    <> show exitCode
+    <> ":\n"
+    <> toString output
+#+end_src
+
+Most tests add a second document, ~foo.org~, next to the ~index.org~ from ~lilac
+init~. [[f:writeFooOrg]] writes it with the given body. Its ID is fixed, unlike the
+random one of ~index.org~.
+
+#+name: f:writeFooOrg
+#+begin_src haskell
+writeFooOrg :: FilePath -> Text -> IO ()
+writeFooOrg dir body =
+  writeFileText (dir </> "foo.org")
+    $ ":PROPERTIES:\n:ID:       5f0c3a8e-7d1b-4c2a-9e6f-0a1b2c3d4e5f\n:END:\n#+title: Foo\n\n"
+    <> body
+#+end_src
+
+Usually the body is [[data:helloBlock]], a root block that tangles to ~hello.txt~.
+
+#+name: data:helloBlock
+#+begin_src haskell
+helloBlock :: Text
+helloBlock = "#+name: hello\n#+header: :tangle hello.txt\n#+begin_src txt\nhello\n#+end_src\n"
+#+end_src
+
+[[f:buildFoo]] compiles both documents and puts them in the archive ~project.larc~.
+
+#+name: f:buildFoo
+#+begin_src haskell
+buildFoo :: FilePath -> IO ()
+buildFoo dir = do
+  runInOk dir "lilac" ["compile", "index.org", "foo.org"]
+  runInOk dir "lilac" ["archive", "index.lobj", "foo.lobj", "--out-file", "project.larc"]
+#+end_src
+
+** ~lilac init~
+
+[[f:withProject]] already ran ~lilac init~, so we only check what it left behind.
+We look for the files that are missing, so that a failure names them. Besides
+the files it writes itself, it calls ~make~ to tangle the Git files and
+the ~Makefile~ out of ~index.org~, and to weave ~index.org~ (see
+[[f:bootstrapLilac]]).
+
+Running it a second time has to fail without touching anything (see
+[[(f:lilacInit-check-existing)]]). Each run makes a new random ID for ~index.org~, so
+if the file is unchanged, it was not written again.
+
+#+name: t:cli-init
+#+begin_src haskell
+describe "lilac init" $ do
+  it "writes the starter files, and tangles and weaves them" $ \dir -> do
+    missing <-
+      filterM
+        (fmap not . doesFileExist . (dir </>))
+        [ "index.org",
+          "Lilac.toml",
+          "Makefile",
+          ".gitignore",
+          ".gitattributes",
+          ".git-orderfile",
+          "hello-world.larc",
+          "site/index.html"
+        ]
+    missing `shouldBe` []
+  it "refuses to overwrite an existing project" $ \dir -> do
+    indexOrg <- readFileBS (dir </> "index.org")
+    (exitCode, output) <- runIn dir "lilac" ["init"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "would overwrite these existing files"
+    readFileBS (dir </> "index.org") `shouldReturn` indexOrg
+#+end_src
+
+** ~lilac compile~
+
+#+name: t:cli-compile
+#+begin_src haskell
+describe "lilac compile" $ do
+  it "writes an object next to the document" $ \dir -> do
+    writeFooOrg dir helloBlock
+    runInOk dir "lilac" ["compile", "foo.org"]
+    doesFileExist (dir </> "foo.lobj") `shouldReturn` True
+  it "names a file that it cannot read" $ \dir -> do
+    (exitCode, output) <- runIn dir "lilac" ["compile", "nope.org"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "could not read \"nope.org\""
+#+end_src
+
+** ~lilac archive~
+
+A broken link must fail the archive, and leave no archive behind for ~make~ to
+think is up to date.
+
+#+name: t:cli-archive
+#+begin_src haskell
+describe "lilac archive" $ do
+  it "writes the archive to --out-file" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    doesFileExist (dir </> "project.larc") `shouldReturn` True
+  it "fails for a broken link" $ \dir -> do
+    writeFooOrg dir "See [[nowhere]].\n"
+    runInOk dir "lilac" ["compile", "index.org", "foo.org"]
+    (exitCode, output) <-
+      runIn dir "lilac" ["archive", "index.lobj", "foo.lobj", "--out-file", "project.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "Found broken links"
+    doesFileExist (dir </> "project.larc") `shouldReturn` False
+#+end_src
+
+** ~lilac tangle~
+
+#+name: t:cli-tangle
+#+begin_src haskell
+describe "lilac tangle" $ do
+  it "writes each root block to its file" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
+    readFileBS (dir </> "hello.txt") `shouldReturn` "hello\n"
+  it "puts the files under --out-dir" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
+    readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
+    doesFileExist (dir </> "hello.txt") `shouldReturn` False
+#+end_src
+
+** ~lilac weave~
+
+#+name: t:cli-weave
+#+begin_src haskell
+describe "lilac weave" $ do
+  it "writes a page for each document" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+    doesFileExist (dir </> "out" </> "index.html") `shouldReturn` True
+    doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` True
+  it "writes the CSS and JavaScript only when asked to" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "plain"]
+    doesDirectoryExist (dir </> "plain" </> "css") `shouldReturn` False
+    doesDirectoryExist (dir </> "plain" </> "js") `shouldReturn` False
+    runInOk
+      dir
+      "lilac"
+      ["weave", "project.larc", "--out-dir", "full", "--write-css", "--write-js"]
+    doesDirectoryExist (dir </> "full" </> "css") `shouldReturn` True
+    doesDirectoryExist (dir </> "full" </> "js") `shouldReturn` True
+#+end_src
+
+** ~lilac lint~
+
+~lilac lint~ compares the tangled files with the files that Git tracks (see
+[[f:lilacLint]]), so these tests make the project a Git repository first. They only
+add files to the index, and never commit, so Git doesn't need to know who we
+are. ~lilac init~ tangles six files, all but ~index.org~ itself, which the
+~nonTangledPathspecs~ of its ~Lilac.toml~ leaves out.
+
+#+name: t:cli-lint
+#+begin_src haskell
+describe "lilac lint" $ do
+  it "passes when Git tracks every tangled file" $ \dir -> do
+    runInOk dir "git" ["init", "--quiet"]
+    runInOk
+      dir
+      "git"
+      ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes", ".git-orderfile"]
+    runInOk dir "lilac" ["lint", "hello-world.larc"]
+  it "reports a tangled file that Git doesn't track" $ \dir -> do
+    runInOk dir "git" ["init", "--quiet"]
+    runInOk dir "git" ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes"]
+    (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "tangled but not tracked: .git-orderfile"
+#+end_src
+
+** ~lilac serve~
+
+A test that starts the server would have to find a free port, wait for the
+server to come up, and stop it again. Instead we only check that ~lilac serve~
+fails right away for bad arguments, before it starts listening (see
+[[(f:lilacServe-isDir)]] and [[f:serveOptsHandler]]). The [[id:e2e4e12d-8a06-4647-81f0-d24a59af80e4][tests of ~Lilac.Serve~]]
+cover how the server finds the files to send.
+
+#+name: t:cli-serve
+#+begin_src haskell
+describe "lilac serve" $ do
+  it "fails for a directory that doesn't exist" $ \dir -> do
+    (exitCode, output) <- runIn dir "lilac" ["serve", "nope"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "not a directory"
+  it "rejects a port that is out of range" $ \dir -> do
+    (exitCode, output) <- runIn dir "lilac" ["serve", "site", "--port", "0"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "Port must be between 1 and 65535"
+#+end_src
+
 * Footnotes
 
 [fn:whether-to-track-html] Whether or not you want to track your HTML artifacts

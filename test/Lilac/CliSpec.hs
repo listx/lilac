@@ -1,0 +1,182 @@
+module Lilac.CliSpec (spec) where
+
+import Relude
+  ( Bool (False, True),
+    FilePath,
+    IO,
+    String,
+    Text,
+    decodeUtf8,
+    filterM,
+    fmap,
+    not,
+    pure,
+    readFileBS,
+    show,
+    toString,
+    unless,
+    writeFileText,
+    ($),
+    (.),
+    (<>),
+    (==),
+  )
+import System.Directory (doesDirectoryExist, doesFileExist)
+import System.Exit (ExitCode (ExitFailure, ExitSuccess))
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
+import System.Process.Typed (proc, readProcess, setWorkingDir)
+import Test.Hspec
+  ( Spec,
+    around,
+    describe,
+    expectationFailure,
+    it,
+    shouldBe,
+    shouldContain,
+    shouldReturn,
+  )
+
+spec :: Spec
+spec = around withProject $ do
+  describe "lilac init" $ do
+    it "writes the starter files, and tangles and weaves them" $ \dir -> do
+      missing <-
+        filterM
+          (fmap not . doesFileExist . (dir </>))
+          [ "index.org",
+            "Lilac.toml",
+            "Makefile",
+            ".gitignore",
+            ".gitattributes",
+            ".git-orderfile",
+            "hello-world.larc",
+            "site/index.html"
+          ]
+      missing `shouldBe` []
+    it "refuses to overwrite an existing project" $ \dir -> do
+      indexOrg <- readFileBS (dir </> "index.org")
+      (exitCode, output) <- runIn dir "lilac" ["init"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "would overwrite these existing files"
+      readFileBS (dir </> "index.org") `shouldReturn` indexOrg
+
+  describe "lilac compile" $ do
+    it "writes an object next to the document" $ \dir -> do
+      writeFooOrg dir helloBlock
+      runInOk dir "lilac" ["compile", "foo.org"]
+      doesFileExist (dir </> "foo.lobj") `shouldReturn` True
+    it "names a file that it cannot read" $ \dir -> do
+      (exitCode, output) <- runIn dir "lilac" ["compile", "nope.org"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "could not read \"nope.org\""
+
+  describe "lilac archive" $ do
+    it "writes the archive to --out-file" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      doesFileExist (dir </> "project.larc") `shouldReturn` True
+    it "fails for a broken link" $ \dir -> do
+      writeFooOrg dir "See [[nowhere]].\n"
+      runInOk dir "lilac" ["compile", "index.org", "foo.org"]
+      (exitCode, output) <-
+        runIn dir "lilac" ["archive", "index.lobj", "foo.lobj", "--out-file", "project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "Found broken links"
+      doesFileExist (dir </> "project.larc") `shouldReturn` False
+
+  describe "lilac tangle" $ do
+    it "writes each root block to its file" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
+      readFileBS (dir </> "hello.txt") `shouldReturn` "hello\n"
+    it "puts the files under --out-dir" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
+      readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
+      doesFileExist (dir </> "hello.txt") `shouldReturn` False
+
+  describe "lilac weave" $ do
+    it "writes a page for each document" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      doesFileExist (dir </> "out" </> "index.html") `shouldReturn` True
+      doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` True
+    it "writes the CSS and JavaScript only when asked to" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "plain"]
+      doesDirectoryExist (dir </> "plain" </> "css") `shouldReturn` False
+      doesDirectoryExist (dir </> "plain" </> "js") `shouldReturn` False
+      runInOk
+        dir
+        "lilac"
+        ["weave", "project.larc", "--out-dir", "full", "--write-css", "--write-js"]
+      doesDirectoryExist (dir </> "full" </> "css") `shouldReturn` True
+      doesDirectoryExist (dir </> "full" </> "js") `shouldReturn` True
+
+  describe "lilac lint" $ do
+    it "passes when Git tracks every tangled file" $ \dir -> do
+      runInOk dir "git" ["init", "--quiet"]
+      runInOk
+        dir
+        "git"
+        ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes", ".git-orderfile"]
+      runInOk dir "lilac" ["lint", "hello-world.larc"]
+    it "reports a tangled file that Git doesn't track" $ \dir -> do
+      runInOk dir "git" ["init", "--quiet"]
+      runInOk dir "git" ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes"]
+      (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "tangled but not tracked: .git-orderfile"
+
+  describe "lilac serve" $ do
+    it "fails for a directory that doesn't exist" $ \dir -> do
+      (exitCode, output) <- runIn dir "lilac" ["serve", "nope"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "not a directory"
+    it "rejects a port that is out of range" $ \dir -> do
+      (exitCode, output) <- runIn dir "lilac" ["serve", "site", "--port", "0"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "Port must be between 1 and 65535"
+
+withProject :: (FilePath -> IO ()) -> IO ()
+withProject test =
+  withSystemTempDirectory "lilac-cli" $ \dir -> do
+    runInOk dir "lilac" ["init"]
+    test dir
+
+runIn :: FilePath -> FilePath -> [String] -> IO (ExitCode, Text)
+runIn dir program args = do
+  (exitCode, out, err) <- readProcess . setWorkingDir dir $ proc program args
+  pure (exitCode, decodeUtf8 out <> decodeUtf8 err)
+
+runInOk :: FilePath -> FilePath -> [String] -> IO ()
+runInOk dir program args = do
+  (exitCode, output) <- runIn dir program args
+  unless (exitCode == ExitSuccess)
+    . expectationFailure
+    $ program
+    <> " "
+    <> show args
+    <> " failed with "
+    <> show exitCode
+    <> ":\n"
+    <> toString output
+
+writeFooOrg :: FilePath -> Text -> IO ()
+writeFooOrg dir body =
+  writeFileText (dir </> "foo.org")
+    $ ":PROPERTIES:\n:ID:       5f0c3a8e-7d1b-4c2a-9e6f-0a1b2c3d4e5f\n:END:\n#+title: Foo\n\n"
+    <> body
+
+helloBlock :: Text
+helloBlock = "#+name: hello\n#+header: :tangle hello.txt\n#+begin_src txt\nhello\n#+end_src\n"
+
+buildFoo :: FilePath -> IO ()
+buildFoo dir = do
+  runInOk dir "lilac" ["compile", "index.org", "foo.org"]
+  runInOk dir "lilac" ["archive", "index.lobj", "foo.lobj", "--out-file", "project.larc"]

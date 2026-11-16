@@ -68,7 +68,14 @@ let
   };
 
   injectLilac = final: prev: { # (ref:injectLilac)
-    lilac = buildSmaller (prev.callCabal2nix "lilac" lilacSource { });
+    lilac = hlib.overrideCabal
+      (buildSmaller (prev.callCabal2nix "lilac" lilacSource { })) (drv: {
+        testToolDepends = (drv.testToolDepends or [ ])
+          ++ [ pkgs.git ]; # (ref:injectLilac-git)
+        preCheck = (drv.preCheck or "") + ''
+          export PATH="$PWD/dist/build/lilac:$PATH"
+        ''; # (ref:injectLilac-path)
+      });
   };
 
   tweakLilacBuild = final: prev: {

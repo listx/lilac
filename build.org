@@ -369,7 +369,14 @@ injectExternalPackages = final: prev: {
 };
 
 injectLilac = final: prev: { # (ref:injectLilac)
-  lilac = buildSmaller (prev.callCabal2nix "lilac" lilacSource { });
+  lilac = hlib.overrideCabal
+    (buildSmaller (prev.callCabal2nix "lilac" lilacSource { })) (drv: {
+      testToolDepends = (drv.testToolDepends or [ ])
+        ++ [ pkgs.git ]; # (ref:injectLilac-git)
+      preCheck = (drv.preCheck or "") + ''
+        export PATH="$PWD/dist/build/lilac:$PATH"
+      ''; # (ref:injectLilac-path)
+    });
 };
 
 tweakLilacBuild = final: prev: {
@@ -385,6 +392,13 @@ tweakLilacBuild = final: prev: {
 The ~lilacSource~ at [[(injectLilac)]] is the source code needed to build Lilac, and
 ~buildSmaller~ is some Haskell build configuration options we pass in to
 configure the Lilac build process.
+
+Nix runs our tests as part of the build, and [[id:ffe9c051-0a18-4279-8260-f3f50a1c0a95][the tests of the CLI]] need two things
+that the build sandbox doesn't give them on its own. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-lint][The tests of ~lilac lint~]]
+need ~git~ [[(injectLilac-git)]]. And all of them need the ~lilac~ binary on ~PATH~
+[[(injectLilac-path)]]. ~cabal test~ puts it there because of the ~build-tool-depends~
+of the test suite, but Nix builds with Cabal's ~Setup~ script, which doesn't.
+So we add the directory that ~Setup~ builds the binary in.
 
 ** =lilacSource=
 :PROPERTIES:
@@ -2574,6 +2588,7 @@ test-suite spec
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      Lilac.CliSpec
       Lilac.CompileSpec
       Lilac.ParseSpec
       Lilac.ServeSpec
@@ -2586,9 +2601,12 @@ test-suite spec
       TemplateHaskell
   ghc-options:
       <<GHC threaded flags>>
+  build-tool-depends:
+      lilac:lilac
   build-depends:
       citeproc ^>=0.13
     , containers ^>=0.7
+    , directory ^>=1.3.8.5
     , filepath ^>=1.5.4.0
     , file-embed ^>=0.0.16.0
     , hspec ^>=2.11.17
@@ -2597,6 +2615,8 @@ test-suite spec
     , lilac-internal
     , megaparsec ^>=9.7.0
     , network-uri ^>=2.6.4.2
+    , temporary ^>=1.3
+    , typed-process ^>=0.2.13.0
 
 source-repository head
   type:     git
