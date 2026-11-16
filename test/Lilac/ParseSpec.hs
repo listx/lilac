@@ -364,8 +364,7 @@ spec = do
     28
 
   it "reports a document ID that isn't a UUID at the ID" $ do
-    let input = ":PROPERTIES:\n:ID:       not-a-uuid\n:END:\n#+title: t\n\nhello\n"
-    L.parseOrgDoc input
+    L.parseOrgDoc ":PROPERTIES:\n:ID:       not-a-uuid\n:END:\n#+title: t\n\nhello\n"
       `shouldBe` Left
         ( T.unlines
             [ "2:12:",
