@@ -57,8 +57,8 @@ import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as T
 import Data.Time (defaultTimeLocale, formatTime)
 import Data.Time.LocalTime (getZonedTime)
-import Network.HTTP.Types (status200, urlDecode)
-import Network.Wai (Middleware, rawPathInfo, responseLBS)
+import Network.HTTP.Types (status200, status301, urlDecode)
+import Network.Wai (Middleware, rawPathInfo, rawQueryString, responseLBS)
 import Network.Wai.Handler.WebSockets (websocketsOr)
 import Network.WebSockets qualified as WS
 import Relude
@@ -95,7 +95,7 @@ import Relude
     (||),
   )
 import Relude.Extra.Map (delete, insert, lookup)
-import System.Directory (doesFileExist, getModificationTime)
+import System.Directory (doesDirectoryExist, doesFileExist, getModificationTime)
 import System.FSNotify
   ( Event (Added, Modified),
     eventPath,
@@ -232,22 +232,33 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
     respond
   where
     backupApp req' resp' = do
-      let relPath =
-            T.unpack . urlPathToHtmlPath . TE.decodeUtf8Lenient $ rawPathInfo req' -- (ref:f:liveReloadMiddleware-urlPathToHtmlPath)
+      let rawPath = rawPathInfo req'
+          relPath =
+            T.unpack . urlPathToHtmlPath $ TE.decodeUtf8Lenient rawPath -- (ref:f:liveReloadMiddleware-urlPathToHtmlPath)
           fullPath = dropTrailingPathSeparator root </> relPath
+      isDirWithoutSlash <-
+        if staysInRoot relPath && not ("/" `BS.isSuffixOf` rawPath)
+          then doesDirectoryExist fullPath
+          else pure False
       isHtmlFile <-
         if takeExtension fullPath == ".html" && staysInRoot relPath -- (ref:f:liveReloadMiddleware-staysInRoot)
           then doesFileExist fullPath
           else pure False
-      if isHtmlFile
-        then do
-          content <- readStableHtmlFile fullPath logLock verbose -- (ref:f:liveReloadMiddleware-readStableHtmlFile)
-          resp'
-            $ responseLBS
-              status200
-              [("Content-Type", "text/html")]
-              (injectScript content)
-        else baseApp req' resp'
+      if
+        | isDirWithoutSlash -> -- (ref:f:liveReloadMiddleware-redirect)
+            resp'
+              $ responseLBS
+                status301
+                [("Location", rawPath <> "/" <> rawQueryString req')]
+                ""
+        | isHtmlFile -> do
+            content <- readStableHtmlFile fullPath logLock verbose -- (ref:f:liveReloadMiddleware-readStableHtmlFile)
+            resp'
+              $ responseLBS
+                status200
+                [("Content-Type", "text/html")]
+                (injectScript content)
+        | otherwise -> baseApp req' resp'
     injectScript body =
       let (before, after) = BS.breakSubstring "</body>" (LBS.toStrict body)
           script :: LByteString
@@ -300,6 +311,15 @@ It also maps a path that ends with a slash to the ~index.html~ in that directory
 just like the static file server does. Otherwise we would serve a page opened as
 ~/design/~ without the live reload script, and it would never match a change to
 ~design/index.html~.
+
+A path without the slash at the end, such as ~/design~, names a directory too. The
+static file server answers it with that directory's ~index.html~ as it is, with
+no redirect. Such a page would look right, but it would have no live reload
+script. Its relative links would also be wrong, because the browser resolves
+them against ~/~ instead of ~/design/~. So we redirect such a request to the same
+path with a slash at the end [[(f:liveReloadMiddleware-redirect)]], and keep its
+query string. The browser then asks for ~/design/~, which we serve as described
+above.
 
 [[f:readStableHtmlFile]] [[(f:liveReloadMiddleware-readStableHtmlFile)]] reads the file
 until it stabilizes (it was not modified while we read it, and it has a ~</html>~

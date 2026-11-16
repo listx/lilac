@@ -29,8 +29,8 @@ import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as T
 import Data.Time (defaultTimeLocale, formatTime)
 import Data.Time.LocalTime (getZonedTime)
-import Network.HTTP.Types (status200, urlDecode)
-import Network.Wai (Middleware, rawPathInfo, responseLBS)
+import Network.HTTP.Types (status200, status301, urlDecode)
+import Network.Wai (Middleware, rawPathInfo, rawQueryString, responseLBS)
 import Network.Wai.Handler.WebSockets (websocketsOr)
 import Network.WebSockets qualified as WS
 import Relude
@@ -67,7 +67,7 @@ import Relude
     (||),
   )
 import Relude.Extra.Map (delete, insert, lookup)
-import System.Directory (doesFileExist, getModificationTime)
+import System.Directory (doesDirectoryExist, doesFileExist, getModificationTime)
 import System.FSNotify
   ( Event (Added, Modified),
     eventPath,
@@ -96,22 +96,33 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
     respond
   where
     backupApp req' resp' = do
-      let relPath =
-            T.unpack . urlPathToHtmlPath . TE.decodeUtf8Lenient $ rawPathInfo req' --
+      let rawPath = rawPathInfo req'
+          relPath =
+            T.unpack . urlPathToHtmlPath $ TE.decodeUtf8Lenient rawPath --
           fullPath = dropTrailingPathSeparator root </> relPath
+      isDirWithoutSlash <-
+        if staysInRoot relPath && not ("/" `BS.isSuffixOf` rawPath)
+          then doesDirectoryExist fullPath
+          else pure False
       isHtmlFile <-
         if takeExtension fullPath == ".html" && staysInRoot relPath --
           then doesFileExist fullPath
           else pure False
-      if isHtmlFile
-        then do
-          content <- readStableHtmlFile fullPath logLock verbose --
-          resp'
-            $ responseLBS
-              status200
-              [("Content-Type", "text/html")]
-              (injectScript content)
-        else baseApp req' resp'
+      if
+        | isDirWithoutSlash -> --
+            resp'
+              $ responseLBS
+                status301
+                [("Location", rawPath <> "/" <> rawQueryString req')]
+                ""
+        | isHtmlFile -> do
+            content <- readStableHtmlFile fullPath logLock verbose --
+            resp'
+              $ responseLBS
+                status200
+                [("Content-Type", "text/html")]
+                (injectScript content)
+        | otherwise -> baseApp req' resp'
     injectScript body =
       let (before, after) = BS.breakSubstring "</body>" (LBS.toStrict body)
           script :: LByteString
