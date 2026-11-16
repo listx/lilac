@@ -1067,6 +1067,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:orgDocParser>>
 <<f:defaultOrgDoc>>
 <<f:docMetaEntryParser>>
+<<f:failIfUnsupportedKeyword>>
 <<f:docMetaParser>>
 <<f:lilacExtensionsParser>>
 <<f:maxHeadingLevelParser>>
@@ -1399,7 +1400,9 @@ docMetaEntryParser = do
   avoidParsingLilacExtensions -- (ref:avoidParsingLilacExtensions)
   _ <- MP.notFollowedBy $ string "#+__" -- (ref:avoid-double-underscores)
   _ <- string "#+"
+  o <- MP.getOffset
   key <- T.toLower <$> MP.takeWhile1P (Just "(doc meta) keyword letter") isKeywordLetter
+  failIfUnsupportedKeyword o key -- (ref:f:docMetaEntryParser-unsupported)
   _ <- MP.label "(doc meta) separator" $ string ": "
   _ <- many $ char ' '
   value <- MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
@@ -1437,6 +1440,66 @@ the document metadata [[(f:docMetaParser-lilacExtensionsParser)]], so a Lilac
 extension can come before, between, or after the other metadata lines. This
 matters because the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says to put a ~#+lilac_maxListLevel~ line next to
 ~#+title~, so users can't be expected to know about a fixed order.
+
+We accept any other key here, because Org files have many harmless ones (such as
+~#+author~ or ~#+startup~) that we have no use for. But a few keywords pull in
+content from another file, and Lilac doesn't support them (see the
+[[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]]). If we accepted them like any other key, the document would be
+woven and tangled without that content, and nothing would say why. So
+[[f:failIfUnsupportedKeyword]] [[(f:docMetaEntryParser-unsupported)]] fails for them,
+at the keyword. [[f:metaEntryParser]] does the same for the metadata of a cell
+[[(f:metaEntryParser-unsupported)]], where these lines would otherwise be taken as
+metadata of the next cell. See [[ti:0002-doc-metadata-include]] and
+[[ti:0002-meta-include]].
+
+#+name: f:failIfUnsupportedKeyword
+#+begin_src haskell
+failIfUnsupportedKeyword :: Int -> Text -> OrgParser ()
+failIfUnsupportedKeyword offset key =
+  when (key `elem` ["include", "setupfile"]) $ do
+    MP.setOffset offset
+    fail
+      $ "#+"
+      <> T.unpack key
+      <> " is not supported, because Lilac only reads the content of the document itself"
+#+end_src
+
+#+name: ti:0002-doc-metadata-include
+#+header: :tangle test/Lilac/ParseSpec/0002-doc-metadata-include
+#+begin_src org
+,#+title: Hello
+,#+include: "other.org"
+
+text
+#+end_src
+
+#+name: t:0002-doc-metadata-include
+#+begin_src haskell
+shouldFailWithMessage
+  "0002-doc-metadata-include"
+  "#+include is not supported, because Lilac only reads the content of the document itself"
+  17
+#+end_src
+
+#+name: ti:0002-meta-include
+#+header: :tangle test/Lilac/ParseSpec/0002-meta-include
+#+begin_src org
+,#+title: Hello
+
+text
+
+,#+SETUPFILE: setup.org
+
+more text
+#+end_src
+
+#+name: t:0002-meta-include
+#+begin_src haskell
+shouldFailWithMessage
+  "0002-meta-include"
+  "#+setupfile is not supported, because Lilac only reads the content of the document itself"
+  24
+#+end_src
 
 We avoid parsing keys with a double underscore [[(avoid-double-underscores)]],
 because that's reserved for internal use by Lilac. Having the restriction at
@@ -9007,6 +9070,7 @@ metaEntryParser = do
   _ <- string "#+"
   o <- MP.getOffset
   key <- T.toLower <$> MP.takeWhile1P (Just "(meta) keyword letter") isKeywordLetter -- (ref:f:metaEntryParser-toLower)
+  failIfUnsupportedKeyword o key -- (ref:f:metaEntryParser-unsupported)
   _ <- MP.label "(meta) separator" $ string ": "
   _ <- many $ char ' '
   value <-
@@ -15552,6 +15616,8 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-properties-drawer>>
 <<t:0002-doc-metadata-properties-drawer-combine>>
 <<t:0002-doc-metadata-properties-drawer-clash>>
+<<t:0002-doc-metadata-include>>
+<<t:0002-meta-include>>
 <<t:0004-headings>>
 <<t:0004-headings-20>>
 <<t:0004-headings-extension-before-title>>

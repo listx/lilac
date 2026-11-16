@@ -261,6 +261,16 @@ spec = do
                            )
 
   shouldFailWithMessage
+    "0002-doc-metadata-include"
+    "#+include is not supported, because Lilac only reads the content of the document itself"
+    17
+
+  shouldFailWithMessage
+    "0002-meta-include"
+    "#+setupfile is not supported, because Lilac only reads the content of the document itself"
+    24
+
+  shouldFailWithMessage
     "0004-headings"
     "found 4 asterisks for this heading, but lilac_maxHeadingLevel = 3"
     19

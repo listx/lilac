@@ -449,7 +449,9 @@ docMetaEntryParser = do
   avoidParsingLilacExtensions --
   _ <- MP.notFollowedBy $ string "#+__" --
   _ <- string "#+"
+  o <- MP.getOffset
   key <- T.toLower <$> MP.takeWhile1P (Just "(doc meta) keyword letter") isKeywordLetter
+  failIfUnsupportedKeyword o key --
   _ <- MP.label "(doc meta) separator" $ string ": "
   _ <- many $ char ' '
   value <- MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
@@ -470,6 +472,15 @@ docMetaEntryParser = do
           ]
     avoidParsingLilacExtensions :: OrgParser ()
     avoidParsingLilacExtensions = MP.notFollowedBy $ string "#+lilac_"
+
+failIfUnsupportedKeyword :: Int -> Text -> OrgParser ()
+failIfUnsupportedKeyword offset key =
+  when (key `elem` ["include", "setupfile"]) $ do
+    MP.setOffset offset
+    fail
+      $ "#+"
+      <> T.unpack key
+      <> " is not supported, because Lilac only reads the content of the document itself"
 
 docMetaParser :: OrgParser (OID, Maybe FilePath, [FilePath], Map Text Text)
 docMetaParser = do
@@ -2310,6 +2321,7 @@ metaEntryParser = do
   _ <- string "#+"
   o <- MP.getOffset
   key <- T.toLower <$> MP.takeWhile1P (Just "(meta) keyword letter") isKeywordLetter --
+  failIfUnsupportedKeyword o key --
   _ <- MP.label "(meta) separator" $ string ": "
   _ <- many $ char ' '
   value <-
