@@ -13,6 +13,7 @@ import Data.Map.Strict qualified as M
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as T
+import Data.Tree (Tree)
 import Data.UUID (UUID)
 import Data.UUID.V4 (nextRandom)
 import Lilac.Compile qualified as LC
@@ -20,7 +21,7 @@ import Lilac.Parse qualified as LP
 import Lilac.Serve (fsWatcher, liveReloadMiddleware)
 import Lilac.Tangle qualified as LT
 import Lilac.Types
-  ( Archive (objects),
+  ( Archive (objects, symbols),
     ArchiveOpts (ArchiveOpts, inputs, outFile),
     Block (meta),
     Cell (CBlock),
@@ -34,6 +35,7 @@ import Lilac.Types
         verbose
       ),
     InitOpts (InitOpts, onlyLocalImports),
+    LinkOid,
     LintOpts (LintOpts, inputs),
     Object (orgDoc),
     OrgDoc (cells),
@@ -88,6 +90,7 @@ import Lilac.Types
     decodeGPath,
     defaultOrgParserState,
     encodeGPath,
+    gciToObjPath,
   )
 import Lilac.Util qualified as LU
 import Lilac.Version (lilacVersion)
@@ -180,6 +183,7 @@ import Relude
     sort,
     stderr,
     takeMVar,
+    toList,
     toString,
     uncurry,
     unless,
@@ -580,13 +584,20 @@ lilacArchive globalOpts archiveOpts = do
       let cycles = LC.findCycles archive
       when (not $ null cycles) $ do
         die
-          $ "Found cycles: "
-          <> intercalate
-            "\n"
-            (map show cycles)
+          $ "Found Noweb references that form cycles, between these blocks:\n"
+          <> intercalate "\n\n" (map (showCycle archive) cycles) --
       outPath <- P.decodeUtf archiveOpts.outFile
       encodeFile outPath archive
   where
+    showCycle :: Archive -> Tree LinkOid -> String
+    showCycle archive = intercalate "\n" . map (showBlock archive) . toList
+    showBlock :: Archive -> LinkOid -> String
+    showBlock archive linkOid =
+      "  "
+        <> show linkOid
+        <> case gciToObjPath archive =<< lookup linkOid archive.symbols of
+          Just gPath -> " (" <> decodeGPath gPath <> ")"
+          Nothing -> ""
     readObjectDirectly :: GPath -> IO (GPath, Object)
     readObjectDirectly gPath = do
       let fp = decodeGPath gPath

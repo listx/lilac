@@ -33,6 +33,7 @@ import Data.Map.Strict qualified as M
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as T
+import Data.Tree (Tree)
 import Data.UUID (UUID)
 import Data.UUID.V4 (nextRandom)
 import Lilac.Compile qualified as LC
@@ -40,7 +41,7 @@ import Lilac.Parse qualified as LP
 import Lilac.Serve (fsWatcher, liveReloadMiddleware)
 import Lilac.Tangle qualified as LT
 import Lilac.Types
-  ( Archive (objects),
+  ( Archive (objects, symbols),
     ArchiveOpts (ArchiveOpts, inputs, outFile),
     Block (meta),
     Cell (CBlock),
@@ -54,6 +55,7 @@ import Lilac.Types
         verbose
       ),
     InitOpts (InitOpts, onlyLocalImports),
+    LinkOid,
     LintOpts (LintOpts, inputs),
     Object (orgDoc),
     OrgDoc (cells),
@@ -108,6 +110,7 @@ import Lilac.Types
     decodeGPath,
     defaultOrgParserState,
     encodeGPath,
+    gciToObjPath,
   )
 import Lilac.Util qualified as LU
 import Lilac.Version (lilacVersion)
@@ -200,6 +203,7 @@ import Relude
     sort,
     stderr,
     takeMVar,
+    toList,
     toString,
     uncurry,
     unless,
@@ -891,6 +895,12 @@ extension is only a convention, which the default value follows. We don't
 enforce it, because if we changed the name behind the user's back, a Makefile
 rule would wait for a target that never appears.
 
+Before writing the archive, we check that the Noweb references don't form a cycle
+([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findCycles][f:findCycles]]). We list the blocks of each cycle on lines of their own, each
+with the path of the object that it comes from [[(f:lilacArchive-showCycle)]]. A
+cycle comes to us as a tree, so the order of the blocks in it is not the order
+in which they refer to each other.
+
 #+name: f:lilacArchive
 #+begin_src haskell
 lilacArchive :: GlobalOpts -> ArchiveOpts -> IO ()
@@ -904,13 +914,20 @@ lilacArchive globalOpts archiveOpts = do
       let cycles = LC.findCycles archive
       when (not $ null cycles) $ do
         die
-          $ "Found cycles: "
-          <> intercalate
-            "\n"
-            (map show cycles)
+          $ "Found Noweb references that form cycles, between these blocks:\n"
+          <> intercalate "\n\n" (map (showCycle archive) cycles) -- (ref:f:lilacArchive-showCycle)
       outPath <- P.decodeUtf archiveOpts.outFile
       encodeFile outPath archive
   where
+    showCycle :: Archive -> Tree LinkOid -> String
+    showCycle archive = intercalate "\n" . map (showBlock archive) . toList
+    showBlock :: Archive -> LinkOid -> String
+    showBlock archive linkOid =
+      "  "
+        <> show linkOid
+        <> case gciToObjPath archive =<< lookup linkOid archive.symbols of
+          Just gPath -> " (" <> decodeGPath gPath <> ")"
+          Nothing -> ""
     readObjectDirectly :: GPath -> IO (GPath, Object)
     readObjectDirectly gPath = do
       let fp = decodeGPath gPath
