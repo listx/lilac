@@ -8132,14 +8132,21 @@ failIfHeadingNestsWithoutDirectParent :: Int -> Int -> OrgParser ()
 failIfHeadingNestsWithoutDirectParent current found =
   when (found > current + 1) $ do
     fail
-      $ "headings may not skip levels (expected to see level "
-      <> show current
-      <> " or "
-      <> (show $ current + 1)
+      $ "headings may not skip levels (expected level "
+      <> expected
       <> ", not "
       <> show found
       <> ")"
+  where
+    expected
+      | current == 0 = "1" -- (ref:f:failIfHeadingNestsWithoutDirectParent-first)
+      | otherwise = "1 to " <> show (current + 1)
 #+end_src
+
+Any level from 1 up to one more than the current level is fine for the next
+heading. Before the first heading, the current level is 0, but there are no
+headings of level 0, so we only mention level 1 then
+[[(f:failIfHeadingNestsWithoutDirectParent-first)]].
 
 ** Section number generation
 
@@ -8483,7 +8490,7 @@ cannot go from level 1 to level 4 (skipping over levels 2 and 3).
 #+begin_src haskell
 shouldFailWithMessage
   "0004-headings-cannot-skip-level"
-  "headings may not skip levels (expected to see level 1 or 2, not 4)"
+  "headings may not skip levels (expected level 1 to 2, not 4)"
   35
 #+end_src
 

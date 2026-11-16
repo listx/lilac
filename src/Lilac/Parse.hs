@@ -663,13 +663,15 @@ failIfHeadingNestsWithoutDirectParent :: Int -> Int -> OrgParser ()
 failIfHeadingNestsWithoutDirectParent current found =
   when (found > current + 1) $ do
     fail
-      $ "headings may not skip levels (expected to see level "
-      <> show current
-      <> " or "
-      <> (show $ current + 1)
+      $ "headings may not skip levels (expected level "
+      <> expected
       <> ", not "
       <> show found
       <> ")"
+  where
+    expected
+      | current == 0 = "1" --
+      | otherwise = "1 to " <> show (current + 1)
 
 genSectionNumber :: Int -> [Int] -> [Int]
 genSectionNumber level prevSection

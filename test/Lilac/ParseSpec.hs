@@ -350,7 +350,7 @@ spec = do
 
   shouldFailWithMessage
     "0004-headings-cannot-skip-level"
-    "headings may not skip levels (expected to see level 1 or 2, not 4)"
+    "headings may not skip levels (expected level 1 to 2, not 4)"
     35
 
   shouldFailWithMessage
