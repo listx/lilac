@@ -1406,7 +1406,9 @@ lilacWeave globalOpts weaveOpts = do
         . intercalate "\n"
         $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
         : duplicates
-      forM_ pages $ \(_, outPath, html) -> LU.writeFileRobustly outPath html
+      forM_ pages $ \(_, outPath, html) -> do
+        existing <- LU.readFileRobustly outPath
+        when (existing /= html) $ LU.writeFileRobustly outPath html -- (ref:f:lilacWeave-write-if-changed)
       putStrLn "Finished weaving."
 #+end_src
 
@@ -1416,6 +1418,11 @@ just a thin wrapper around [[id:891f2674-2be9-4e63-b0f8-7ca43f1354fb::f:weaveObj
 It does not write the page itself, because [[f:lilacWeave]] first checks all pages
 for duplicate IDs [[(f:lilacWeave-duplicate-ids)]], and writes none of them if it
 finds any.
+
+Like [[f:tangle]], [[f:lilacWeave]] only writes a page if its HTML differs from what is
+already on disk [[(f:lilacWeave-write-if-changed)]]. Most of the pages stay the same
+after an edit to one document. If we rewrote them anyway, ~lilac serve~ would
+reload every open page after every ~make weave~, whether it changed or not.
 
 #+name: f:weavePage
 #+begin_src haskell

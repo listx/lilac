@@ -718,7 +718,9 @@ lilacWeave globalOpts weaveOpts = do
         . intercalate "\n"
         $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
         : duplicates
-      forM_ pages $ \(_, outPath, html) -> LU.writeFileRobustly outPath html
+      forM_ pages $ \(_, outPath, html) -> do
+        existing <- LU.readFileRobustly outPath
+        when (existing /= html) $ LU.writeFileRobustly outPath html --
       putStrLn "Finished weaving."
 
 weavePage ::
