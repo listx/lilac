@@ -6,6 +6,7 @@ import Relude
     IO,
     String,
     Text,
+    appendFileText,
     decodeUtf8,
     filterM,
     fmap,
@@ -133,6 +134,16 @@ spec = around withProject $ do
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
       withIcon <- readFileBS (dir </> "out" </> "foo.html")
       (decodeUtf8 withIcon :: String) `shouldContain` "favicon.png"
+    it "links files to the repository if repoFilePrefix is set" $ \dir -> do
+      writeFooOrg dir "See [[file:Makefile][the Makefile]].\n"
+      buildFoo dir
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "relative"]
+      relative <- readFileBS (dir </> "relative" </> "foo.html")
+      (decodeUtf8 relative :: String) `shouldContain` "href=\"Makefile\""
+      appendFileText (dir </> "Lilac.toml") "repoFilePrefix = \"https://example.com/repo/\"\n"
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "repo"]
+      repo <- readFileBS (dir </> "repo" </> "foo.html")
+      (decodeUtf8 repo :: String) `shouldContain` "href=\"https://example.com/repo/Makefile\""
 
   describe "lilac lint" $ do
     it "passes when Git tracks every tangled file" $ \dir -> do

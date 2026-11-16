@@ -70,6 +70,7 @@ import Lilac.Types
         name,
         nonTangledPathspecs,
         repo,
+        repoFilePrefix,
         version
       ),
     Prose,
@@ -81,6 +82,7 @@ import Lilac.Types
         name,
         nonTangledPathspecs,
         repo,
+        repoFilePrefix,
         version
       ),
     ServeOpts (ServeOpts, dir, host, port),
@@ -228,6 +230,7 @@ import Relude
     (.),
     (/=),
     (<),
+    (<$),
     (<$>),
     (<*>),
     (<>),
@@ -423,6 +426,7 @@ data ProjectConf = ProjectConf
   { name :: Text, -- (ref:data:ProjectConf-name)
     homepage :: Maybe N.URI, -- (ref:data:ProjectConf-homepage)
     repo :: Maybe N.URI, -- (ref:data:ProjectConf-repo)
+    repoFilePrefix :: Maybe Text, -- (ref:data:ProjectConf-repoFilePrefix)
     version :: Maybe Text, -- (ref:data:ProjectConf-version)
     nonTangledPathspecs :: [Text], -- (ref:data:ProjectConf-nonTangledPathspecs)
     bibliography :: [FilePath], -- (ref:data:ProjectConf-bibliography)
@@ -446,6 +450,15 @@ The fields are:
   - ~repo~ :: [[(data:ProjectConf-repo)]] URL of the source code repository (the
     assumption being that the Org docs and tangled files are all open source and
     belonging to the same Git repo). If set, the [[id:35d768c0-3e2f-498a-8437-e4137c4500ba][Navigation bar]] links to it.
+
+  - ~repoFilePrefix~ :: [[(data:ProjectConf-repoFilePrefix)]] A URL that we can
+    append the path of a file in the repository to, to get a page that shows
+    the file (or directory). On GitHub, this is something like
+    ~https://github.com/listx/lilac/blob/HEAD/~. If set, ~file:~ links in prose and in blocks go there (see
+    [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveFileLinkTarget][f:weaveFileLinkTarget]]), instead of to a copy of the file next to the page,
+    which is only there if someone copied it. The paths are relative to where
+    ~lilac archive~ ran, so for a project in a subdirectory of its repository, the
+    prefix has to end with that subdirectory.
 
   - ~version~ :: [[(data:ProjectConf-version)]] Human-friendly version information.
     This is used in the [[id:35d768c0-3e2f-498a-8437-e4137c4500ba][Navigation bar]].
@@ -527,6 +540,7 @@ data RawProjectConf = RawProjectConf
   { name :: Text,
     homepage :: Text,
     repo :: Maybe Text,
+    repoFilePrefix :: Maybe Text,
     version :: Text,
     nonTangledPathspecs :: [Text],
     bibliography :: Maybe [Text],
@@ -537,8 +551,9 @@ data RawProjectConf = RawProjectConf
   deriving (FromValue, ToValue, ToTable) via GenericTomlTable RawProjectConf
 #+end_src
 
-All keys are expected, except those that use ~Maybe~. So ~repo~, ~bibliography~,
-~citationStyle~ [[(data:RawProjectConf-citationStyle)]], and ~htmlHead~ are optional.
+All keys are expected, except those that use ~Maybe~. So ~repo~, ~repoFilePrefix~,
+~bibliography~, ~citationStyle~ [[(data:RawProjectConf-citationStyle)]], and
+~htmlHead~ are optional.
 
 The TOML decoder gives us warnings next to the decoded value, for keys that the
 value has no field for [[(f:parseRawProjectConf-warnings)]]. A misspelled key such
@@ -585,11 +600,15 @@ parseProjectConf input = do
   repo <- case rawProjectConf.repo of
     Nothing -> Right Nothing
     Just uriText -> parseUriField "repo" uriText
+  repoFilePrefix <- case rawProjectConf.repoFilePrefix of
+    Nothing -> Right Nothing
+    Just prefix -> (prefix <$) <$> parseUriField "repoFilePrefix" prefix
   Right
     ProjectConf
       { name = rawProjectConf.name,
         homepage = homepage,
         repo = repo,
+        repoFilePrefix = repoFilePrefix,
         version =
           if T.null rawProjectConf.version
             then Nothing
@@ -629,6 +648,7 @@ emptyProjectConf =
     { name = "Test Project",
       homepage = Nothing,
       repo = Nothing,
+      repoFilePrefix = Nothing,
       version = Nothing,
       nonTangledPathspecs = [],
       bibliography = [],
@@ -2807,6 +2827,7 @@ import Relude
     IO,
     String,
     Text,
+    appendFileText,
     decodeUtf8,
     filterM,
     fmap,
@@ -3064,6 +3085,16 @@ describe "lilac weave" $ do
     runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
     withIcon <- readFileBS (dir </> "out" </> "foo.html")
     (decodeUtf8 withIcon :: String) `shouldContain` "favicon.png"
+  it "links files to the repository if repoFilePrefix is set" $ \dir -> do
+    writeFooOrg dir "See [[file:Makefile][the Makefile]].\n"
+    buildFoo dir
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "relative"]
+    relative <- readFileBS (dir </> "relative" </> "foo.html")
+    (decodeUtf8 relative :: String) `shouldContain` "href=\"Makefile\""
+    appendFileText (dir </> "Lilac.toml") "repoFilePrefix = \"https://example.com/repo/\"\n"
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "repo"]
+    repo <- readFileBS (dir </> "repo" </> "foo.html")
+    (decodeUtf8 repo :: String) `shouldContain` "href=\"https://example.com/repo/Makefile\""
 #+end_src
 
 ** ~lilac lint~

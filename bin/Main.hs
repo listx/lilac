@@ -50,6 +50,7 @@ import Lilac.Types
         name,
         nonTangledPathspecs,
         repo,
+        repoFilePrefix,
         version
       ),
     Prose,
@@ -61,6 +62,7 @@ import Lilac.Types
         name,
         nonTangledPathspecs,
         repo,
+        repoFilePrefix,
         version
       ),
     ServeOpts (ServeOpts, dir, host, port),
@@ -208,6 +210,7 @@ import Relude
     (.),
     (/=),
     (<),
+    (<$),
     (<$>),
     (<*>),
     (<>),
@@ -568,11 +571,15 @@ parseProjectConf input = do
   repo <- case rawProjectConf.repo of
     Nothing -> Right Nothing
     Just uriText -> parseUriField "repo" uriText
+  repoFilePrefix <- case rawProjectConf.repoFilePrefix of
+    Nothing -> Right Nothing
+    Just prefix -> (prefix <$) <$> parseUriField "repoFilePrefix" prefix
   Right
     ProjectConf
       { name = rawProjectConf.name,
         homepage = homepage,
         repo = repo,
+        repoFilePrefix = repoFilePrefix,
         version =
           if T.null rawProjectConf.version
             then Nothing

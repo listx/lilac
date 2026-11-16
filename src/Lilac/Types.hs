@@ -855,6 +855,7 @@ data ProjectConf = ProjectConf
   { name :: Text, --
     homepage :: Maybe N.URI, --
     repo :: Maybe N.URI, --
+    repoFilePrefix :: Maybe Text, --
     version :: Maybe Text, --
     nonTangledPathspecs :: [Text], --
     bibliography :: [FilePath], --
@@ -876,6 +877,7 @@ data RawProjectConf = RawProjectConf
   { name :: Text,
     homepage :: Text,
     repo :: Maybe Text,
+    repoFilePrefix :: Maybe Text,
     version :: Text,
     nonTangledPathspecs :: [Text],
     bibliography :: Maybe [Text],
@@ -891,6 +893,7 @@ emptyProjectConf =
     { name = "Test Project",
       homepage = Nothing,
       repo = Nothing,
+      repoFilePrefix = Nothing,
       version = Nothing,
       nonTangledPathspecs = [],
       bibliography = [],

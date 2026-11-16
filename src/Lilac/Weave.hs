@@ -155,6 +155,7 @@ import Lilac.Types
         htmlHead,
         name,
         repo,
+        repoFilePrefix,
         version
       ),
     Prose (Prose, unProse),
@@ -364,6 +365,7 @@ import Relude
   )
 import Relude.Extra.Map (insert, keys, lookup, lookupDefault, toPairs)
 import Skylighting qualified as Sky
+import System.FilePath (normalise, takeDirectory, (</>))
 import System.IO (utf8)
 import System.OsPath qualified as P
 import Text.Blaze.Html.Renderer.Text (renderHtml)
@@ -1007,7 +1009,9 @@ weaveRichBlock lci richBlock = case richBlock.marker of
 
 weaveLink :: Maybe (Block, Int) -> Link -> Int -> HtmlWeaver ()
 weaveLink maybeParent link linkNumber = do
-  wovenLinkTarget <- weaveLinkTarget (isJust maybeParent) link.target
+  wovenLinkTarget <- case link.target of
+    LinkTargetFilePath path -> weaveFileLinkTarget path --
+    _ -> weaveLinkTarget (isJust maybeParent) link.target
   linkDisplayName <- weaveLinkDisplayName link
   let attrs =
         [href_ wovenLinkTarget]
@@ -1073,6 +1077,19 @@ weaveLinkTarget insideBlock linkTarget = do
     LinkTargetFilePath path ->
       pure . T.pack $ N.escapeURIString N.isUnescapedInURI path
     LinkTargetURI uri -> pure . T.pack $ N.uriToString id uri ""
+
+weaveFileLinkTarget :: FilePath -> HtmlWeaver T.Text
+weaveFileLinkTarget path = do
+  weaveConf <- ask
+  let objDir = takeDirectory $ decodeGPath weaveConf.originObjectPath
+      repoPath = normalise $ objDir </> path
+  case weaveConf.projectConf.repoFilePrefix of
+    Just prefix
+      | not $ T.isSuffixOf ".html" (T.pack path) -> --
+          pure
+            $ prefix
+            <> T.pack (N.escapeURIString N.isUnescapedInURI repoPath) --
+    _ -> weaveLinkTarget False (LinkTargetFilePath path)
 
 weaveLinkTargetLinkOid :: LinkOid -> HtmlWeaver T.Text
 weaveLinkTargetLinkOid linkOid = do

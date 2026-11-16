@@ -204,6 +204,7 @@ import Lilac.Types
         htmlHead,
         name,
         repo,
+        repoFilePrefix,
         version
       ),
     Prose (Prose, unProse),
@@ -413,6 +414,7 @@ import Relude
   )
 import Relude.Extra.Map (insert, keys, lookup, lookupDefault, toPairs)
 import Skylighting qualified as Sky
+import System.FilePath (normalise, takeDirectory, (</>))
 import System.IO (utf8)
 import System.OsPath qualified as P
 import Text.Blaze.Html.Renderer.Text (renderHtml)
@@ -454,6 +456,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:weaveRichBlock>>
 <<f:weaveLink>>
 <<f:weaveLinkTarget>>
+<<f:weaveFileLinkTarget>>
 <<f:weaveLinkTargetLinkOid>>
 <<f:weaveLinkDisplayName>>
 <<f:getExternalRelPath>>
@@ -2549,7 +2552,9 @@ these links to be simple without any extra decorations
 #+begin_src haskell
 weaveLink :: Maybe (Block, Int) -> Link -> Int -> HtmlWeaver ()
 weaveLink maybeParent link linkNumber = do
-  wovenLinkTarget <- weaveLinkTarget (isJust maybeParent) link.target
+  wovenLinkTarget <- case link.target of
+    LinkTargetFilePath path -> weaveFileLinkTarget path -- (ref:f:weaveLink-file)
+    _ -> weaveLinkTarget (isJust maybeParent) link.target
   linkDisplayName <- weaveLinkDisplayName link
   let attrs =
         [href_ wovenLinkTarget]
@@ -2869,6 +2874,38 @@ describe "0306-root-relative-prefix" $ do
         T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#b-blk\"")
     (Left errMsg, _) -> it "programmer error" $ expectationFailure errMsg
     _ -> it "programmer error" $ expectationFailure "object a not found"
+#+end_src
+
+A ~file:~ link to something that isn't a Lilac document goes to a path next to the
+page [[(f:weaveLink-file)]]. ~lilac archive~ checks that the file exists in the
+source tree (see [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenFileLinks][f:findBrokenFileLinks]]). But nothing copies it into the
+site, so in a published site, such a link usually leads to a 404. If the project
+sets ~repoFilePrefix~ (see [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:ProjectConf][data:ProjectConf]]), [[f:weaveFileLinkTarget]] links to the
+file in the repository instead [[(f:weaveFileLinkTarget-repo)]]. The link in the Org
+file is relative to the Org file, so we first join it onto the directory of the
+object that we are weaving, which gives the path from where ~lilac archive~ ran.
+
+Links to HTML files keep going to the file next to the page
+[[(f:weaveFileLinkTarget-html)]], because such a file is a page of the site that
+Lilac didn't make (see [[f:isExternalLink]]), and the repository would only show
+its source. The images of figures don't go through here at all, because
+[[f:weaveFigure]] needs the image itself, which is copied into the site with the
+pages.
+
+#+name: f:weaveFileLinkTarget
+#+begin_src haskell
+weaveFileLinkTarget :: FilePath -> HtmlWeaver T.Text
+weaveFileLinkTarget path = do
+  weaveConf <- ask
+  let objDir = takeDirectory $ decodeGPath weaveConf.originObjectPath
+      repoPath = normalise $ objDir </> path
+  case weaveConf.projectConf.repoFilePrefix of
+    Just prefix
+      | not $ T.isSuffixOf ".html" (T.pack path) -> -- (ref:f:weaveFileLinkTarget-html)
+          pure
+            $ prefix
+            <> T.pack (N.escapeURIString N.isUnescapedInURI repoPath) -- (ref:f:weaveFileLinkTarget-repo)
+    _ -> weaveLinkTarget False (LinkTargetFilePath path)
 #+end_src
 
 [[f:isExternalLink]] checks if a given link target is external to the
@@ -5693,7 +5730,10 @@ the same treatment in [[f:cslJsonTextToProse]] [[(f:cslJsonTextToProse-bib-ref)]
 
 For tests around citation processing, we need a CSL style file (XML) and
 some bibliographical entries. For the CSL style files, we can refer to the
-styles we cloned as a submodule under [[file:csl-styles]].
+styles we cloned as a submodule under ~csl-styles~, from
+[[https://github.com/citation-style-language/styles][the repository of CSL styles]]. We don't use a ~file:~ link here, because it
+would go to the submodule inside our own repository, and GitHub has no page for
+that.
 
 Here is a sample bibliography, taken from https://zbib.org and converted from
 BibTeX format into CSL JSON with Pandoc via ~pandoc citations.bib -t csljson -o citations.json~.
