@@ -2446,9 +2446,7 @@ tableParser = do
 
 tableFormulaParser :: OrgParser ()
 tableFormulaParser = do
-  _ <- MP.try . MP.lookAhead . MP.choice $ map string ["#+tblfm: ", "#+TBLFM: "]
-  _ <- string "#+"
-  _ <- string "tblfm: " <|> string "TBLFM: "
+  _ <- string' "#+tblfm: "
   _ <- MP.takeWhile1P (Just "table formula") (/= '\n')
   _ <- char '\n'
   pure ()

@@ -14682,15 +14682,15 @@ The [[f:tableFormulaParser]] [[(f:tableParser-tableFormulaParser)]] checks for a
 [[https://orgmode.org/manual/Editing-and-debugging-formulas.html][formula]] line (~#+TBLFM: ...~), which is neither useful for tangling nor weaving.
 These table formulas always come *after* a table, not before it. We need to be
 able to parse it in order to ignore it (otherwise we will think that the
-~#+TBLFM: ...~ is part of another Org cell's metadata).
+~#+TBLFM: ...~ is part of another Org cell's metadata). Like other keywords, we
+match it without regard to case (see [[id:c1f59d0a-67f5-4891-ab47-7939007313b1][Keywords are case-insensitive]]). So
+~#+Tblfm:~ works too, as [[ti:0012-tables-and-prose]] shows.
 
 #+name: f:tableFormulaParser
 #+begin_src haskell
 tableFormulaParser :: OrgParser ()
 tableFormulaParser = do
-  _ <- MP.try . MP.lookAhead . MP.choice $ map string ["#+tblfm: ", "#+TBLFM: "]
-  _ <- string "#+"
-  _ <- string "tblfm: " <|> string "TBLFM: "
+  _ <- string' "#+tblfm: "
   _ <- MP.takeWhile1P (Just "table formula") (/= '\n')
   _ <- char '\n'
   pure ()
@@ -14853,7 +14853,7 @@ The test below checks if we can parse a table with all 3 types of prose text
 | Albert *Einstein* | \(E = mc^2\) | [[https://wiki/y][Wiki]] |
 | Unknown           |  |  |
 | _ | * | / |
-,#+tblfm: $x
+,#+Tblfm: $x
 #+end_src
 
 #+name: t:0012-tables-and-prose
