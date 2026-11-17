@@ -257,7 +257,9 @@ reproduced every item with a ~lilac~ built from that commit.
 The items are grouped by kind, and the groups come roughly in order of severity.
 We did a follow-up audit after we fixed them. Its findings are under
 [[id:326d4c9d-56c8-4a0c-b34b-98ae327a35ed][Follow-up audit]]. We did a third audit, of the syntax of prose, after that. Its
-findings are under [[id:02ca7821-fce3-47ed-aaf2-26356d25d6fe][Audit of prose syntax]], at the end of this section.
+findings are under [[id:02ca7821-fce3-47ed-aaf2-26356d25d6fe][Audit of prose syntax]]. A fourth audit, of blocks, tables, and
+errors, came last. Its findings are under [[id:ac364037-ab46-4175-8e22-f19943c7b5bd][Audit of blocks, tables, and errors]],
+at the end of this section.
 
 ** Wrong output
 
@@ -494,3 +496,97 @@ under a heading as a paragraph. Orgmode leaves planning lines out of exported
 HTML by default. This document uses TODO keywords on purpose, so the keywords
 can stay as they are. But list all of these in the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] under the
 unsupported features, so that authors know to leave planning lines out.
+
+** Audit of blocks, tables, and errors
+:PROPERTIES:
+:ID:       ac364037-ab46-4175-8e22-f19943c7b5bd
+:END:
+
+We did this audit on 2026-11-17, after we fixed all of the items above.
+~make tangle~, ~make test~ (330 examples), and ~make lint~ all pass.
+
+The earlier audits looked at the parser, the weaver, and the syntax of prose.
+This one wrote small documents to probe what they had not: the expansion of
+Noweb references and what tangling writes, tables, math, documents with a
+mistake that authors make often (such as a block that is never closed), and the
+project as a whole, from ~lilac init~ to the release notes. We reproduced every
+item with a ~lilac~ built from the commit that fixed the last of the items above.
+The items come roughly in order of severity.
+
+*** TODO tangle: keep the trailing spaces that a block has
+
+[[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlock][f:expandRootBlock]] trims the spaces at the end of every line of a tangled
+file, so that a prefix (such as indentation) given to an empty line doesn't
+leave spaces behind. But it trims the spaces that the author wrote as well. A
+Markdown line that ends in two spaces (a hard line break) loses them, and so
+does the empty context line (a single space) of a patch. Tabs at the end of a
+line are not trimmed, including those of a prefix. Only trim the whitespace
+that comes from a prefix.
+
+*** TODO weave: give a table a header only if a horizontal line comes after it
+
+We always weave a table with its first row as the header (~<thead>~). In
+Orgmode, the rows above the first horizontal line are the header, and a table
+without such a line has no header. So a table such as
+
+#+begin_example
+| Name    | Lilac |
+| Version | 0.4   |
+#+end_example
+
+gets ~Name~ and ~Lilac~ as the names of its columns. In a table with two rows
+above the line, we weave the second one as part of the body. The cells of the
+header also don't follow the alignment of their columns (such as ~<r>~).
+
+*** TODO parse: point at the start of a block or equation that is never closed
+
+A block whose ~#+end_src~ (or ~#+end_example~, and so on) is missing or
+misspelled, and a ~\begin{equation}~ or ~\[~ without its end, fail at the end of
+the document with ~unexpected end of input~ and a long list of what was
+expected, such as ~"(ref:", "<<", "<newline>#+end_src<newline>", "@<<"~ and five
+more. Nothing points at the line where the block starts, which can be far
+above. Say that the block is never closed, and point at its start.
+
+*** TODO parse: explain LaTeX environments other than ~equation~
+
+Orgmode reads any LaTeX environment, such as ~\begin{align}~, as a math
+fragment. Lilac only knows ~\begin{equation}~, and for ~\begin{align}~ at the
+start of a line fails with ~unexpected "begin{"~ and ~expecting "vert{}" or
+'n'~, which is about the escapes that a backslash in prose can start. Say that
+only ~equation~ is supported, and that other environments, such as ~aligned~,
+can go inside ~\[ ... \]~ or ~\begin{equation}~.
+
+*** TODO tangle: name the document of a block whose Noweb reference can't expand
+
+A Noweb reference that is not the first one on its line may not expand to more
+than one line. The error names the block, but a root block usually has no name,
+so it says ~block "(anonymous)"~, and it never says which document or file the
+block is in. Name the tangle path of the root block and the document of the
+block too.
+
+*** TODO cli: say that an object is not an archive
+
+~lilac tangle~, ~lilac weave~, and ~lilac lint~ take an archive. Given an object
+(~.lobj~) by mistake, they fail with ~parsing Lilac.Types.Archive(Archive) failed,
+key "objects" not found~ and suggest that it was made by another version of
+Lilac. Say that it is an object, and that ~lilac archive~ makes an archive out of
+objects.
+
+*** TODO release notes: list the changes made for the audits
+
+The notes for v0.4.0.0 stop at the commit "parse: accept a space in the target
+of a web link", just before the first audit of 2026-11-17. The changes that we
+made for the audits since then are not in them. But several of them make
+documents fail to compile that compiled before, such as a block inside a list
+item, a header given twice, a footnote defined twice, and ~header-args~
+properties. Others change the woven output, such as comment lines, which are no
+longer published.
+
+*** TODO git: fix the message of e642809c
+
+The message of e642809c (user manual: list heading keywords and planning lines)
+has no empty line after the subject. Instead it has a line with only ~│~ on it,
+and the body starts with ~\~~ (as if copied from a terminal), and every line of
+the body is indented by three spaces. So ~git log --oneline~ shows the whole
+first paragraph as part of the subject. It is not pushed yet, so it can still be
+reworded.
