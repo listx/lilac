@@ -487,6 +487,9 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:renderAsText>>
 <<f:proseToCslJsonText>>
 <<f:proseToMaybeCslJsonText>>
+<<f:affixBeforeCite>>
+<<f:affixAfterCite>>
+<<f:trimProse>>
 <<f:citationToCiteprocCitation>>
 <<f:citeToCiteprocCitationItems>>
 <<f:cslJsonTextToProse>>
@@ -5500,6 +5503,60 @@ proseToMaybeCslJsonText prose =
     cslJson -> Just cslJson
 #+end_src
 
+Citeproc puts a prefix right before the cite, and a suffix right after it,
+without any space in between. But the parser leaves out the whitespace between
+an affix and the cite (see [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:citeParser][f:citeParser]]). Orgmode requires some whitespace
+there for the affixes of a cite. Note that the affixes of the whole citation
+are separated by a ~;~ instead. So without help,
+~[cite:see @knuth_literate_1984 p. 5]~ would come out as ~see[1, p. 5]~.
+[[f:affixBeforeCite]] and [[f:affixAfterCite]] put the space back, for both kinds
+of affixes, in the same way that Orgmode and Pandoc do.
+
+The parser does not always leave out all of that whitespace, though. An affix
+that ends with a newline before the ~;~ keeps it as a space if its last word has
+no style, and loses it otherwise (see [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:compressProse][f:compressProse]]). So we first trim the
+whitespace on both ends of the affix with [[f:trimProse]], so that there is always
+exactly one space between an affix and the cite.
+
+#+name: f:affixBeforeCite
+#+begin_src haskell
+affixBeforeCite :: Prose -> Maybe (CslJson Text)
+affixBeforeCite prose =
+  (`CslConcat` CslText " ") <$> proseToMaybeCslJsonText (trimProse prose)
+#+end_src
+
+#+name: f:affixAfterCite
+#+begin_src haskell
+affixAfterCite :: Prose -> Maybe (CslJson Text)
+affixAfterCite prose =
+  (CslText " " `CslConcat`) <$> proseToMaybeCslJsonText (trimProse prose)
+#+end_src
+
+#+name: f:trimProse
+#+begin_src haskell
+trimProse :: Prose -> Prose
+trimProse prose =
+  Prose
+    . reverse
+    . trimFirst T.stripEnd
+    . reverse
+    . trimFirst T.stripStart
+    $ prose.unProse
+  where
+    trimFirst :: (Text -> Text) -> [PToken] -> [PToken]
+    trimFirst strip = \case
+      (PTokenStyledText styledText : rest)
+        | T.null $ strip styledText.body -> trimFirst strip rest
+        | otherwise ->
+            PTokenStyledText
+              StyledText
+                { body = strip styledText.body,
+                  style = styledText.style
+                }
+              : rest
+      tokens -> tokens
+#+end_src
+
 For calling =Citeproc.citeproc=, we have to convert our internal [[id:6fd068e3-cc95-41a4-8126-bc7bd17c79bb::data:Citation][data:Citation]]
 into Citeproc's own citation type.
 
@@ -5510,8 +5567,8 @@ citationToCiteprocCitation citation =
   CP.Citation
     { CP.citationId = Nothing,
       CP.citationNoteNumber = citation.noteNumber,
-      CP.citationPrefix = proseToMaybeCslJsonText citation.prefix,
-      CP.citationSuffix = proseToMaybeCslJsonText citation.suffix,
+      CP.citationPrefix = affixBeforeCite citation.prefix,
+      CP.citationSuffix = affixAfterCite citation.suffix,
       CP.citationItems =
         concatMap (citeToCiteprocCitationItems sv) citation.cites,
       CP.citationResetPosition = False
@@ -5554,8 +5611,8 @@ citeToCiteprocCitationItems sv cite =
             CP.citationItemLabel = term,
             CP.citationItemLocator = coord,
             CP.citationItemType = CP.NormalCite,
-            CP.citationItemPrefix = proseToMaybeCslJsonText cite.prefix,
-            CP.citationItemSuffix = proseToMaybeCslJsonText cite.suffix,
+            CP.citationItemPrefix = affixBeforeCite cite.prefix,
+            CP.citationItemSuffix = affixAfterCite cite.suffix,
             CP.citationItemData = Nothing
           }
    in if
@@ -6395,6 +6452,7 @@ expectCiteprocResult
           ptext "bold" [Bold],
           ptext " " [],
           ptext "italic" [Italic],
+          ptext " " [],
           PTokenLink
             Link
               { name = [stext "Knuth 1992" []],
@@ -6409,9 +6467,9 @@ expectCiteprocResult
                       }
               }
             (-1),
-          ptext "and really " [],
+          ptext " and really " [],
           ptext "amazing" [Code],
-          ptext "global suffix]" []
+          ptext " global suffix]" []
         ]
     }
 ]
@@ -6465,6 +6523,7 @@ expectCiteprocResult
                 meta = fromList [],
                 body = "1 + 1\n    = 2"
               },
+          ptext " " [],
           ptext "bold" [Bold],
           ptext " " [],
           ptext "italic" [Italic],
@@ -6474,6 +6533,7 @@ expectCiteprocResult
                 target = LinkTargetFootnote "@a"
               }
             (-999),
+          ptext " " [],
           PTokenLink
             Link
               { name = [stext "Knuth 1992" []],
@@ -6488,11 +6548,11 @@ expectCiteprocResult
                       }
               }
             (-1),
-          ptext "and really " [],
+          ptext " and really " [],
           ptext "amazing" [Code],
           ptext "; some bit of " [],
           ptext "@b verbatim" [Verbatim],
-          ptext " for a" [],
+          ptext " for a " [],
           PTokenLink
             Link
               { name = [stext "Turing 1937" []],
@@ -6507,7 +6567,7 @@ expectCiteprocResult
                       }
               }
             (-1),
-          ptext "thing global suffix with OID link " [],
+          ptext " thing global suffix with OID link " [],
           PTokenLink
             Link
               { name = [stext "foo" []],

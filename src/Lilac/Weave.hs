@@ -1549,13 +1549,43 @@ proseToMaybeCslJsonText prose =
     CslEmpty -> Nothing
     cslJson -> Just cslJson
 
+affixBeforeCite :: Prose -> Maybe (CslJson Text)
+affixBeforeCite prose =
+  (`CslConcat` CslText " ") <$> proseToMaybeCslJsonText (trimProse prose)
+
+affixAfterCite :: Prose -> Maybe (CslJson Text)
+affixAfterCite prose =
+  (CslText " " `CslConcat`) <$> proseToMaybeCslJsonText (trimProse prose)
+
+trimProse :: Prose -> Prose
+trimProse prose =
+  Prose
+    . reverse
+    . trimFirst T.stripEnd
+    . reverse
+    . trimFirst T.stripStart
+    $ prose.unProse
+  where
+    trimFirst :: (Text -> Text) -> [PToken] -> [PToken]
+    trimFirst strip = \case
+      (PTokenStyledText styledText : rest)
+        | T.null $ strip styledText.body -> trimFirst strip rest
+        | otherwise ->
+            PTokenStyledText
+              StyledText
+                { body = strip styledText.body,
+                  style = styledText.style
+                }
+              : rest
+      tokens -> tokens
+
 citationToCiteprocCitation :: Citation -> CP.Citation (CslJson Text)
 citationToCiteprocCitation citation =
   CP.Citation
     { CP.citationId = Nothing,
       CP.citationNoteNumber = citation.noteNumber,
-      CP.citationPrefix = proseToMaybeCslJsonText citation.prefix,
-      CP.citationSuffix = proseToMaybeCslJsonText citation.suffix,
+      CP.citationPrefix = affixBeforeCite citation.prefix,
+      CP.citationSuffix = affixAfterCite citation.suffix,
       CP.citationItems =
         concatMap (citeToCiteprocCitationItems sv) citation.cites,
       CP.citationResetPosition = False
@@ -1574,8 +1604,8 @@ citeToCiteprocCitationItems sv cite =
             CP.citationItemLabel = term,
             CP.citationItemLocator = coord,
             CP.citationItemType = CP.NormalCite,
-            CP.citationItemPrefix = proseToMaybeCslJsonText cite.prefix,
-            CP.citationItemSuffix = proseToMaybeCslJsonText cite.suffix,
+            CP.citationItemPrefix = affixBeforeCite cite.prefix,
+            CP.citationItemSuffix = affixAfterCite cite.suffix,
             CP.citationItemData = Nothing
           }
    in if

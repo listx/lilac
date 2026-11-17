@@ -603,6 +603,7 @@ spec = do
                       ptext "bold" [Bold],
                       ptext " " [],
                       ptext "italic" [Italic],
+                      ptext " " [],
                       PTokenLink
                         Link
                           { name = [stext "Knuth 1992" []],
@@ -617,9 +618,9 @@ spec = do
                                   }
                           }
                         (-1),
-                      ptext "and really " [],
+                      ptext " and really " [],
                       ptext "amazing" [Code],
-                      ptext "global suffix]" []
+                      ptext " global suffix]" []
                     ]
                 }
             ],
@@ -652,6 +653,7 @@ spec = do
                             meta = fromList [],
                             body = "1 + 1\n    = 2"
                           },
+                      ptext " " [],
                       ptext "bold" [Bold],
                       ptext " " [],
                       ptext "italic" [Italic],
@@ -661,6 +663,7 @@ spec = do
                             target = LinkTargetFootnote "@a"
                           }
                         (-999),
+                      ptext " " [],
                       PTokenLink
                         Link
                           { name = [stext "Knuth 1992" []],
@@ -675,11 +678,11 @@ spec = do
                                   }
                           }
                         (-1),
-                      ptext "and really " [],
+                      ptext " and really " [],
                       ptext "amazing" [Code],
                       ptext "; some bit of " [],
                       ptext "@b verbatim" [Verbatim],
-                      ptext " for a" [],
+                      ptext " for a " [],
                       PTokenLink
                         Link
                           { name = [stext "Turing 1937" []],
@@ -694,7 +697,7 @@ spec = do
                                   }
                           }
                         (-1),
-                      ptext "thing global suffix with OID link " [],
+                      ptext " thing global suffix with OID link " [],
                       PTokenLink
                         Link
                           { name = [stext "foo" []],
