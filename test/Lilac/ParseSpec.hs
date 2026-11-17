@@ -1498,6 +1498,16 @@ spec = do
     "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; put each header on its own \"#+header:\" line above the block, as in \"#+header: :tangle foo.hs\""
     20
 
+  shouldFailWithMessage
+    "0007-blocks-inside-list-item"
+    "a block cannot go inside a list item; end the list first, and start the block at the beginning of the line"
+    16
+
+  shouldFailWithMessage
+    "0007-blocks-inside-list-item-named"
+    "a block cannot go inside a list item; end the list first, and start the block at the beginning of the line"
+    16
+
   shouldParseWithState
     "0007-block-src-lang-names"
     ( nilOrgDoc

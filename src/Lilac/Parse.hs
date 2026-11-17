@@ -582,6 +582,7 @@ cellParser = do
       $ MP.choice
         [ toggle False True False $ listItemStartParser,
           toggle False False False $ listItemsEndParser,
+          failIfBlockInsideListItem,
           toggle False False True $ resetIndent headingParser,
           toggle False False True $ resetIndent richBlockStartParser,
           toggle False False True $ resetIndent richBlockEndParser,
@@ -1470,6 +1471,26 @@ failIfBlockHeadersWithoutBlock = do
   _ <- metaParser
   _ <- MP.some $ lexeme blockMetaEntryParser --
   fail "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
+
+failIfBlockInsideListItem :: OrgParser Cell
+failIfBlockInsideListItem = do
+  pState <- get
+  let indent = pState.continuationIndent
+  when (indent == 0) $ fail "not inside a list item" --
+  _ <- MP.try . MP.lookAhead $ do
+    _ <- MP.many . MP.try $ do
+      _ <- string "#+" --
+      MP.notFollowedBy $ string' "begin_"
+      _ <- MP.takeWhileP Nothing (/= '\n')
+      _ <- char '\n'
+      string $ T.replicate indent " "
+    string' "#+begin_"
+  o <- MP.getOffset
+  _ <- MP.anySingle --
+  MP.setOffset $ o + T.length "#+" --
+  fail
+    $ "a block cannot go inside a list item; "
+    <> "end the list first, and start the block at the beginning of the line"
 
 assertUniqueTanglePath :: Text -> Text -> Int -> OrgParser ()
 assertUniqueTanglePath "tangle" path offset = do

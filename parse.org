@@ -1121,6 +1121,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:blockMetaEntryParser>>
 <<blockHeaderKeys>>
 <<f:failIfBlockHeadersWithoutBlock>>
+<<f:failIfBlockInsideListItem>>
 <<f:assertUniqueTanglePath>>
 <<f:normaliseTanglePath>>
 <<f:blockParser>>
@@ -1884,6 +1885,7 @@ cellParser = do
       $ MP.choice
         [ toggle False True False $ listItemStartParser,
           toggle False False False $ listItemsEndParser,
+          failIfBlockInsideListItem,
           toggle False False True $ resetIndent headingParser,
           toggle False False True $ resetIndent richBlockStartParser,
           toggle False False True $ resetIndent richBlockEndParser,
@@ -10066,6 +10068,94 @@ lines (see [[f:blockMetaEntryParser]]). Without this check, the parse would fail
 at the space after the language with ~unexpected space~ and
 ~expecting newline or src language~. That error doesn't say what to do instead. See [[ti:0007-block-src-header-arguments]].
 
+A block cannot go inside a list item (see [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]]), because a block ends only
+at a ~#+end_...~ line that starts at the beginning of a line (see
+[[f:someBTokensParser]]). An indented ~#+end_src~ is not one. So without a check,
+a block that starts inside a list item would go on to the next unindented
+~#+end_src~. It would take all of the cells up to there as its body, including
+blocks with ~:tangle~ headers, without a word. If there were no such line, the
+document would fail at its end with ~unexpected end of input~. With a ~#+name:~
+line above it, we would not even see the indented ~#+begin_src~ line as the
+start of a block, and the document would fail with just ~unexpected '#'~.
+
+So [[f:cellParser]] tries [[f:failIfBlockInsideListItem]] before any of the parsers
+for blocks. It only does something inside a list item, which
+[[f:listItemsEndParser]] (or [[f:listItemStartParser]]) tells us by leaving a nonzero
+~continuationIndent~ [[(f:failIfBlockInsideListItem-indent)]]. There, it looks for a
+~#+begin_...~ line, after any number of other ~#+~ lines (such as ~#+name:~ and
+~#+header:~) at the same indentation [[(f:failIfBlockInsideListItem-lookAhead)]]. This
+covers rich blocks such as ~#+begin_note~ too, which would otherwise be read as a
+paragraph. A named table, which /can/ go inside a list item, does not have such
+a line, so we leave it alone.
+
+We consume a character before failing [[(f:failIfBlockInsideListItem-consume)]], so
+that [[f:cellParser]] reports this error instead of trying its other parsers. The
+error points just past the ~#+~ [[(f:failIfBlockInsideListItem-offset)]]. If it
+pointed at the start of the line, it would be printed along with the errors of
+the cell parsers that failed there before this one, such as
+[[f:listItemsEndParser]]. See
+[[ti:0007-blocks-inside-list-item]] and [[ti:0007-blocks-inside-list-item-named]].
+
+#+name: f:failIfBlockInsideListItem
+#+begin_src haskell
+failIfBlockInsideListItem :: OrgParser Cell
+failIfBlockInsideListItem = do
+  pState <- get
+  let indent = pState.continuationIndent
+  when (indent == 0) $ fail "not inside a list item" -- (ref:f:failIfBlockInsideListItem-indent)
+  _ <- MP.try . MP.lookAhead $ do
+    _ <- MP.many . MP.try $ do
+      _ <- string "#+" -- (ref:f:failIfBlockInsideListItem-lookAhead)
+      MP.notFollowedBy $ string' "begin_"
+      _ <- MP.takeWhileP Nothing (/= '\n')
+      _ <- char '\n'
+      string $ T.replicate indent " "
+    string' "#+begin_"
+  o <- MP.getOffset
+  _ <- MP.anySingle -- (ref:f:failIfBlockInsideListItem-consume)
+  MP.setOffset $ o + T.length "#+" -- (ref:f:failIfBlockInsideListItem-offset)
+  fail
+    $ "a block cannot go inside a list item; "
+    <> "end the list first, and start the block at the beginning of the line"
+#+end_src
+
+#+name: ti:0007-blocks-inside-list-item
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-inside-list-item
+#+begin_src org
+  - item
+
+    ,#+begin_src sh
+    echo hi
+    ,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-inside-list-item
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-inside-list-item"
+  "a block cannot go inside a list item; end the list first, and start the block at the beginning of the line"
+  16
+#+end_src
+
+#+name: ti:0007-blocks-inside-list-item-named
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-inside-list-item-named
+#+begin_src org
+  - item
+
+    ,#+name: foo
+    ,#+begin_note
+    A note.
+    ,#+end_note
+#+end_src
+
+#+name: t:0007-blocks-inside-list-item-named
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-inside-list-item-named"
+  "a block cannot go inside a list item; end the list first, and start the block at the beginning of the line"
+  16
+#+end_src
+
 A ~:shebang~ header only does something for a root block, because
 [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlock][f:expandRootBlock]] puts the shebang line at the top of the tangled file. On any
 other block it would be ignored without a word. So we fail
@@ -16284,6 +16374,8 @@ Below are all of the individual test cases.
 <<t:0006-unique-line-labels>>
 <<t:0007-block-src-without-lang>>
 <<t:0007-block-src-header-arguments>>
+<<t:0007-blocks-inside-list-item>>
+<<t:0007-blocks-inside-list-item-named>>
 <<t:0007-block-src-lang-names>>
 <<t:0007-blocks-empty>>
 <<t:0007-blocks-ending>>
