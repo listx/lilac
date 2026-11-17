@@ -176,6 +176,47 @@ even though this is common in Orgmode:
 
 For the full set of rules with links to test cases, see [[id:58f69993-599d-4389-ba47-3056b1bb2350][List items]].
 
+** Stricter emphasis syntax
+:PROPERTIES:
+:ID:       c80c4fd0-5e0d-40e9-8d70-181fb4adcdcd
+:END:
+
+Lilac reads the style markers ~*~ (bold), ~/~ (italic), ~_~ (underline), ~=~
+(verbatim), and ~\~~ (code) anywhere in a word, and not only at its start and end
+as Orgmode does. Every style that a marker turns on must be turned off again by
+the end of the paragraph, heading, or table cell, or else the document fails to
+compile. This catches emphasis that was never finished, but it also catches
+words that have a marker inside them:
+
+  - ~foo_bar~ in prose fails, because its ~_~ turns on an underline that is never
+    turned off. The error points at the ~_~. ~foo_bar_baz~ compiles, but with ~bar~
+    underlined.
+
+  - Slashes inside a word, as in ~and/or~ or ~1/2~, are plain text, so they don't
+    need anything special.
+
+  - Two markers in a row, such as the ~//~ in ~a // b~, are plain text too, as in
+    Orgmode, because there is nothing between them to style.
+
+Outside of code and verbatim text, a backslash escapes the character after it:
+
+  - ~\*~, ~\/~, ~\_~, ~\=~, and ~\\\~~ are the markers as plain text, as in
+    ~foo\_bar~.
+
+  - ~\\\\~ is a single backslash. In Orgmode, ~\\\\~ at the end of a line is a line
+    break instead.
+
+  - ~\n~ is a newline, and ~\vert{}~ is a ~|~. These are mostly useful in table
+    cells.
+
+  - A backslash before anything else, such as an Orgmode entity like ~\alpha~, is
+    an error. Write the character itself, or use inline math such as
+    ~\(\alpha\)~.
+
+Inside code (~\~...\~~), only ~\\\~~ and ~\\\\~ need a backslash, and inside verbatim
+text (~=...=~), only ~\=~ and ~\\\\~ do. Any other backslash there is just a
+backslash. For all of the details, see [[id:b616c1e2-6b42-41cf-8e5d-c1832f95b59b][Styled text]].
+
 ** Noweb links can reference blocks from other files
 
 You can reference blocks in other files, as long as those files are also
