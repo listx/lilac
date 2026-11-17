@@ -92,7 +92,6 @@ import Lilac.Types
     encodeGPath,
     gciToObjCell,
     getHeadingText,
-    getProseContents,
     getSectionNumber,
     getTangledBlocks,
     ptext,

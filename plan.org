@@ -513,6 +513,14 @@ project as a whole, from ~lilac init~ to the release notes. We reproduced every
 item with a ~lilac~ built from the commit that fixed the last of the items above.
 The items come roughly in order of severity.
 
+*** DONE compile: remove an import that GHC warns about
+
+The commit "weave: keep links in headings out of the self-link of the heading"
+stopped using ~getProseContents~ in ~Lilac.Compile~, but left it in the imports.
+GHC warns that the import is redundant, and CI builds with ~-Werror~, so it
+fails. We only found this while fixing the items below, because ~make test~
+doesn't use ~-Werror~.
+
 *** DONE tangle: keep the trailing spaces that a block has
 
 [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlock][f:expandRootBlock]] trims the spaces at the end of every line of a tangled
