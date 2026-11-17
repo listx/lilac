@@ -1441,6 +1441,10 @@ docMetaEntryParser = do
           [ "#+begin_",
             "#+name: ",
             "#+header: ",
+            "#+caption:", -- (ref:avoidParsingCellMetadata)
+            "#+type:",
+            "#+width:",
+            "#+height:",
             "#+print_bibliography:",
             "#+print_glossary:"
           ]
@@ -1455,6 +1459,13 @@ document begins with a [[id:cae993e5-02bd-4f89-a6d3-20b41adaff8f][block]] as the
 anything else), we may consume that as part of ~docMetaParser~ and fail because we
 think we are expecting ~: ~ followed by a value when we encounter ~#+begin_src
 ...~.
+
+The same goes for the metadata keys of a [[id:a090bf9c-0e52-422b-b0f0-51e3b1bf1698][figure]] or a [[id:d0f60631-8b30-4ae1-992d-49c7b0ea38fb][table]]
+[[(avoidParsingCellMetadata)]]: ~#+caption:~, ~#+type:~, ~#+width:~, and ~#+height:~.
+Without this, a table or figure that comes right after the document metadata
+would lose these lines to the document, without any error. The table would have
+no caption, and the figure would not even be a figure any more, because it lost
+its ~#+type: figure~. See [[ti:0002-doc-metadata-then-figure]].
 
 Similarly, we also do not parse any [[id:84edd33a-a146-4a46-ac0a-cd1c3d0926d3][Lilac extensions]]
 [[(avoidParsingLilacExtensions)]] because they can only be parsed by the
@@ -2115,6 +2126,52 @@ shouldParseWith
     nilOid
     [ ("title", "Parse me without leading whitespace")
     ]
+#+end_src
+
+The metadata of a figure (or a table) may come right after the document
+metadata. It belongs to the figure, and not to the document.
+
+#+name: ti:0002-doc-metadata-then-figure
+#+header: :tangle test/Lilac/ParseSpec/0002-doc-metadata-then-figure
+#+begin_src org
+,#+title: A title
+,#+caption: Caption.
+,#+type: figure
+,#+width: 50%
+[[file:a.png]]
+#+end_src
+
+#+name: t:0002-doc-metadata-then-figure
+#+begin_src haskell
+shouldParseWithState
+  "0002-doc-metadata-then-figure"
+  ( nilOrgDoc
+      [ CFigure
+          Figure
+            { parentOid = nilOid,
+              meta =
+                fromList
+                  [ ("__figure_number", "1"),
+                    ("width", "50%"),
+                    ("caption", "Caption.")
+                  ],
+              caption = Prose [ptext "Caption." []],
+              link =
+                Link
+                  { target = LinkTargetFilePath "a.png",
+                    name = [stext "a.png" []]
+                  }
+            }
+      ]
+      []
+  )
+    { meta =
+        fromList
+          [ ("ID", "00000000-0000-0000-0000-000000000000"),
+            ("title", "A title")
+          ]
+    }
+  defaultOrgParserState {figureNumber = 1}
 #+end_src
 
 Metadata values are required (there must be some non-whitespace text for it).
@@ -15933,6 +15990,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-properties-drawer-empty>>
 <<t:0002-doc-metadata-missing-value>>
 <<t:0002-doc-metadata-whitespace-before-value>>
+<<t:0002-doc-metadata-then-figure>>
 <<t:0002-doc-metadata:basic>>
 <<t:0003-doc-metadata-with-comments>>
 <<t:0002-doc-metadata-properties-drawer>>

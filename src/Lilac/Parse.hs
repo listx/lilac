@@ -476,6 +476,10 @@ docMetaEntryParser = do
           [ "#+begin_",
             "#+name: ",
             "#+header: ",
+            "#+caption:", --
+            "#+type:",
+            "#+width:",
+            "#+height:",
             "#+print_bibliography:",
             "#+print_glossary:"
           ]

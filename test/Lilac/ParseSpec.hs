@@ -195,6 +195,36 @@ spec = do
       [ ("title", "Parse me without leading whitespace")
       ]
 
+  shouldParseWithState
+    "0002-doc-metadata-then-figure"
+    ( nilOrgDoc
+        [ CFigure
+            Figure
+              { parentOid = nilOid,
+                meta =
+                  fromList
+                    [ ("__figure_number", "1"),
+                      ("width", "50%"),
+                      ("caption", "Caption.")
+                    ],
+                caption = Prose [ptext "Caption." []],
+                link =
+                  Link
+                    { target = LinkTargetFilePath "a.png",
+                      name = [stext "a.png" []]
+                    }
+              }
+        ]
+        []
+    )
+      { meta =
+          fromList
+            [ ("ID", "00000000-0000-0000-0000-000000000000"),
+              ("title", "A title")
+            ]
+      }
+    defaultOrgParserState {figureNumber = 1}
+
   shouldParseWith
     "0002-doc-metadata"
     $ L.defaultOrgDoc
