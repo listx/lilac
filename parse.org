@@ -1134,6 +1134,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:blockParser>>
 <<f:firstParentOid>>
 <<f:blockStartParser>>
+<<f:failIfNeverClosed>>
 <<f:bTokenParser>>
 <<f:zeroBTokensParser>>
 <<f:someBTokensParser>>
@@ -10338,6 +10339,7 @@ blockStartParser = do
       MP.setOffset o
       fail "the \":shebang\" header needs a \":tangle\" header too, because only a tangled file gets a shebang line"
     _ -> pure ()
+  beginOffset <- MP.getOffset
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
   srcLang <- MP.optional . MP.try $ do
@@ -10355,6 +10357,14 @@ blockStartParser = do
           then insert "hidden" "true" blockMetaKVs
           else blockMetaKVs
   _ <- char '\n' -- (ref:f:blockStartParser-newline)
+  failIfNeverClosed -- (ref:f:blockStartParser-never-closed)
+    beginOffset
+    ("a \"#+begin_" <> blockType <> "\" block")
+    ("no line after it is \"#+end_" <> blockType <> "\"")
+    ( let endLine = "#+end_" <> blockType <> "\n"
+       in MP.try (string' endLine)
+            <|> MP.try (MP.skipManyTill MP.anySingle (string' $ "\n" <> endLine))
+    )
   pure (blockName, finalKVs, blockType, srcLang)
   where
     isSrcLanguageChar c = not $ isSpace c -- (ref:f:blockStartParser-isSrcLanguageChar)
@@ -10378,6 +10388,80 @@ Orgmode documents usually give header arguments on this line, as in
 lines (see [[f:blockMetaEntryParser]]). Without this check, the parse would fail
 at the space after the language with ~unexpected space~ and
 ~expecting newline or src language~. That error doesn't say what to do instead. See [[ti:0007-block-src-header-arguments]].
+
+Suppose that the ~#+end_...~ line of a block is missing, or misspelled (as in
+~#+end_scr~), or of the wrong type (as in a ~#+begin_src~ block that ends with
+~#+end_example~). Without a check, the block would only fail at the end of the
+document, with ~unexpected end of input~ and a long list of what the block
+parsers expected there. The error would not mention the line where the block
+starts, which can be far above. So right after the
+~#+begin_...~ line, we look ahead for the line that ends the block
+[[(f:blockStartParser-never-closed)]], and fail at the ~#+begin_...~ line if there is
+none, with [[f:failIfNeverClosed]]. We do the same for rich blocks (see
+[[f:richBlockStartParser]]) and standalone math fragments (see
+[[f:mathFragmentNumberedParser]] and [[f:mathFragmentUnnumberedParser]]). See
+[[ti:0007-blocks-never-closed]].
+
+#+name: f:failIfNeverClosed
+#+begin_src haskell
+failIfNeverClosed :: Int -> Text -> Text -> OrgParser a -> OrgParser ()
+failIfNeverClosed beginOffset what missing endParser = do
+  closed <- MP.lookAhead . MP.optional $ MP.try endParser
+  when (isNothing closed) $ do
+    MP.setOffset beginOffset
+    fail
+      . T.unpack
+      $ what
+      <> " that starts here is never closed: "
+      <> missing
+#+end_src
+
+The search ends at the first end line, which is also where the block ends. So
+we only look at each character of the document twice: once here, and once in
+the parser of the block. The error points at the start of the block, after
+we have already consumed its ~#+begin_...~ line, so [[f:cellParser]] reports it
+instead of trying its other parsers (see [[f:failIfBlockInsideListItem]] for the
+same trick).
+
+#+name: ti:0007-blocks-never-closed
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-never-closed
+#+begin_src org
+,#+begin_src sh
+echo hi
+,#+end_example
+
+Some prose.
+#+end_src
+
+#+name: t:0007-blocks-never-closed
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-never-closed"
+  "a \"#+begin_src\" block that starts here is never closed: no line after it is \"#+end_src\""
+  0
+#+end_src
+
+An equation that is never closed fails at its start too. The error points at the
+~\begin{equation}~ after the paragraph (at offset 7).
+
+#+name: ti:0010-standalone-math-never-closed
+#+header: :tangle test/Lilac/ParseSpec/0010-standalone-math-never-closed
+#+begin_src org
+Some.
+
+\begin{equation}
+a = b
+
+More prose.
+#+end_src
+
+#+name: t:0010-standalone-math-never-closed
+#+begin_src haskell
+shouldFailWithMessage
+  "0010-standalone-math-never-closed"
+  "a \"\\begin{equation}\" that starts here is never closed: no \"\\end{equation}\" comes after it"
+  7
+#+end_src
 
 A block cannot go inside a list item (see [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]]), because a block ends only
 at a ~#+end_...~ line that starts at the beginning of a line (see
@@ -11736,6 +11820,7 @@ richBlockStartParser :: OrgParser Cell
 richBlockStartParser = do
   _ <- MP.try $ MP.lookAhead (metaParser >> startDelimiter)
   metaKVs <- metaParser
+  beginOffset <- MP.getOffset
   _ <- string' "#+begin_"
   pState <- get
   when (pState.activeRichBlock /= "")
@@ -11744,6 +11829,14 @@ richBlockStartParser = do
           <> (T.unpack pState.activeRichBlock) -- (ref:f:richBlockStartParser-nesting-error)
       )
   richBlockType <- richBlockTypeParser
+  failIfNeverClosed -- (ref:f:richBlockStartParser-never-closed)
+    beginOffset
+    ("a \"#+begin_" <> richBlockType <> "\" block")
+    ("no line after it starts with \"#+end_" <> richBlockType <> "\"")
+    ( let endLine = "#+end_" <> richBlockType
+       in MP.try (string' endLine)
+            <|> MP.try (MP.skipManyTill MP.anySingle (string' $ "\n" <> endLine))
+    )
   let richBlockName = lookup "name" metaKVs
       newAnonRichBlockNumber = case richBlockName of
         Just _ -> pState.anonRichBlockNumber
@@ -11828,6 +11921,15 @@ explained for [[ti:0005-styled-strings-leftover-active-styles-start]].
 
 If an Org document declares the start of a rich block but never closes it
 [[(f:orgDocParser-failIfActiveRichBlock)]], it should be an error.
+
+If no line after the start of a rich block even starts with its ~#+end_...~, we
+already fail at the start [[(f:richBlockStartParser-never-closed)]], with
+[[f:failIfNeverClosed]], as for other blocks. Otherwise, this error would be at the
+end of the document, far from the start of the block (see
+[[ti:0017-rich-blocks-never-closed]]). But if there is such a line, and it is
+malformed (as in ~#+end_warning bar~), parsing stops there, and
+[[f:failIfActiveRichBlock]] reports it right at that line (see
+[[ti:0017-rich-blocks-clean-ending]]).
 
 #+name: f:failIfActiveRichBlock
 #+begin_src haskell
@@ -11957,6 +12059,25 @@ shouldFailWithMessage
   "0017-rich-blocks-clean-ending"
   "active rich block has not been closed properly: \"#+begin_warning\""
   20
+#+end_src
+
+A rich block without any ending fails at its start.
+
+#+name: ti:0017-rich-blocks-never-closed
+#+header: :tangle test/Lilac/ParseSpec/0017-rich-blocks-never-closed
+#+begin_src org
+,#+begin_note
+A note.
+
+Some prose.
+#+end_src
+
+#+name: t:0017-rich-blocks-never-closed
+#+begin_src haskell
+shouldFailWithMessage
+  "0017-rich-blocks-never-closed"
+  "a \"#+begin_note\" block that starts here is never closed: no line after it starts with \"#+end_note\""
+  0
 #+end_src
 
 If we have a malformed rich block ending in the middle of the document (followed
@@ -15871,7 +15992,13 @@ mathFragmentNumberedParser = do
   let number = pState.equationNumber + 1
 
   metaKVs <- metaParser
+  beginOffset <- MP.getOffset
   _ <- lexeme $ string "\\begin{equation}"
+  failIfNeverClosed
+    beginOffset
+    "a \"\\begin{equation}\""
+    "no \"\\end{equation}\" comes after it"
+    (MP.skipManyTill MP.anySingle (string "\\end{equation}"))
   latexBody <-
     MP.someTill
       (MP.label "LaTeX standalone numbered math input" MP.anySingle)
@@ -15907,7 +16034,13 @@ mathFragmentUnnumberedParser :: OrgParser MathFragment
 mathFragmentUnnumberedParser = do
   pState <- get
   metaKVs <- metaParser
+  beginOffset <- MP.getOffset
   _ <- lexeme $ string "\\["
+  failIfNeverClosed
+    beginOffset
+    "a \"\\[\""
+    "no \"\\]\" comes after it"
+    (MP.skipManyTill MP.anySingle (string "\\]"))
   latex <-
     MP.someTill
       (MP.label "LaTeX standalone unnumbered math input" MP.anySingle)
@@ -15938,8 +16071,21 @@ These numbered and unnumbered parsers are combined together in the top-level
 mathFragmentStandaloneParser :: OrgParser Cell
 mathFragmentStandaloneParser =
   CMathFragment
-    <$> (MP.try mathFragmentNumberedParser <|> mathFragmentUnnumberedParser)
+    <$> ( ( MP.try (MP.lookAhead $ metaParser >> string "\\begin{equation}") -- (ref:f:mathFragmentStandaloneParser-lookAhead)
+              >> mathFragmentNumberedParser
+          )
+            <|> mathFragmentUnnumberedParser
+        )
 #+end_src
+
+Both kinds of math fragments can start with ~#+name:~ lines, so we look ahead
+past them for ~\begin{equation}~ to decide which kind it is
+[[(f:mathFragmentStandaloneParser-lookAhead)]]. You may think that we could try
+[[f:mathFragmentNumberedParser]] as a whole instead, and parse an unnumbered math
+fragment if it failed anywhere. But then we would throw away its error for an
+equation that is never closed (see [[f:failIfNeverClosed]]). We would then parse
+the line again as a paragraph, which would fail at the backslash. See
+[[ti:0010-standalone-math-never-closed]].
 
 Unlike [[f:tableLineParser]] and [[f:tableRowParser]], we don't use
 ~pState.continuationIndent~ to check which lines are part of the math
@@ -16713,6 +16859,8 @@ Below are all of the individual test cases.
 <<t:0007-blocks-duplicate-tangle-paths>>
 <<t:0007-blocks-duplicate-tangle-paths-anonymous>>
 <<t:0007-blocks-headers-without-block>>
+<<t:0007-blocks-never-closed>>
+<<t:0010-standalone-math-never-closed>>
 <<t:0007-blocks-header-unknown-key>>
 <<t:0007-blocks-header-bad-value>>
 <<t:0007-blocks-header-several-per-line>>
@@ -16800,6 +16948,7 @@ Below are all of the individual test cases.
 <<t:0016-metadata-reserved-underscores>>
 <<t:0017-rich-blocks-basic>>
 <<t:0017-rich-blocks-complex>>
+<<t:0017-rich-blocks-never-closed>>
 <<t:0017-rich-blocks-clean-ending>>
 <<t:0017-rich-blocks-clean-ending-malformed-middle>>
 <<t:0017-rich-blocks-clean-ending-multiple-endings>>

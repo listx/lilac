@@ -1658,6 +1658,7 @@ blockStartParser = do
       MP.setOffset o
       fail "the \":shebang\" header needs a \":tangle\" header too, because only a tangled file gets a shebang line"
     _ -> pure ()
+  beginOffset <- MP.getOffset
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
   srcLang <- MP.optional . MP.try $ do
@@ -1675,12 +1676,31 @@ blockStartParser = do
           then insert "hidden" "true" blockMetaKVs
           else blockMetaKVs
   _ <- char '\n' --
+  failIfNeverClosed --
+    beginOffset
+    ("a \"#+begin_" <> blockType <> "\" block")
+    ("no line after it is \"#+end_" <> blockType <> "\"")
+    ( let endLine = "#+end_" <> blockType <> "\n"
+       in MP.try (string' endLine)
+            <|> MP.try (MP.skipManyTill MP.anySingle (string' $ "\n" <> endLine))
+    )
   pure (blockName, finalKVs, blockType, srcLang)
   where
     isSrcLanguageChar c = not $ isSpace c --
     headerArgumentsOnBeginLine =
       "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; "
         <> "put each header on its own \"#+header:\" line above the block, as in \"#+header: :tangle foo.hs\""
+
+failIfNeverClosed :: Int -> Text -> Text -> OrgParser a -> OrgParser ()
+failIfNeverClosed beginOffset what missing endParser = do
+  closed <- MP.lookAhead . MP.optional $ MP.try endParser
+  when (isNothing closed) $ do
+    MP.setOffset beginOffset
+    fail
+      . T.unpack
+      $ what
+      <> " that starts here is never closed: "
+      <> missing
 
 bTokenParser :: Bool -> Bool -> Bool -> OrgParser BToken
 bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
@@ -2007,6 +2027,7 @@ richBlockStartParser :: OrgParser Cell
 richBlockStartParser = do
   _ <- MP.try $ MP.lookAhead (metaParser >> startDelimiter)
   metaKVs <- metaParser
+  beginOffset <- MP.getOffset
   _ <- string' "#+begin_"
   pState <- get
   when (pState.activeRichBlock /= "")
@@ -2015,6 +2036,14 @@ richBlockStartParser = do
           <> (T.unpack pState.activeRichBlock) --
       )
   richBlockType <- richBlockTypeParser
+  failIfNeverClosed --
+    beginOffset
+    ("a \"#+begin_" <> richBlockType <> "\" block")
+    ("no line after it starts with \"#+end_" <> richBlockType <> "\"")
+    ( let endLine = "#+end_" <> richBlockType
+       in MP.try (string' endLine)
+            <|> MP.try (MP.skipManyTill MP.anySingle (string' $ "\n" <> endLine))
+    )
   let richBlockName = lookup "name" metaKVs
       newAnonRichBlockNumber = case richBlockName of
         Just _ -> pState.anonRichBlockNumber
@@ -2336,7 +2365,13 @@ mathFragmentNumberedParser = do
   let number = pState.equationNumber + 1
 
   metaKVs <- metaParser
+  beginOffset <- MP.getOffset
   _ <- lexeme $ string "\\begin{equation}"
+  failIfNeverClosed
+    beginOffset
+    "a \"\\begin{equation}\""
+    "no \"\\end{equation}\" comes after it"
+    (MP.skipManyTill MP.anySingle (string "\\end{equation}"))
   latexBody <-
     MP.someTill
       (MP.label "LaTeX standalone numbered math input" MP.anySingle)
@@ -2359,7 +2394,13 @@ mathFragmentUnnumberedParser :: OrgParser MathFragment
 mathFragmentUnnumberedParser = do
   pState <- get
   metaKVs <- metaParser
+  beginOffset <- MP.getOffset
   _ <- lexeme $ string "\\["
+  failIfNeverClosed
+    beginOffset
+    "a \"\\[\""
+    "no \"\\]\" comes after it"
+    (MP.skipManyTill MP.anySingle (string "\\]"))
   latex <-
     MP.someTill
       (MP.label "LaTeX standalone unnumbered math input" MP.anySingle)
@@ -2384,7 +2425,11 @@ mathFragmentUnnumberedParser = do
 mathFragmentStandaloneParser :: OrgParser Cell
 mathFragmentStandaloneParser =
   CMathFragment
-    <$> (MP.try mathFragmentNumberedParser <|> mathFragmentUnnumberedParser)
+    <$> ( ( MP.try (MP.lookAhead $ metaParser >> string "\\begin{equation}") --
+              >> mathFragmentNumberedParser
+          )
+            <|> mathFragmentUnnumberedParser
+        )
 
 figureParser :: OrgParser Cell
 figureParser = do

@@ -1932,6 +1932,16 @@ spec = do
     31
 
   shouldFailWithMessage
+    "0007-blocks-never-closed"
+    "a \"#+begin_src\" block that starts here is never closed: no line after it is \"#+end_src\""
+    0
+
+  shouldFailWithMessage
+    "0010-standalone-math-never-closed"
+    "a \"\\begin{equation}\" that starts here is never closed: no \"\\end{equation}\" comes after it"
+    7
+
+  shouldFailWithMessage
     "0007-blocks-header-unknown-key"
     "unknown block header \":tangel\"; the known headers are :collapsed, :hidden, :line-label, :noweb, :shebang, :tangle"
     11
@@ -4498,6 +4508,11 @@ spec = do
         anonBlockNumber = 1,
         anonRichBlockNumber = 1
       }
+
+  shouldFailWithMessage
+    "0017-rich-blocks-never-closed"
+    "a \"#+begin_note\" block that starts here is never closed: no line after it starts with \"#+end_note\""
+    0
 
   shouldFailWithMessage
     "0017-rich-blocks-clean-ending"
