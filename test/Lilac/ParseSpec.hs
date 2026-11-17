@@ -1031,6 +1031,58 @@ spec = do
       ]
       []
 
+  shouldParseWith
+    "0006-links-raw-after-punctuation"
+    $ nilOrgDoc
+      [ CParagraph
+          $ Prose
+            [ ptext "See (" [],
+              PTokenLink
+                Link
+                  { target =
+                      LinkTargetURI
+                        N.URI
+                          { N.uriScheme = "https:",
+                            N.uriAuthority =
+                              Just
+                                N.URIAuth
+                                  { N.uriUserInfo = "",
+                                    N.uriRegName = "a.com",
+                                    N.uriPort = ""
+                                  },
+                            N.uriPath = "",
+                            N.uriQuery = "",
+                            N.uriFragment = ""
+                          },
+                    name = [stext "https://a.com" []]
+                  }
+                1,
+              ptext ") and \"" [],
+              PTokenLink
+                Link
+                  { target =
+                      LinkTargetURI
+                        N.URI
+                          { N.uriScheme = "http:",
+                            N.uriAuthority =
+                              Just
+                                N.URIAuth
+                                  { N.uriUserInfo = "",
+                                    N.uriRegName = "b.net",
+                                    N.uriPort = ""
+                                  },
+                            N.uriPath = "",
+                            N.uriQuery = "",
+                            N.uriFragment = ""
+                          },
+                    name = [stext "http://b.net" []]
+                  }
+                2,
+              ptext "\"." []
+            ]
+      ]
+      []
+
   shouldParseWithState
     "0006-links"
     ( nilOrgDoc

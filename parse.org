@@ -2699,8 +2699,24 @@ textParser styleMask
     newlineToSpace c = if c == '\n' then ' ' else c
     normalChars :: OrgParser Text
     normalChars = do
-      cs <- MP.some $ normalChar
-      pure $ T.pack cs
+      c <- normalChar
+      cs <- normalCharsAfter c
+      pure . T.pack $ c : cs
+    normalCharsAfter :: Char -> OrgParser [Char]
+    normalCharsAfter prev =
+      MP.option [] $ do
+        pState <- get
+        when
+          ( not (isAlphaNumChar prev) -- (ref:f:textParser-raw-link)
+              && not pState.insideCitation
+              && not pState.insideCitePrefix
+              && not pState.insideLinkDisplayName
+          )
+          . MP.notFollowedBy
+          $ MP.takeWhile1P Nothing isAlphaChar
+          >> string "://"
+        c <- normalChar
+        (c :) <$> normalCharsAfter c
     normalChar :: OrgParser Char
     normalChar = do
       pState <- get
@@ -4977,6 +4993,77 @@ shouldParseWith
                   name = [stext "https://a.com/path/to/something/" []]
                 }
               5
+          ]
+    ]
+    []
+#+end_src
+
+A raw link can also come right after punctuation, such as an opening parenthesis
+or a quote, as in Orgmode. We read the plain text before it with ~normalChars~
+in [[f:textParser]], which reads one character after another. So after any
+character that is not a letter or a digit, ~normalChars~ stops if a raw link
+starts there [[(f:textParser-raw-link)]]. Otherwise, it would read the ~(https:~
+of ~(https://example.com)~ as plain text. It would then read the ~//~ after it as
+italics that are turned on and off again, which would drop both slashes. A word that only ends with
+something like ~https~, as in ~xhttps://~, is still plain text. See
+[[ti:0006-links-raw-after-punctuation]].
+
+#+name: ti:0006-links-raw-after-punctuation
+#+header: :tangle test/Lilac/ParseSpec/0006-links-raw-after-punctuation
+#+begin_src org
+See (https://a.com) and "http://b.net".
+#+end_src
+
+#+name: t:0006-links-raw-after-punctuation
+#+begin_src haskell
+shouldParseWith
+  "0006-links-raw-after-punctuation"
+  $ nilOrgDoc
+    [ CParagraph
+        $ Prose
+          [ ptext "See (" [],
+            PTokenLink
+              Link
+                { target =
+                    LinkTargetURI
+                      N.URI
+                        { N.uriScheme = "https:",
+                          N.uriAuthority =
+                            Just
+                              N.URIAuth
+                                { N.uriUserInfo = "",
+                                  N.uriRegName = "a.com",
+                                  N.uriPort = ""
+                                },
+                          N.uriPath = "",
+                          N.uriQuery = "",
+                          N.uriFragment = ""
+                        },
+                  name = [stext "https://a.com" []]
+                }
+              1,
+            ptext ") and \"" [],
+            PTokenLink
+              Link
+                { target =
+                    LinkTargetURI
+                      N.URI
+                        { N.uriScheme = "http:",
+                          N.uriAuthority =
+                            Just
+                              N.URIAuth
+                                { N.uriUserInfo = "",
+                                  N.uriRegName = "b.net",
+                                  N.uriPort = ""
+                                },
+                          N.uriPath = "",
+                          N.uriQuery = "",
+                          N.uriFragment = ""
+                        },
+                  name = [stext "http://b.net" []]
+                }
+              2,
+            ptext "\"." []
           ]
     ]
     []
@@ -16365,6 +16452,7 @@ Below are all of the individual test cases.
 <<t:0006-links-nonlink>>
 <<t:0006-links-slashSeparatedWords>>
 <<t:0006-links-raw>>
+<<t:0006-links-raw-after-punctuation>>
 <<t:0006-links>>
 <<t:0006-links-web-protocols>>
 <<t:0006-links-web-space>>

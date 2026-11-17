@@ -929,8 +929,24 @@ textParser styleMask
     newlineToSpace c = if c == '\n' then ' ' else c
     normalChars :: OrgParser Text
     normalChars = do
-      cs <- MP.some $ normalChar
-      pure $ T.pack cs
+      c <- normalChar
+      cs <- normalCharsAfter c
+      pure . T.pack $ c : cs
+    normalCharsAfter :: Char -> OrgParser [Char]
+    normalCharsAfter prev =
+      MP.option [] $ do
+        pState <- get
+        when
+          ( not (isAlphaNumChar prev) --
+              && not pState.insideCitation
+              && not pState.insideCitePrefix
+              && not pState.insideLinkDisplayName
+          )
+          . MP.notFollowedBy
+          $ MP.takeWhile1P Nothing isAlphaChar
+          >> string "://"
+        c <- normalChar
+        (c :) <$> normalCharsAfter c
     normalChar :: OrgParser Char
     normalChar = do
       pState <- get
