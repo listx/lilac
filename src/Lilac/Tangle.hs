@@ -6,11 +6,14 @@ import Lilac.Types
     BToken (BTokenLinkTarget, BTokenPadding, BTokenString),
     Block (body, meta),
     Cell (CBlock),
+    GPath,
     LinkOid (name),
     LinkTarget (LinkTargetLineLabel, LinkTargetOid),
     Object (orgDoc),
     OrgDoc (cells),
+    decodeGPath,
     gciToObjCell,
+    gciToObjPath,
     getTangledBlocks,
   )
 import Relude
@@ -19,10 +22,11 @@ import Relude
     Maybe (Just),
     String,
     Text,
+    first,
     fmap,
     foldlM,
-    fromMaybe,
     mapM,
+    maybe,
     not,
     otherwise,
     show,
@@ -35,7 +39,7 @@ import Relude
     (==),
     (||),
   )
-import Relude.Extra.Map (elems, lookup)
+import Relude.Extra.Map (lookup, toPairs)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
 
@@ -44,15 +48,17 @@ expandRootBlocks archive outDir =
   mapM (expandRootBlock archive) rootBlocks
   where
     rootBlocks =
-      [ (P.combine outDir tOsPath, b)
-      | object <- elems archive.objects,
+      [ (tPath, P.combine outDir tOsPath, gpath, b)
+      | (gpath, object) <- toPairs archive.objects,
         (tPath, b) <- getTangledBlocks object.orgDoc.cells, --
         Just tOsPath <- [P.encodeUtf $ T.unpack tPath]
       ]
 
-expandRootBlock :: Archive -> (OsPath, Block) -> Either String (OsPath, Text)
-expandRootBlock archive (tanglePath, rootBlock) = do
-  expanded <- expandBlock archive rootBlock ""
+expandRootBlock :: Archive -> (Text, OsPath, GPath, Block) -> Either String (OsPath, Text)
+expandRootBlock archive (tPath, tanglePath, gpath, rootBlock) = do
+  expanded <-
+    first (\errMsg -> T.unpack tPath <> ": " <> errMsg) --
+      $ expandBlock archive gpath rootBlock ""
   Right
     ( tanglePath,
       maybeAddShebang rootBlock --
@@ -70,8 +76,8 @@ expandRootBlock archive (tanglePath, rootBlock) = do
           shebang <> "\n" <> text
       | otherwise = text
 
-expandBlock :: Archive -> Block -> Text -> Either String Text
-expandBlock archive block existingPrefix =
+expandBlock :: Archive -> GPath -> Block -> Text -> Either String Text
+expandBlock archive gpath block existingPrefix =
   let acc = "" :: Text
       prefix = "" :: Text
       linkOnLine = False
@@ -94,16 +100,20 @@ expandBlock archive block existingPrefix =
             )
     expand (acc, prefix, linkOnLine, _) (BTokenLinkTarget (LinkTargetOid linkOid)) --
       | Just gci <- lookup linkOid archive.symbols,
-        Just (_, (CBlock targetBlock)) <- gciToObjCell archive gci = do
-          expanded <- expandBlock archive targetBlock $ existingPrefix <> prefix
+        Just (_, (CBlock targetBlock)) <- gciToObjCell archive gci,
+        Just targetGPath <- gciToObjPath archive gci = do
+          expanded <-
+            expandBlock archive targetGPath targetBlock $ existingPrefix <> prefix
           let endsLine = T.any (== '\n') expanded
           when (linkOnLine && endsLine) --
             . Left
-            $ "block "
-            <> show (fromMaybe "(anonymous)" $ lookup "name" block.meta)
-            <> ": the Noweb reference "
+            $ "the Noweb reference "
             <> show linkOid.name
-            <> " expands to more than one line, but only the first Noweb"
+            <> " in "
+            <> maybe "the root block" (\name -> "block " <> show name) (lookup "name" block.meta) --
+            <> " ("
+            <> decodeGPath gpath
+            <> ") expands to more than one line, but only the first Noweb"
             <> " reference on a line may do that"
           Right
             ( trimIf (endsLine && T.isPrefixOf "\n" expanded) acc --

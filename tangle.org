@@ -29,11 +29,14 @@ import Lilac.Types
     BToken (BTokenLinkTarget, BTokenPadding, BTokenString),
     Block (body, meta),
     Cell (CBlock),
+    GPath,
     LinkOid (name),
     LinkTarget (LinkTargetLineLabel, LinkTargetOid),
     Object (orgDoc),
     OrgDoc (cells),
+    decodeGPath,
     gciToObjCell,
+    gciToObjPath,
     getTangledBlocks,
   )
 import Relude
@@ -42,10 +45,11 @@ import Relude
     Maybe (Just),
     String,
     Text,
+    first,
     fmap,
     foldlM,
-    fromMaybe,
     mapM,
+    maybe,
     not,
     otherwise,
     show,
@@ -58,7 +62,7 @@ import Relude
     (==),
     (||),
   )
-import Relude.Extra.Map (elems, lookup)
+import Relude.Extra.Map (lookup, toPairs)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
 
@@ -109,8 +113,8 @@ expandRootBlocks archive outDir =
   mapM (expandRootBlock archive) rootBlocks
   where
     rootBlocks =
-      [ (P.combine outDir tOsPath, b)
-      | object <- elems archive.objects,
+      [ (tPath, P.combine outDir tOsPath, gpath, b)
+      | (gpath, object) <- toPairs archive.objects,
         (tPath, b) <- getTangledBlocks object.orgDoc.cells, -- (ref:f:expandRootBlocks-getRootBlock)
         Just tOsPath <- [P.encodeUtf $ T.unpack tPath]
       ]
@@ -129,9 +133,11 @@ would expand (and write) most root blocks several times. For Lilac itself,
 
 #+name: f:expandRootBlock
 #+begin_src haskell
-expandRootBlock :: Archive -> (OsPath, Block) -> Either String (OsPath, Text)
-expandRootBlock archive (tanglePath, rootBlock) = do
-  expanded <- expandBlock archive rootBlock ""
+expandRootBlock :: Archive -> (Text, OsPath, GPath, Block) -> Either String (OsPath, Text)
+expandRootBlock archive (tPath, tanglePath, gpath, rootBlock) = do
+  expanded <-
+    first (\errMsg -> T.unpack tPath <> ": " <> errMsg) -- (ref:f:expandRootBlock-error)
+      $ expandBlock archive gpath rootBlock ""
   Right
     ( tanglePath,
       maybeAddShebang rootBlock -- (ref:f:expandRootBlock-maybeAddShebang)
@@ -174,8 +180,8 @@ archive from ~lilac archive~, which fails for links that lead nowhere
 
 #+name: f:expandBlock
 #+begin_src haskell
-expandBlock :: Archive -> Block -> Text -> Either String Text
-expandBlock archive block existingPrefix =
+expandBlock :: Archive -> GPath -> Block -> Text -> Either String Text
+expandBlock archive gpath block existingPrefix =
   let acc = "" :: Text
       prefix = "" :: Text
       linkOnLine = False
@@ -198,16 +204,20 @@ expandBlock archive block existingPrefix =
             )
     expand (acc, prefix, linkOnLine, _) (BTokenLinkTarget (LinkTargetOid linkOid)) -- (ref:f:expandBlock-recursion)
       | Just gci <- lookup linkOid archive.symbols,
-        Just (_, (CBlock targetBlock)) <- gciToObjCell archive gci = do
-          expanded <- expandBlock archive targetBlock $ existingPrefix <> prefix
+        Just (_, (CBlock targetBlock)) <- gciToObjCell archive gci,
+        Just targetGPath <- gciToObjPath archive gci = do
+          expanded <-
+            expandBlock archive targetGPath targetBlock $ existingPrefix <> prefix
           let endsLine = T.any (== '\n') expanded
           when (linkOnLine && endsLine) -- (ref:f:expandBlock-multi-line-error)
             . Left
-            $ "block "
-            <> show (fromMaybe "(anonymous)" $ lookup "name" block.meta)
-            <> ": the Noweb reference "
+            $ "the Noweb reference "
             <> show linkOid.name
-            <> " expands to more than one line, but only the first Noweb"
+            <> " in "
+            <> maybe "the root block" (\name -> "block " <> show name) (lookup "name" block.meta) -- (ref:f:expandBlock-root-block)
+            <> " ("
+            <> decodeGPath gpath
+            <> ") expands to more than one line, but only the first Noweb"
             <> " reference on a line may do that"
           Right
             ( trimIf (endsLine && T.isPrefixOf "\n" expanded) acc -- (ref:f:expandBlock-trimEnd-first-line)
@@ -277,8 +287,13 @@ a list of names.
 We use ~linkOnLine~ to keep track of whether we have already seen a reference on
 the current line. We reset it whenever a newline goes by
 [[(f:expandBlock-linkOnLine)]]. If a later reference on the line expands to
-several lines, we fail with an error that names the block and the reference
-[[(f:expandBlock-multi-line-error)]]. See
+several lines, we fail [[(f:expandBlock-multi-line-error)]]. The error names the
+reference, the block that it is in, and the object of that block. This is why
+[[f:expandBlock]] takes the path of the object too. A block without a name can
+only be a root block [[(f:expandBlock-root-block)]], because we only reach other
+blocks by name.
+Most root blocks don't have a name, so [[f:expandRootBlock]] adds the tangle path
+at the start of the error [[(f:expandRootBlock-error)]]. See
 [[ti:0101-block-expansion-multi-line-not-first]].
 
 [[f:prependExistingPrefix]] splits up the given text, and injects the
@@ -762,7 +777,7 @@ c2
 #+begin_src haskell
 checkExpansionFails
   ["0101-block-expansion-multi-line-not-first"]
-  "block \"a\": the Noweb reference \"c\" expands to more than one line, but only the first Noweb reference on a line may do that"
+  "equations.txt: the Noweb reference \"c\" in block \"a\" (test/Lilac/TangleSpec/0101-block-expansion-multi-line-not-first) expands to more than one line, but only the first Noweb reference on a line may do that"
 #+end_src
 
 The following test case has some complex expansions.

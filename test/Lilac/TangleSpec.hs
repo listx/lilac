@@ -155,7 +155,7 @@ spec = do
 
   checkExpansionFails
     ["0101-block-expansion-multi-line-not-first"]
-    "block \"a\": the Noweb reference \"c\" expands to more than one line, but only the first Noweb reference on a line may do that"
+    "equations.txt: the Noweb reference \"c\" in block \"a\" (test/Lilac/TangleSpec/0101-block-expansion-multi-line-not-first) expands to more than one line, but only the first Noweb reference on a line may do that"
 
   checkExpansion
     ["0101-block-expansion-complex"]
