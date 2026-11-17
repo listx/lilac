@@ -255,6 +255,8 @@ probed the parser with small documents where the code looked doubtful. We
 reproduced every item with a ~lilac~ built from that commit.
 
 The items are grouped by kind, and the groups come roughly in order of severity.
+We did a follow-up audit after we fixed them. Its findings are under
+[[id:326d4c9d-56c8-4a0c-b34b-98ae327a35ed][Follow-up audit]], at the end of this section.
 
 ** Wrong output
 
@@ -334,3 +336,52 @@ Keywords are case-insensitive in Orgmode, and Lilac reads ~#+NAME:~ and
 ~#+Name:~ alike. But [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:tableFormulaParser][f:tableFormulaParser]] only knows ~#+tblfm:~ and ~#+TBLFM:~,
 and a table followed by ~#+Tblfm:~ fails at the end of the document with
 ~unexpected end of input~.
+
+** Follow-up audit
+:PROPERTIES:
+:ID:       326d4c9d-56c8-4a0c-b34b-98ae327a35ed
+:END:
+
+We did this audit on 2026-11-17, after we fixed all of the items above.
+~make tangle~, ~make test~ (316 examples), and ~make lint~ all pass.
+
+It read ~Lilac.Compile~, ~Lilac.Tangle~, and the command line code again, along
+with the parts of ~Lilac.Weave~ that build the links between cells and pages. It
+also checked the claims of the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] against the code. We reproduced
+every item with a ~lilac~ built from the commit that fixed the last of the
+items above.
+
+*** TODO weave: keep links in headings out of the self-link of the heading
+
+We weave the text of a heading inside a link to the heading itself
+([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveHeading][f:weaveHeading]]), and so is its entry in the table of contents
+([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveTocHeading][f:weaveTocHeading]]). A link in the heading, such as in ~* See [[https://x.y][site]]~,
+is then an ~<a>~ inside an ~<a>~, which HTML does not allow. Browsers end the
+outer link where the inner one starts, so the rest of the heading is not part of
+the self-link. Our own site has such a heading in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf][parse.org]].
+
+A footnote reference in a heading also becomes part of the ~id~ of the heading:
+~* Heading[fn:a]~ gets ~h-1-Heading1~, and its name in backlinks is ~§ 1
+Heading1~.
+
+*** TODO parse: read a table that starts with a horizontal line
+
+A table whose first line is a horizontal line, as in
+
+#+begin_example
+|---|
+| a |
+|---|
+#+end_example
+
+gets woven as a paragraph with the text ~|---| | a | |---|~, without any error.
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:tableParser][f:tableParser]] only starts a table at a row with cells in it. Orgmode tables
+often start with such a line.
+
+*** TODO archive: let a named rich block be linked to
+
+A rich block (such as ~#+begin_note~) can have a ~#+name:~, which is checked for
+uniqueness like any other name, and is woven as the ~id~ ~rb-<name>~. But
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkSymbols][f:mkSymbols]] doesn't make a symbol for it, so a link to it such as
+~[[my-note]]~ fails with ~Found broken links~. Rich blocks are not listed under
+"Named cells" either.
