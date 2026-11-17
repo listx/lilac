@@ -4472,24 +4472,26 @@ protocolWebLinkParser = do
       rest <- MP.takeWhile1P (Just "name character") (/= ']')
       pure $ protocol <> rest
     encodeSpaces :: Text -> Text
-    encodeSpaces = T.intercalate "%20" . T.words
+    encodeSpaces =
+      T.replace " " "%20" . T.intercalate " " . map T.strip . T.splitOn "\n"
 #+end_src
 
 Orgmode allows spaces in the target of a link, as in ~[[https://x.y/a b][spaced]]~,
 and percent-encodes them on export. But ~parseURI~ rejects a URI with a space in
 it, so we do the same as Orgmode before we parse the URI
-[[(f:protocolWebLinkParser-encodeSpaces)]]. A run of whitespace, such as a line
-break and the indentation after it (which ~fill-paragraph~ in Emacs can put into
-a long link), becomes a single ~%20~, because ~T.words~ splits on all of them.
-Without this, the ~MP.try~ in [[f:linkParser]] would hide the failure, and the
-user would only see ~unexpected '['~ at the start of the link. A link without a
+[[(f:protocolWebLinkParser-encodeSpaces)]]. First, a line break with the spaces
+around it becomes a single space, as in Orgmode. ~fill-paragraph~ in Emacs can
+put such a line break into a long link. Then we encode every space as ~%20~, so
+two spaces in a row stay two spaces. Without this, the ~MP.try~ in
+[[f:linkParser]] would hide the failure, and the user would only see ~unexpected '['~ at the start of the link. A link without a
 display name still shows the target as it was written, with the space. See
 [[ti:0006-links-web-space]].
 
 #+name: ti:0006-links-web-space
 #+header: :tangle test/Lilac/ParseSpec/0006-links-web-space
 #+begin_src org
-[[https://x.y/a b][spaced]]
+[[https://x.y/a b  c
+d][spaced]]
 #+end_src
 
 #+name: t:0006-links-web-space
@@ -4512,7 +4514,7 @@ shouldParseWith
                                     N.uriRegName = "x.y",
                                     N.uriPort = ""
                                   },
-                            N.uriPath = "/a%20b",
+                            N.uriPath = "/a%20b%20%20c%20d",
                             N.uriQuery = "",
                             N.uriFragment = ""
                           },

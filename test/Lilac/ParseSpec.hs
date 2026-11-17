@@ -1191,7 +1191,7 @@ spec = do
                                       N.uriRegName = "x.y",
                                       N.uriPort = ""
                                     },
-                              N.uriPath = "/a%20b",
+                              N.uriPath = "/a%20b%20%20c%20d",
                               N.uriQuery = "",
                               N.uriFragment = ""
                             },

@@ -1231,7 +1231,8 @@ protocolWebLinkParser = do
       rest <- MP.takeWhile1P (Just "name character") (/= ']')
       pure $ protocol <> rest
     encodeSpaces :: Text -> Text
-    encodeSpaces = T.intercalate "%20" . T.words
+    encodeSpaces =
+      T.replace " " "%20" . T.intercalate " " . map T.strip . T.splitOn "\n"
 
 fileLinkParser :: OrgParser Link
 fileLinkParser = do
