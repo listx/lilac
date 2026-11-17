@@ -304,7 +304,6 @@ import Relude
     take,
     toEnum,
     toList,
-    unwords,
     void,
     when,
     zip,
@@ -870,6 +869,7 @@ failIfLeftoverActiveStyles = do
           $ "leftover active styles: "
           <> (show $ maskToStyles $ StyleMask mask)
   where
+    quote :: String -> String
     quote s = "\"" <> s <> "\""
 
 styleMarkerParser :: OrgParser StyledText
@@ -1687,6 +1687,7 @@ blockStartParser = do
   pure (blockName, finalKVs, blockType, srcLang)
   where
     isSrcLanguageChar c = not $ isSpace c --
+    headerArgumentsOnBeginLine :: String
     headerArgumentsOnBeginLine =
       "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; "
         <> "put each header on its own \"#+header:\" line above the block, as in \"#+header: :tangle foo.hs\""
