@@ -16,6 +16,9 @@ This document explains planned work (what's on the roadmap, etc).
   - The [[id:dcfbeff2-5a2e-4a84-bdb7-dae80e867838][Icebox]] section lists TODO items that are much more difficult to do, but
     are still interesting. It also has items which have a low priority.
 
+  - The [[id:a78b03ba-2cf7-43eb-b7e0-00b2c3fafe80][Audit]] section lists the findings of the latest audit of the codebase.
+    These have not been prioritized yet.
+
 New TODOs start out in the [[id:b27d3e53-ada2-4f9e-9f38-18e9252b8229][Backlog]] and over time they are then moved around to
 other sections as needed.
 
@@ -233,3 +236,101 @@ Allow users to disable automatic padding per-block.
 ** TODO doc: teach "pad-consecutive-noweb" (?) boolean metadata
 Allow users to set document-wide default for disabling automatic padding (which
 can be overridden at the block level)
+
+* Audit
+:PROPERTIES:
+:ID:       a78b03ba-2cf7-43eb-b7e0-00b2c3fafe80
+:END:
+
+These are the findings of an audit of the whole codebase, done on 2026-11-17 at
+the commit that prepares the 0.4.0.0 release again. We fixed all of the
+findings of the two earlier audits of that day. ~make tangle~, ~make test~, and
+~make lint~ all pass.
+
+The earlier audits read the command line code, ~Lilac.Serve~, ~Lilac.Tangle~,
+~Lilac.Compile~, the frontend, and the Nix files, but only tested the parser and
+the weaver from the outside. This one read ~Lilac.Parse~ and ~Lilac.Weave~ in
+full, along with every change that we made for the earlier audits. It then
+probed the parser with small documents where the code looked doubtful. We
+reproduced every item with a ~lilac~ built from that commit.
+
+The items are grouped by kind, and the groups come roughly in order of severity.
+
+** Wrong output
+
+*** TODO parse: leave comment lines out of paragraphs
+
+We only skip a comment line between cells ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:skipNewlinesAndComments][f:skipNewlinesAndComments]]). Inside
+a paragraph, we read it as more of the paragraph, so
+
+#+begin_example
+Para.
+# a private note
+more
+#+end_example
+
+is woven as ~Para. # a private note more~. Orgmode never exports a comment, and
+it ends the paragraph there. An author who puts a note to themselves in a
+comment publishes it. A line with only ~#~ on it is a comment in Orgmode too, but
+Lilac weaves it as a paragraph with the text ~#~.
+
+*** TODO parse: keep the caption of a table or figure at the start of a document
+
+We read the document metadata at the top (~#+title:~ and so on) together with
+every ~#+key: value~ line that follows it, up to the first other line. We only
+leave ~#+name:~, ~#+header:~, and a few others for the cells. So a table or
+figure that comes right after the metadata and starts with ~#+caption:~ loses
+the caption, which becomes a key of the document. A figure also loses its
+~#+type: figure~, and is woven as a paragraph with a plain link in it. Nothing
+is reported.
+
+*** TODO parse: fail for a block with two names, or a header given twice
+
+A block with ~#+name: x~ and then ~#+name: y~ is named ~y~, and ~x~ is dropped
+without a word. Because ~x~ is never recorded, a later block can be named ~x~
+too, without the "is not unique" error. Likewise, ~#+header: :tangle a.txt~
+followed by ~#+header: :tangle b.txt~ tangles to ~b.txt~ only. Fail for a key
+that is given twice on the same cell.
+
+*** TODO parse: fail for a footnote that is defined twice
+
+Two definitions such as ~[fn:a] one.~ and ~[fn:a] two.~ compile, and the second
+replaces the first. ~lilac weave~ then fails with ~Found HTML ids used by more
+than one element (this is a bug in Lilac)~ and ~footnote-a~, which blames Lilac
+for a mistake in the document. [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:footnoteDefinitionParser][f:footnoteDefinitionParser]] should fail at the
+second definition, as we do for a glossary term that is not unique.
+
+*** TODO parse: keep each space in the target of a web link
+
+We percent-encode the target of a web link with ~T.intercalate "%20" . T.words~
+([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:protocolWebLinkParser][f:protocolWebLinkParser]]), so ~[[https://x.y/a  b]]~ links to ~https://x.y/a%20b~,
+with one space instead of two. Only a line break (with the indentation after it)
+should become a single space, as in Orgmode. Every other space should be encoded
+as it is.
+
+** Misleading errors
+
+*** TODO parse: explain header arguments on the ~#+begin_src~ line
+
+Orgmode documents usually give header arguments on the ~#+begin_src~ line, as in
+~#+begin_src haskell :tangle foo.hs~. Lilac only reads them from ~#+header:~
+lines, and fails at the space after the language with ~unexpected space~ and
+~expecting newline or src language~. A trailing space after the language gives
+the same error. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that each header goes on its own ~#+header:~
+line, but not that the ~#+begin_src~ line can't have them. Say so in both
+places, and allow trailing spaces.
+
+*** TODO parse: fail for header arguments given as properties
+
+~#+property: header-args :tangle foo.txt~ at the top of a document, and a
+~:header-args:~ property of a heading, are accepted and have no effect, so the
+blocks that they were meant for are not tangled. Lilac already fails for an
+unknown ~#+header:~ key for this reason. Fail for these as well, and point to
+~#+header:~ lines.
+
+*** TODO parse: read ~#+tblfm:~ in any case
+
+Keywords are case-insensitive in Orgmode, and Lilac reads ~#+NAME:~ and
+~#+Name:~ alike. But [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:tableFormulaParser][f:tableFormulaParser]] only knows ~#+tblfm:~ and ~#+TBLFM:~,
+and a table followed by ~#+Tblfm:~ fails at the end of the document with
+~unexpected end of input~.
