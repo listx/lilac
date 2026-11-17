@@ -61,6 +61,7 @@ module Lilac.Types
     gciToObjPath,
     getBlock,
     getCellName,
+    getHeadingText,
     getNamedCells,
     getProseContents,
     getSectionNumber,
@@ -139,12 +140,14 @@ import Relude
     catMaybes,
     concatMap,
     fail,
+    filter,
     foldl',
     fromEnum,
     map,
     mapMaybe,
     maybe,
     mempty,
+    not,
     otherwise,
     pure,
     reverse,
@@ -300,6 +303,14 @@ getProseContents prose = join $ foldl' f [] prose.unProse
          in linkText : acc
       PTokenMathFragment mathFragment -> mathFragment.body : acc
       _ -> acc
+
+getHeadingText :: Heading -> Text
+getHeadingText heading =
+  getProseContents . Prose $ filter (not . isFootnoteLink) heading.body.unProse
+  where
+    isFootnoteLink = \case
+      PTokenLink Link {target = LinkTargetFootnote _} _ -> True
+      _ -> False
 
 getSectionNumber :: Heading -> Text
 getSectionNumber heading =

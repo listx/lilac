@@ -201,9 +201,14 @@ spec = do
 
   weaveExpect
     "0300-weave-toc-ids"
-    [ "<div class=\"toc-entry\">",
-      "<a href=\"#b-x\" class=\"internal-link\">x</a>",
+    [ "<div class=\"toc-entry\"><span class=\"toc-counter\">1</span><a href=\"#h-1-See-x\">See x</a></div>",
       "<a href=\"#b-x\" class=\"internal-link\" id=\"linkNumber-"
+    ]
+
+  weaveExpect
+    "0300-weave-heading-links"
+    [ "<a href=\"#h-1-See-site-now\">See site now</a>",
+      "<h2 id=\"h-1-See-site-now\"><span id=\"c-0\" class=\"cell-idx\"><a href=\"#h-1-See-site-now\">1&ensp;See </a><a href=\"https://x.y\" class=\"external-link\" id=\"linkNumber-1\">site</a><a href=\"#h-1-See-site-now\"> now</a><sup class=\"footnote-link\"><a href=\"#footnote-a\" class=\"internal-link\" id=\"linkNumber-2\">1</a></sup></span></h2>"
     ]
 
   it "0305-gtoc-ancestor" $ do

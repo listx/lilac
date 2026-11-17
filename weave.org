@@ -238,6 +238,7 @@ import Lilac.Types
     gciToObjCell,
     gciToObjPath,
     getBlock,
+    getHeadingText,
     getNamedCells,
     getProseContents,
     getSectionNumber,
@@ -327,7 +328,7 @@ import Relude
   ( Bool (False, True),
     ByteString,
     Char,
-    Either (Right),
+    Either (Left, Right),
     FilePath,
     IO,
     Identity,
@@ -356,6 +357,7 @@ import Relude
     foldMap',
     foldl',
     foldlM,
+    foldr,
     forM_,
     fromIntegral,
     fromMaybe,
@@ -1914,7 +1916,7 @@ getLinkAnchor maybeLCI = \case
       "-"
       [ "h",
         getSectionNumber heading, -- (ref:f:getLinkAnchor-heading-section-number)
-        toSafeHtmlId $ getProseContents heading.body -- (ref:f:getLinkAnchor-heading-body)
+        toSafeHtmlId $ getHeadingText heading -- (ref:f:getLinkAnchor-heading-body)
       ]
   CListItem {} -> ""
   CParagraph {} -> case maybeLCI of
@@ -2236,11 +2238,24 @@ weaveHeading lci heading = do
     <> "\" class=\"heading-container\">" -- (ref:f:weaveHeading-heading-container)
   hN [id_ linkAnchor] $ do
     wrapWith lci $ do
-      a_ [href_ $ "#" <> linkAnchor] $ do
-        toHtml $ getSectionNumber heading -- (ref:f:weaveHeading-render-section-text)
-        toHtmlRaw ("&ensp;" :: Text)
-        weaveProse heading.body -- (ref:f:weaveHeading-render-body)
+      forM_ (zip [0 :: Int ..] runs) $ \case
+        (i, Left pTokens) -> do
+          a_ [href_ $ "#" <> linkAnchor] $ do
+            when (i == 0) $ do
+              toHtml $ getSectionNumber heading -- (ref:f:weaveHeading-render-section-text)
+              toHtmlRaw ("&ensp;" :: Text)
+            weaveProse $ Prose pTokens -- (ref:f:weaveHeading-render-body)
+        (_, Right link) -> weavePToken link -- (ref:f:weaveHeading-links)
   where
+    runs = case splitAtLinks heading.body.unProse of
+      runs'@(Left _ : _) -> runs'
+      runs' -> Left [] : runs' -- (ref:f:weaveHeading-number-first)
+    splitAtLinks :: [PToken] -> [Either [PToken] PToken]
+    splitAtLinks = foldr f []
+      where
+        f pToken@(PTokenLink {}) acc = Right pToken : acc
+        f pToken (Left pTokens : acc) = Left (pToken : pTokens) : acc
+        f pToken acc = Left [pToken] : acc
     hN = case heading.level of
       1 -> h2_ -- (ref:f:weaveHeading-h2)
       2 -> h3_
@@ -2316,6 +2331,23 @@ getProseContents prose = join $ foldl' f [] prose.unProse
       _ -> acc
 #+end_src
 
+We leave the footnote references out of the text of a heading, with
+[[f:getHeadingText]]. We weave a footnote reference as the number of the
+footnote. So otherwise, ~* Heading[fn:a]~ would get the anchor ~h-1-Heading1~,
+and the same number would show up in its name in backlinks (see
+[[id:730ad104-52c9-49df-bbb9-66d92363bfc1::f:gciToName][f:gciToName]]).
+
+#+name: f:getHeadingText
+#+begin_src haskell
+getHeadingText :: Heading -> Text
+getHeadingText heading =
+  getProseContents . Prose $ filter (not . isFootnoteLink) heading.body.unProse
+  where
+    isFootnoteLink = \case
+      PTokenLink Link {target = LinkTargetFootnote _} _ -> True
+      _ -> False
+#+end_src
+
 ** Rendered text
 
 As for rendering the heading for the user to read, we again use the section
@@ -2327,6 +2359,15 @@ weave each of the [[id:c8616126-215d-49be-8874-c2aca7d93a54::data:PToken][data:P
 information encoded within those values. The main workhorse for this is
 [[f:weaveProse]] which can weave a [[id:c8616126-215d-49be-8874-c2aca7d93a54::newtype:Prose][newtype:Prose]] value; this in turn delegates most
 of the work to [[f:weavePToken]].
+
+The heading links to itself, so that a reader can copy a link to it. But a link
+in the heading, including a footnote reference, can't go inside that self-link.
+HTML does not allow an ~<a>~ inside another ~<a>~, and browsers end the outer one
+where the inner one starts. So we split the body at its links. We wrap each
+piece of text between them in its own self-link, and weave the links on their
+own [[(f:weaveHeading-links)]]. The section number goes into the first self-link
+[[(f:weaveHeading-number-first)]]. If the heading starts with a link, this
+self-link has nothing else in it. See [[t:0300-weave-heading-links]].
 
 #+name: f:weaveProse
 #+begin_src haskell
@@ -6803,17 +6844,26 @@ weaveTocHeading heading = do
       toHtmlRaw
         . withoutHtmlIds -- (ref:f:weaveTocHeading-withoutHtmlIds)
         . renderAsText weaveConf
-        $ weaveProse heading.body
+        . weaveProse
+        . stripLinks -- (ref:f:weaveTocHeading-stripLinks)
+        . Prose
+        $ filter (not . isFootnoteLink) heading.body.unProse
   where
+    isFootnoteLink = \case
+      PTokenLink Link {target = LinkTargetFootnote _} _ -> True
+      _ -> False
     sectionText = getSectionNumber heading
     linkAnchor = getLinkAnchor Nothing $ CHeading heading
 #+end_src
 
-A heading can contain links, which get an ~id~ when we weave the heading itself
-(see [[f:weaveLink]]). The TOC weaves the body of the heading a second time, so
-we remove the IDs from this copy [[(f:weaveTocHeading-withoutHtmlIds)]] with
-[[f:withoutHtmlIds]], just like we do for the collected glossary.
-[[t:0300-weave-toc-ids]] checks this.
+The entry of a heading in the TOC is a link to the heading. So we can't weave a
+link in the heading inside it, because HTML doesn't allow an ~<a>~ inside an
+~<a>~ (see [[f:weaveHeading]]). Instead, [[id:730ad104-52c9-49df-bbb9-66d92363bfc1::f:stripLinks][f:stripLinks]] turns each link into its
+text [[(f:weaveTocHeading-stripLinks)]]. We leave out footnote references, as we
+do for the anchor of the heading (see [[f:getHeadingText]]). The TOC
+weaves the body of the heading a second time, so we also remove any IDs from this
+copy [[(f:weaveTocHeading-withoutHtmlIds)]] with [[f:withoutHtmlIds]], just like
+we do for the collected glossary. [[t:0300-weave-toc-ids]] checks this.
 
 #+name: ti:0300-weave-toc-ids
 #+header: :tangle test/Lilac/WeaveSpec/0300-weave-toc-ids
@@ -6830,9 +6880,31 @@ we remove the IDs from this copy [[(f:weaveTocHeading-withoutHtmlIds)]] with
 #+begin_src haskell
 weaveExpect
   "0300-weave-toc-ids"
-  [ "<div class=\"toc-entry\">",
-    "<a href=\"#b-x\" class=\"internal-link\">x</a>",
+  [ "<div class=\"toc-entry\"><span class=\"toc-counter\">1</span><a href=\"#h-1-See-x\">See x</a></div>",
     "<a href=\"#b-x\" class=\"internal-link\" id=\"linkNumber-"
+  ]
+#+end_src
+
+We weave a link in a heading outside of the self-link of the heading, and split
+the self-link around it. We weave a footnote reference in the same way, and
+leave it out of the anchor of the heading.
+
+#+name: ti:0300-weave-heading-links
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-heading-links
+#+begin_src org
+,* See [[https://x.y][site]] now[fn:a]
+
+Text.
+
+[fn:a] Note.
+#+end_src
+
+#+name: t:0300-weave-heading-links
+#+begin_src haskell
+weaveExpect
+  "0300-weave-heading-links"
+  [ "<a href=\"#h-1-See-site-now\">See site now</a>",
+    "<h2 id=\"h-1-See-site-now\"><span id=\"c-0\" class=\"cell-idx\"><a href=\"#h-1-See-site-now\">1&ensp;See </a><a href=\"https://x.y\" class=\"external-link\" id=\"linkNumber-1\">site</a><a href=\"#h-1-See-site-now\"> now</a><sup class=\"footnote-link\"><a href=\"#footnote-a\" class=\"internal-link\" id=\"linkNumber-2\">1</a></sup></span></h2>"
   ]
 #+end_src
 
@@ -8242,6 +8314,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-citation-links>>
 <<t:0300-weave-glossary-ids>>
 <<t:0300-weave-toc-ids>>
+<<t:0300-weave-heading-links>>
 <<t:0305-gtoc-ancestor>>
 <<t:0305-gtoc-no-root-index>>
 <<t:0306-root-relative-prefix>>

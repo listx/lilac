@@ -189,6 +189,7 @@ import Lilac.Types
     gciToObjCell,
     gciToObjPath,
     getBlock,
+    getHeadingText,
     getNamedCells,
     getProseContents,
     getSectionNumber,
@@ -278,7 +279,7 @@ import Relude
   ( Bool (False, True),
     ByteString,
     Char,
-    Either (Right),
+    Either (Left, Right),
     FilePath,
     IO,
     Identity,
@@ -307,6 +308,7 @@ import Relude
     foldMap',
     foldl',
     foldlM,
+    foldr,
     forM_,
     fromIntegral,
     fromMaybe,
@@ -537,11 +539,24 @@ weaveHeading lci heading = do
     <> "\" class=\"heading-container\">" --
   hN [id_ linkAnchor] $ do
     wrapWith lci $ do
-      a_ [href_ $ "#" <> linkAnchor] $ do
-        toHtml $ getSectionNumber heading --
-        toHtmlRaw ("&ensp;" :: Text)
-        weaveProse heading.body --
+      forM_ (zip [0 :: Int ..] runs) $ \case
+        (i, Left pTokens) -> do
+          a_ [href_ $ "#" <> linkAnchor] $ do
+            when (i == 0) $ do
+              toHtml $ getSectionNumber heading --
+              toHtmlRaw ("&ensp;" :: Text)
+            weaveProse $ Prose pTokens --
+        (_, Right link) -> weavePToken link --
   where
+    runs = case splitAtLinks heading.body.unProse of
+      runs'@(Left _ : _) -> runs'
+      runs' -> Left [] : runs' --
+    splitAtLinks :: [PToken] -> [Either [PToken] PToken]
+    splitAtLinks = foldr f []
+      where
+        f pToken@(PTokenLink {}) acc = Right pToken : acc
+        f pToken (Left pTokens : acc) = Left (pToken : pTokens) : acc
+        f pToken acc = Left [pToken] : acc
     hN = case heading.level of
       1 -> h2_ --
       2 -> h3_
@@ -557,7 +572,7 @@ getLinkAnchor maybeLCI = \case
       "-"
       [ "h",
         getSectionNumber heading, --
-        toSafeHtmlId $ getProseContents heading.body --
+        toSafeHtmlId $ getHeadingText heading --
       ]
   CListItem {} -> ""
   CParagraph {} -> case maybeLCI of
@@ -1983,8 +1998,14 @@ weaveTocHeading heading = do
       toHtmlRaw
         . withoutHtmlIds --
         . renderAsText weaveConf
-        $ weaveProse heading.body
+        . weaveProse
+        . stripLinks --
+        . Prose
+        $ filter (not . isFootnoteLink) heading.body.unProse
   where
+    isFootnoteLink = \case
+      PTokenLink Link {target = LinkTargetFootnote _} _ -> True
+      _ -> False
     sectionText = getSectionNumber heading
     linkAnchor = getLinkAnchor Nothing $ CHeading heading
 

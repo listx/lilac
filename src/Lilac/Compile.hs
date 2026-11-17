@@ -91,6 +91,7 @@ import Lilac.Types
     emptyGPath,
     encodeGPath,
     gciToObjCell,
+    getHeadingText,
     getProseContents,
     getSectionNumber,
     getTangledBlocks,
@@ -1116,7 +1117,7 @@ gciToName archive offset gci
             $ "§ "
             <> (getSectionNumber heading)
             <> " "
-            <> (getProseContents heading.body)
+            <> getHeadingText heading
         CParagraph _ ->
           Just
             $ Prose
