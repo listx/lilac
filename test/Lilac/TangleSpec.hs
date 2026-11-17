@@ -2,8 +2,9 @@ module Lilac.TangleSpec (spec) where
 
 import Data.Text qualified as T
 import Lilac.Compile qualified as LC
+import Lilac.Parse qualified as LP
 import Lilac.Tangle qualified as LT
-import Lilac.Types (emptyProjectConf)
+import Lilac.Types (emptyProjectConf, encodeGPath)
 import Relude
   ( Either (Left, Right),
     FilePath,
@@ -11,9 +12,13 @@ import Relude
     Text,
     first,
     fmap,
+    fst,
+    map,
     mempty,
     show,
+    toString,
     ($),
+    (.),
   )
 import System.OsPath qualified as P
 import Test.Hspec (Spec, expectationFailure, it, runIO, shouldBe)
@@ -93,6 +98,57 @@ spec = do
             "  -> b3",
             "  -> -- c1",
             "  -> -- c2"
+          ]
+      )
+    ]
+
+  checkExpansionOfText
+    ( T.unlines
+        [ ":PROPERTIES:",
+          ":ID:       00000000-0000-0000-0000-00000000e014",
+          ":END:",
+          "",
+          "#+header: :tangle a.txt",
+          "#+begin_src text",
+          "hard break  ",
+          " ",
+          "x = 1 -- (ref:x)",
+          "\t<<b>>",
+          "mid",
+          "  -- <<b>>",
+          "mid",
+          "  <<c>>",
+          "#+end_src",
+          "",
+          "#+name: b",
+          "#+begin_src text",
+          "b1",
+          "",
+          "b2",
+          "#+end_src",
+          "",
+          "#+name: c",
+          "#+begin_src text",
+          "",
+          "c1  ",
+          "#+end_src"
+        ]
+    )
+    [ ( "a.txt",
+        T.unlines
+          [ "hard break  ",
+            " ",
+            "x = 1 --",
+            "\tb1",
+            "",
+            "\tb2",
+            "mid",
+            "  -- b1",
+            "  --",
+            "  -- b2",
+            "mid",
+            "",
+            "  c1  "
           ]
       )
     ]
@@ -265,3 +321,17 @@ checkExpansionFails paths expectedErrMsg = do
     Right archive -> it (show paths) $ do
       (LT.expandRootBlocks archive mempty)
         `shouldBe` Left expectedErrMsg
+
+checkExpansionOfText :: Text -> [(FilePath, Text)] -> Spec
+checkExpansionOfText input expectedExpansions = do
+  case LP.parseOrgDoc input of
+    Left errTxt -> it "programmer error" . expectationFailure $ toString errTxt
+    Right orgDoc -> do
+      gpath <- runIO $ encodeGPath "test/Lilac/TangleSpec/text.org"
+      maybeArchive <-
+        runIO $ LC.mkArchive emptyProjectConf [(gpath, LC.mkObject orgDoc)]
+      case maybeArchive of
+        Left errMsg -> it "programmer error" $ expectationFailure errMsg
+        Right archive -> it (show $ map fst expectedExpansions) $ do
+          (LT.expandRootBlocks archive mempty)
+            `shouldBe` (Right $ fmap (first P.unsafeEncodeUtf) expectedExpansions)

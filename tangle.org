@@ -43,15 +43,11 @@ import Relude
     String,
     Text,
     fmap,
-    foldl',
     foldlM,
     fromMaybe,
-    fst,
-    map,
     mapM,
     not,
     otherwise,
-    reverse,
     show,
     when,
     ($),
@@ -60,6 +56,7 @@ import Relude
     (/=),
     (<>),
     (==),
+    (||),
   )
 import Relude.Extra.Map (elems, lookup)
 import System.OsPath (OsPath)
@@ -71,6 +68,8 @@ import System.OsPath qualified as P
 <<f:getPrefix>>
 <<f:prependExistingPrefix>>
 <<f:prefixTailLines>>
+<<f:trimIf>>
+<<f:trimTrailingWhitespace>>
 #+end_src
 
 * Tangling algorithm
@@ -136,15 +135,14 @@ expandRootBlock archive (tanglePath, rootBlock) = do
   Right
     ( tanglePath,
       maybeAddShebang rootBlock -- (ref:f:expandRootBlock-maybeAddShebang)
-        . trimTrailingSpaces -- (ref:f:expandRootBlock-trimTrailingSpaces)
+        . withFinalNewline
         $ expanded
     )
   where
-    trimTrailingSpaces :: Text -> Text
-    trimTrailingSpaces text =
-      T.unlines
-        . map (T.dropWhileEnd (== ' '))
-        $ T.lines text
+    withFinalNewline :: Text -> Text
+    withFinalNewline text
+      | T.null text || T.isSuffixOf "\n" text = text
+      | otherwise = text <> "\n"
     maybeAddShebang :: Block -> Text -> Text
     maybeAddShebang block text
       | Just shebang <- lookup "shebang" block.meta =
@@ -156,9 +154,16 @@ We add a special shebang line at the beginning of the file
 [[(f:expandRootBlock-maybeAddShebang)]], if one was specified using the ~:shebang~
 header. See [[id:caa38bf7-52ae-4246-8be0-8b2c9e58ccc2::unit-test.sh][unit-test.sh]] for an example.
 
-We also trim trailing spaces from all lines
-[[(f:expandRootBlock-trimTrailingSpaces)]], because lines with only spaces in them
-can happen from the ~prependExistingPrefix~ function in [[f:expandBlock]].
+Every line of the file ends with a newline, including the last one, so a file
+ends with a newline even though the body of a block doesn't.
+
+We don't trim the whitespace at the end of each line here. You may think that we
+should trim the spaces of every line, because a prefix given to an empty line
+(see below) leaves nothing but the prefix there. But that would also trim spaces
+that the author wrote on purpose, such as the two spaces that end a line in
+Markdown (a hard line break), or the single space of an empty context line in a
+patch. Instead, [[f:expandBlock]] only trims the whitespace that a prefix leaves at the end of a
+line, and keeps everything else as it is.
 
 Finally in [[f:expandBlock]], we recursively expand all Noweb links (~linkOid~) until
 there are none [[(f:expandBlock-recursion)]]. A link that doesn't lead to a block
@@ -174,22 +179,29 @@ expandBlock archive block existingPrefix =
   let acc = "" :: Text
       prefix = "" :: Text
       linkOnLine = False
-   in fmap (\(text, _, _) -> text)
-        $ foldlM expand (acc, prefix, linkOnLine) block.body
+      trimEnd = False
+   in fmap (\(text, _, _, trim) -> trimIf trim text)
+        $ foldlM expand (acc, prefix, linkOnLine, trimEnd) block.body
   where
-    expand (acc, _, _) BTokenPadding =
-      Right (acc <> "\n", "", False)
-    expand (acc, _, linkOnLine) (BTokenString text) =
-      Right
-        ( acc <> prependExistingPrefix existingPrefix text,
-          getPrefix text, -- (ref:f:expandBlock-getPrefix)
-          linkOnLine && not (T.any (== '\n') text) -- (ref:f:expandBlock-linkOnLine)
-        )
-    expand (acc, prefix, linkOnLine) (BTokenLinkTarget (LinkTargetOid linkOid)) -- (ref:f:expandBlock-recursion)
+    expand (acc, _, _, trimEnd) BTokenPadding =
+      Right (trimIf trimEnd acc <> "\n", "", False, False)
+    expand (acc, _, linkOnLine, trimEnd) (BTokenString text) =
+      let endsLine = T.any (== '\n') text
+       in Right
+            ( trimIf (trimEnd && T.isPrefixOf "\n" text) acc -- (ref:f:expandBlock-trimEnd)
+                <> prependExistingPrefix existingPrefix text,
+              getPrefix text, -- (ref:f:expandBlock-getPrefix)
+              linkOnLine && not endsLine, -- (ref:f:expandBlock-linkOnLine)
+              if endsLine
+                then T.null $ getPrefix text -- (ref:f:expandBlock-trimEnd-prefix)
+                else trimEnd && T.null text
+            )
+    expand (acc, prefix, linkOnLine, _) (BTokenLinkTarget (LinkTargetOid linkOid)) -- (ref:f:expandBlock-recursion)
       | Just gci <- lookup linkOid archive.symbols,
         Just (_, (CBlock targetBlock)) <- gciToObjCell archive gci = do
           expanded <- expandBlock archive targetBlock $ existingPrefix <> prefix
-          when (linkOnLine && T.any (== '\n') expanded) -- (ref:f:expandBlock-multi-line-error)
+          let endsLine = T.any (== '\n') expanded
+          when (linkOnLine && endsLine) -- (ref:f:expandBlock-multi-line-error)
             . Left
             $ "block "
             <> show (fromMaybe "(anonymous)" $ lookup "name" block.meta)
@@ -197,16 +209,23 @@ expandBlock archive block existingPrefix =
             <> show linkOid.name
             <> " expands to more than one line, but only the first Noweb"
             <> " reference on a line may do that"
-          Right (acc <> expanded, prefix, True)
-      | otherwise = Right (acc, prefix, linkOnLine) -- (ref:f:expandBlock-no-block)
-    expand (acc, prefix, linkOnLine) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))
+          Right
+            ( trimIf (endsLine && T.isPrefixOf "\n" expanded) acc -- (ref:f:expandBlock-trimEnd-first-line)
+                <> expanded,
+              prefix,
+              True,
+              T.null $ getPrefix expanded -- (ref:f:expandBlock-trimEnd-last-line)
+            )
+      | otherwise = Right (acc, prefix, linkOnLine, False) -- (ref:f:expandBlock-no-block)
+    expand (acc, prefix, linkOnLine, _) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))
       | Just "tangle" <- lookup "line-label" block.meta =
           Right
             ( acc <> "(ref:" <> (T.drop 1 $ T.dropEnd 1 lineLabel.name) <> ")",
               prefix,
-              linkOnLine
+              linkOnLine,
+              False
             )
-      | otherwise = Right (acc, prefix, linkOnLine)
+      | otherwise = Right (acc, prefix, linkOnLine, True) -- (ref:f:expandBlock-trimEnd-line-label)
     expand state _ = Right state
 #+end_src
 
@@ -269,11 +288,10 @@ prefix on every line in the text except the very first line.
 #+begin_src haskell
 prependExistingPrefix :: Text -> Text -> Text
 prependExistingPrefix existingPrefix text =
-  T.intercalate "\n"
-    . reverse
-    . fst
-    . foldl' (prefixTailLines existingPrefix) ([], True)
-    $ T.split (== '\n') text
+  case T.split (== '\n') text of
+    [] -> ""
+    firstLine : tailLines ->
+      T.intercalate "\n" $ firstLine : prefixTailLines existingPrefix tailLines
 #+end_src
 
 We need this function because given the text
@@ -289,12 +307,64 @@ the outer block) with ~xx~); so only the lines after the first line in ~<<a>>~ n
 the ~xx~ prefix. This is what we do in [[f:prefixTailLines]], where we avoid adding
 the prefix to the "head", and instead only add it to the "tail."
 
+An empty line in the middle of the text gets the prefix without the whitespace at
+its end [[(f:prefixTailLines-empty)]], so that an indented block doesn't leave
+lines with only spaces in them. For a prefix such as ~-- ~, the empty line becomes
+~--~. The last line is different. The text that comes after it in the block, such
+as another Noweb reference, is on the same line. So the last line gets the whole
+prefix [[(f:prefixTailLines-last)]].
+
 #+name: f:prefixTailLines
 #+begin_src haskell
-prefixTailLines :: Text -> ([Text], Bool) -> Text -> ([Text], Bool)
-prefixTailLines existingPrefix (acc, isFirstLine) line
-  | isFirstLine = (line : acc, False)
-  | otherwise = (T.append existingPrefix line : acc, False)
+prefixTailLines :: Text -> [Text] -> [Text]
+prefixTailLines _ [] = []
+prefixTailLines existingPrefix [lastLine] =
+  [existingPrefix <> lastLine] -- (ref:f:prefixTailLines-last)
+prefixTailLines existingPrefix (line : tailLines)
+  | T.null line =
+      trimTrailingWhitespace existingPrefix -- (ref:f:prefixTailLines-empty)
+        : prefixTailLines existingPrefix tailLines
+  | otherwise =
+      existingPrefix <> line : prefixTailLines existingPrefix tailLines
+#+end_src
+
+But then the line may end there, with nothing after the prefix. So
+[[f:expandBlock]] remembers, as ~trimEnd~, whether the current line has nothing on
+it after a prefix. If the line then ends, it trims the whitespace at its end with
+[[f:trimIf]]. There are a few ways in which this can happen:
+
+  - the text ends with an empty line, after the prefix
+    [[(f:expandBlock-trimEnd-prefix)]], or with a Noweb reference that expands to
+    an empty line [[(f:expandBlock-trimEnd-last-line)]];
+
+  - a Noweb reference expands to text whose first line is empty
+    [[(f:expandBlock-trimEnd-first-line)]], in which case the text before the
+    reference is all there is on the line; or
+
+  - a line label was removed [[(f:expandBlock-trimEnd-line-label)]], as in
+    ~x = 1 -- (ref:x)~, which would otherwise leave a space after the ~--~.
+
+The line ends if the next text starts with a newline [[(f:expandBlock-trimEnd)]],
+with padding, or with the end of the block. Text on the same line (such as the
+~, ~ in ~foo(<<a>>, <<b>>)~) means that the line didn't end, so we keep the
+whitespace before it.
+
+#+name: f:trimIf
+#+begin_src haskell
+trimIf :: Bool -> Text -> Text
+trimIf trim text
+  | trim = trimTrailingWhitespace text
+  | otherwise = text
+#+end_src
+
+[[f:trimTrailingWhitespace]] trims spaces and tabs, and not newlines, so it only
+trims the end of the last line of the text. A tab can come from a prefix too,
+such as the tab before a Noweb reference in a Makefile rule.
+
+#+name: f:trimTrailingWhitespace
+#+begin_src haskell
+trimTrailingWhitespace :: Text -> Text
+trimTrailingWhitespace = T.dropWhileEnd (\c -> c == ' ' || c == '\t')
 #+end_src
 
 Going back to [[f:prependExistingPrefix]], we use ~T.intercalate~ and ~T.split~, to
@@ -589,6 +659,70 @@ checkExpansion
           "  -> b3",
           "  -> -- c1",
           "  -> -- c2"
+        ]
+    )
+  ]
+#+end_src
+
+We keep the whitespace at the end of a line, unless it comes from a prefix or
+from a line label that was removed (see [[f:trimIf]]). The Org files of this
+repository can't have whitespace at the end of a line, because the
+[[id:fd28007a-3f93-4393-979b-30b0d18416ff::.editorconfig][~.editorconfig~]] file forbids it. So this test writes its document as a Haskell
+string with [[f:checkExpansionOfText]], instead of tangling it to a file. The
+~hard break~ line ends in two spaces, as in Markdown. The line after it is a
+single space, as in a patch. The first line of ~c~ is empty.
+
+#+name: t:0101-block-expansion-trailing-whitespace
+#+header: :noweb off
+#+header: :line-label off
+#+begin_src haskell
+checkExpansionOfText
+  ( T.unlines
+      [ ":PROPERTIES:",
+        ":ID:       00000000-0000-0000-0000-00000000e014",
+        ":END:",
+        "",
+        "#+header: :tangle a.txt",
+        "#+begin_src text",
+        "hard break  ",
+        " ",
+        "x = 1 -- (ref:x)",
+        "\t<<b>>",
+        "mid",
+        "  -- <<b>>",
+        "mid",
+        "  <<c>>",
+        "#+end_src",
+        "",
+        "#+name: b",
+        "#+begin_src text",
+        "b1",
+        "",
+        "b2",
+        "#+end_src",
+        "",
+        "#+name: c",
+        "#+begin_src text",
+        "",
+        "c1  ",
+        "#+end_src"
+      ]
+  )
+  [ ( "a.txt",
+      T.unlines
+        [ "hard break  ",
+          " ",
+          "x = 1 --",
+          "\tb1",
+          "",
+          "\tb2",
+          "mid",
+          "  -- b1",
+          "  --",
+          "  -- b2",
+          "mid",
+          "",
+          "  c1  "
         ]
     )
   ]
@@ -1133,8 +1267,9 @@ module Lilac.TangleSpec (spec) where
 
 import Data.Text qualified as T
 import Lilac.Compile qualified as LC
+import Lilac.Parse qualified as LP
 import Lilac.Tangle qualified as LT
-import Lilac.Types (emptyProjectConf)
+import Lilac.Types (emptyProjectConf, encodeGPath)
 import Relude
   ( Either (Left, Right),
     FilePath,
@@ -1142,9 +1277,13 @@ import Relude
     Text,
     first,
     fmap,
+    fst,
+    map,
     mempty,
     show,
+    toString,
     ($),
+    (.),
   )
 import System.OsPath qualified as P
 import Test.Hspec (Spec, expectationFailure, it, runIO, shouldBe)
@@ -1156,6 +1295,8 @@ spec = do
 <<f:checkExpansion>>
 
 <<f:checkExpansionFails>>
+
+<<f:checkExpansionOfText>>
 #+end_src
 
 The [[f:checkExpansion]] function expands all source blocks (found in the
@@ -1191,6 +1332,26 @@ checkExpansionFails paths expectedErrMsg = do
         `shouldBe` Left expectedErrMsg
 #+end_src
 
+[[f:checkExpansionOfText]] is like [[f:checkExpansion]], but takes a single
+document as text, instead of the names of files to read.
+
+#+name: f:checkExpansionOfText
+#+begin_src haskell
+checkExpansionOfText :: Text -> [(FilePath, Text)] -> Spec
+checkExpansionOfText input expectedExpansions = do
+  case LP.parseOrgDoc input of
+    Left errTxt -> it "programmer error" . expectationFailure $ toString errTxt
+    Right orgDoc -> do
+      gpath <- runIO $ encodeGPath "test/Lilac/TangleSpec/text.org"
+      maybeArchive <-
+        runIO $ LC.mkArchive emptyProjectConf [(gpath, LC.mkObject orgDoc)]
+      case maybeArchive of
+        Left errMsg -> it "programmer error" $ expectationFailure errMsg
+        Right archive -> it (show $ map fst expectedExpansions) $ do
+          (LT.expandRootBlocks archive mempty)
+            `shouldBe` (Right $ fmap (first P.unsafeEncodeUtf) expectedExpansions)
+#+end_src
+
 ** All test cases
 
 Below are all of the individual test cases.
@@ -1203,6 +1364,7 @@ Below are all of the individual test cases.
 <<t:0101-block-expansion-prefix-nested>>
 <<t:0101-block-expansion-prefix-nonspace>>
 <<t:0101-block-expansion-prefix-nonspace-nested>>
+<<t:0101-block-expansion-trailing-whitespace>>
 <<t:0101-block-expansion-multi-line-not-first>>
 <<t:0101-block-expansion-complex>>
 <<t:0101-block-expansion-external>>
