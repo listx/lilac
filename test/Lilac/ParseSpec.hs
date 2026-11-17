@@ -748,8 +748,13 @@ spec = do
 
   shouldFailWithMessage
     "0005-styled-strings-leftover-active-styles"
-    "leftover active styles: [Bold]"
-    15
+    "this \"*\" turns on a style that is not turned off again; write \"\\*\" for a plain \"*\""
+    6
+
+  shouldFailWithMessage
+    "0005-styled-strings-leftover-active-styles-start"
+    "this \"_\" turns on a style that is not turned off again; write \"\\_\" for a plain \"_\""
+    0
 
   shouldParseWithState
     "0005-styled-strings-messy-boundaries"
@@ -4504,10 +4509,10 @@ spec = do
     "active rich block has not been closed properly: \"#+begin_warning\""
     20
 
-  shouldFailWithError
+  shouldFailWithMessage
     "0017-rich-blocks-clean-ending-multiple-endings"
-    (utoks "#" <> eeof)
-    34
+    "there is no rich block to end here (no \"#+begin_...\" above it that is still open)"
+    36
 
   shouldFailWithMessage
     "0017-rich-blocks-nesting"

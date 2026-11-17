@@ -464,6 +464,7 @@ data OrgParserState = OrgParserState
     lineLabelNumber :: Int, --
     lineLabels :: Map Text (Int, Maybe LCI), --
     styleMask :: StyleMask, --
+    styleMarkerOffsets :: [(Char, Int)], --
     insideLinkDisplayName :: Bool, --
     insideParagraph :: Bool, --
     listLevels :: [Level], --
@@ -513,6 +514,7 @@ defaultOrgParserState =
       lineLabelNumber = 0,
       lineLabels = M.empty,
       styleMask = styleMaskFrom [],
+      styleMarkerOffsets = [],
       insideLinkDisplayName = False,
       insideParagraph = False,
       listLevels = [],

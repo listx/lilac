@@ -451,6 +451,7 @@ data OrgParserState = OrgParserState
     lineLabelNumber :: Int, -- (ref:data:OrgParserState-lineLabelNumber)
     lineLabels :: Map Text (Int, Maybe LCI), -- (ref:data:OrgParserState-lineLabels)
     styleMask :: StyleMask, -- (ref:data:OrgParserState-styleMask)
+    styleMarkerOffsets :: [(Char, Int)], -- (ref:data:OrgParserState-styleMarkerOffsets)
     insideLinkDisplayName :: Bool, -- (ref:data:OrgParserState-insideLinkDisplayName)
     insideParagraph :: Bool, -- (ref:data:OrgParserState-insideParagraph)
     listLevels :: [Level], -- (ref:data:OrgParserState-listLevels)
@@ -506,6 +507,7 @@ defaultOrgParserState =
       lineLabelNumber = 0,
       lineLabels = M.empty,
       styleMask = styleMaskFrom [],
+      styleMarkerOffsets = [],
       insideLinkDisplayName = False,
       insideParagraph = False,
       listLevels = [],
@@ -636,6 +638,9 @@ in the doc).
 
 The ~styleMask~ [[(data:OrgParserState-styleMask)]] is discussed in [[id:b616c1e2-6b42-41cf-8e5d-c1832f95b59b][the section on parsing
 styled strings]], which are one of the main building blocks of [[id:c8616126-215d-49be-8874-c2aca7d93a54][Prose]].
+Next to it, ~styleMarkerOffsets~ [[(data:OrgParserState-styleMarkerOffsets)]] has the
+offset of each marker that turned on a style that is still on, so that
+[[f:failIfLeftoverActiveStyles]] can point at it.
 
 The ~insideLinkDisplayName~ [[(data:OrgParserState-insideLinkDisplayName)]] and ~insideParagraph~
 [[(data:OrgParserState-insideParagraph)]] booleans are both used in [[f:textParser]].
@@ -953,6 +958,7 @@ import Lilac.Types as OrgParserState
         prevCellHasListHeadMarker,
         prevCellIsFootnote,
         pseudoEdges,
+        styleMarkerOffsets,
         styleMask,
         tableNumber,
         tanglePaths
@@ -2516,9 +2522,23 @@ failIfLeftoverActiveStyles = do
   pState <- get
   let (StyleMask mask) = pState.styleMask
   when (mask /= 0) $ do
-    fail
-      $ "leftover active styles: "
-      <> (show $ maskToStyles $ StyleMask mask)
+    case reverse pState.styleMarkerOffsets of
+      ((c, o) : _) -> do
+        MP.setOffset o -- (ref:f:failIfLeftoverActiveStyles-offset)
+        fail
+          $ "this "
+          <> quote [c]
+          <> " turns on a style that is not turned off again;"
+          <> " write "
+          <> quote ['\\', c]
+          <> " for a plain "
+          <> quote [c]
+      [] ->
+        fail
+          $ "leftover active styles: "
+          <> (show $ maskToStyles $ StyleMask mask)
+  where
+    quote s = "\"" <> s <> "\""
 #+end_src
 
 We don't really care which styles are turned on or off at which point (the style
@@ -2573,6 +2593,26 @@ In [[ti:0005-styled-strings-leftover-active-styles]] we keep parsing to the end 
 the heading, expecting to see the ending style marker for bold text, but never
 see it. So the failure from [[f:failIfLeftoverActiveStyles]] gets triggered.
 
+The error points at the marker that turned the style on
+[[(f:failIfLeftoverActiveStyles-offset)]], and not at the end of the heading or
+paragraph, which can be many lines further down. For this, [[f:styleMarkerParser]]
+keeps the offset of each marker that turned a style on, until the style is
+turned off again [[(styleMarkerParser-offsets)]], in ~styleMarkerOffsets~
+[[(data:OrgParserState-styleMarkerOffsets)]]. If more than one style is still on,
+we point at the one that was turned on first. The error also says how to write
+the marker as plain text, because a marker inside a word, such as the ~_~ in
+~foo_bar~, is the most likely cause.
+
+A marker can also be the first character of a paragraph, as in
+[[ti:0005-styled-strings-leftover-active-styles-start]]. Megaparsec prints the
+error together with the errors of the parsers that [[f:cellParser]] tried before at
+the same place. So those parsers must fail without a message of their own, with
+~MP.empty~. These are [[f:listItemsEndParser]]
+[[(list-items-end-failure-with-no-input)]], [[f:richBlockEndParser]], and
+[[f:failIfBlockInsideListItem]] [[(f:failIfBlockInsideListItem-indent)]]. If they
+used ~fail~, this error would come with lines such as ~no pending ListMarker
+objects to close off~. Those only make sense to someone who knows the parser.
+
 #+name: ti:0005-styled-strings-leftover-active-styles
 #+header: :tangle test/Lilac/ParseSpec/0005-styled-strings-leftover-active-styles
 #+begin_src org
@@ -2583,8 +2623,23 @@ see it. So the failure from [[f:failIfLeftoverActiveStyles]] gets triggered.
 #+begin_src haskell
 shouldFailWithMessage
   "0005-styled-strings-leftover-active-styles"
-  "leftover active styles: [Bold]"
-  15
+  "this \"*\" turns on a style that is not turned off again; write \"\\*\" for a plain \"*\""
+  6
+#+end_src
+
+#+name: ti:0005-styled-strings-leftover-active-styles-start
+#+header: :tangle test/Lilac/ParseSpec/0005-styled-strings-leftover-active-styles-start
+#+begin_src org
+_foo bar
+baz
+#+end_src
+
+#+name: t:0005-styled-strings-leftover-active-styles-start
+#+begin_src haskell
+shouldFailWithMessage
+  "0005-styled-strings-leftover-active-styles-start"
+  "this \"_\" turns on a style that is not turned off again; write \"\\_\" for a plain \"_\""
+  0
 #+end_src
 
 Note that as soon as we see a style marker we stylize the text at hand; the
@@ -2603,6 +2658,7 @@ styleMarkerParser = do
   pState <- get
 
   let mask = pState.styleMask
+  o <- MP.getOffset
   c <- MP.satisfy $ isStyleMarker mask
   style <- charToStyle c
   emptyPair <-
@@ -2614,7 +2670,14 @@ styleMarkerParser = do
     else do
       styleMask <- toStyleMask c
       let newMask = styleMaskFlip mask styleMask -- (ref:call-styleMaskFlip)
-      put pState {styleMask = newMask}
+      put
+        pState
+          { styleMask = newMask,
+            styleMarkerOffsets =
+              if style `elem` maskToStyles mask -- (ref:styleMarkerParser-offsets)
+                then filter ((/= c) . fst) pState.styleMarkerOffsets
+                else (c, o) : pState.styleMarkerOffsets
+          }
       pure
         StyledText
           { body = "",
@@ -10350,7 +10413,7 @@ failIfBlockInsideListItem :: OrgParser Cell
 failIfBlockInsideListItem = do
   pState <- get
   let indent = pState.continuationIndent
-  when (indent == 0) $ fail "not inside a list item" -- (ref:f:failIfBlockInsideListItem-indent)
+  when (indent == 0) MP.empty -- (ref:f:failIfBlockInsideListItem-indent)
   _ <- MP.try . MP.lookAhead $ do
     _ <- MP.many . MP.try $ do
       _ <- string "#+" -- (ref:f:failIfBlockInsideListItem-lookAhead)
@@ -11741,8 +11804,11 @@ document (no dangling rich block markers), at the beginning of a line.
 richBlockEndParser :: OrgParser Cell
 richBlockEndParser = do
   pState <- get
-  when (pState.activeRichBlock == "")
-    $ fail "no rich block to close"
+  when (pState.activeRichBlock == "") $ do
+    o <- MP.getOffset
+    _ <- MP.try $ string' "#+end_" -- (ref:f:richBlockEndParser-none-open)
+    MP.setOffset $ o + T.length "#+"
+    fail "there is no rich block to end here (no \"#+begin_...\" above it that is still open)"
   _ <- string' $ T.concat ["#+end_", pState.activeRichBlock, "\n"]
   modify (\s -> s {activeRichBlock = ""})
   pure
@@ -11752,6 +11818,13 @@ richBlockEndParser = do
       mempty
       RBEnd
 #+end_src
+
+If no rich block is open, an ~#+end_...~ line [[(f:richBlockEndParser-none-open)]] is
+an error that says so. This happens for a rich block that is closed twice, for
+example (see [[ti:0017-rich-blocks-clean-ending-multiple-endings]]). It points just past the
+~#+~, for the same reason as [[f:failIfBlockInsideListItem]] does. Without any
+~#+end_~ line here, the parser fails with ~MP.empty~, without a message, as
+explained for [[ti:0005-styled-strings-leftover-active-styles-start]].
 
 If an Org document declares the start of a rich block but never closes it
 [[(f:orgDocParser-failIfActiveRichBlock)]], it should be an error.
@@ -11920,10 +11993,10 @@ foo
 
 #+name: t:0017-rich-blocks-clean-ending-multiple-endings
 #+begin_src haskell
-shouldFailWithError
+shouldFailWithMessage
   "0017-rich-blocks-clean-ending-multiple-endings"
-  (utoks "#" <> eeof)
-  34
+  "there is no rich block to end here (no \"#+begin_...\" above it that is still open)"
+  36
 #+end_src
 
 Similarly if you try to open a rich block more than once (essentially trying to
@@ -12665,10 +12738,8 @@ we do in [[f:listItemsEndParser]].
 listItemsEndParser :: OrgParser Cell
 listItemsEndParser = do
   pState <- get
-  when (null pState.listMarkers) $ do
-    fail "no pending ListMarker objects to close off" -- (ref:list-items-end-failure-with-no-input)
-  when (pState.continuationIndent /= 0) $ do
-    fail "not at beginning of line" -- (ref:f:listItemsEndParser-bol)
+  when (null pState.listMarkers) MP.empty -- (ref:list-items-end-failure-with-no-input)
+  when (pState.continuationIndent /= 0) MP.empty -- (ref:f:listItemsEndParser-bol)
   (levelsToDrop, continuationIndent) <- zeroIndent <|> someIndent
   let markers = getEndingListMarkers levelsToDrop pState.listLevels
       markersToDrop = levelsToDrop * 2 -- (ref:f:listItemsEndParser-markersToDrop)
@@ -16605,6 +16676,7 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-unicode-spaces>>
 <<t:0005-styled-strings-tab>>
 <<t:0005-styled-strings-leftover-active-styles>>
+<<t:0005-styled-strings-leftover-active-styles-start>>
 <<t:0005-styled-strings-messy-boundaries>>
 <<t:0005-styled-strings-no-style>>
 <<t:0005-styled-strings-verbatim-code-ignore-immediate-bold>>

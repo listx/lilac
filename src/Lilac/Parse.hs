@@ -236,6 +236,7 @@ import Lilac.Types as OrgParserState
         prevCellHasListHeadMarker,
         prevCellIsFootnote,
         pseudoEdges,
+        styleMarkerOffsets,
         styleMask,
         tableNumber,
         tanglePaths
@@ -853,15 +854,30 @@ failIfLeftoverActiveStyles = do
   pState <- get
   let (StyleMask mask) = pState.styleMask
   when (mask /= 0) $ do
-    fail
-      $ "leftover active styles: "
-      <> (show $ maskToStyles $ StyleMask mask)
+    case reverse pState.styleMarkerOffsets of
+      ((c, o) : _) -> do
+        MP.setOffset o --
+        fail
+          $ "this "
+          <> quote [c]
+          <> " turns on a style that is not turned off again;"
+          <> " write "
+          <> quote ['\\', c]
+          <> " for a plain "
+          <> quote [c]
+      [] ->
+        fail
+          $ "leftover active styles: "
+          <> (show $ maskToStyles $ StyleMask mask)
+  where
+    quote s = "\"" <> s <> "\""
 
 styleMarkerParser :: OrgParser StyledText
 styleMarkerParser = do
   pState <- get
 
   let mask = pState.styleMask
+  o <- MP.getOffset
   c <- MP.satisfy $ isStyleMarker mask
   style <- charToStyle c
   emptyPair <-
@@ -873,7 +889,14 @@ styleMarkerParser = do
     else do
       styleMask <- toStyleMask c
       let newMask = styleMaskFlip mask styleMask --
-      put pState {styleMask = newMask}
+      put
+        pState
+          { styleMask = newMask,
+            styleMarkerOffsets =
+              if style `elem` maskToStyles mask --
+                then filter ((/= c) . fst) pState.styleMarkerOffsets
+                else (c, o) : pState.styleMarkerOffsets
+          }
       pure
         StyledText
           { body = "",
@@ -1507,7 +1530,7 @@ failIfBlockInsideListItem :: OrgParser Cell
 failIfBlockInsideListItem = do
   pState <- get
   let indent = pState.continuationIndent
-  when (indent == 0) $ fail "not inside a list item" --
+  when (indent == 0) MP.empty --
   _ <- MP.try . MP.lookAhead $ do
     _ <- MP.many . MP.try $ do
       _ <- string "#+" --
@@ -2044,8 +2067,11 @@ richBlockStartParser = do
 richBlockEndParser :: OrgParser Cell
 richBlockEndParser = do
   pState <- get
-  when (pState.activeRichBlock == "")
-    $ fail "no rich block to close"
+  when (pState.activeRichBlock == "") $ do
+    o <- MP.getOffset
+    _ <- MP.try $ string' "#+end_" --
+    MP.setOffset $ o + T.length "#+"
+    fail "there is no rich block to end here (no \"#+begin_...\" above it that is still open)"
   _ <- string' $ T.concat ["#+end_", pState.activeRichBlock, "\n"]
   modify (\s -> s {activeRichBlock = ""})
   pure
@@ -2104,10 +2130,8 @@ getContinuationIndentForLevel level =
 listItemsEndParser :: OrgParser Cell
 listItemsEndParser = do
   pState <- get
-  when (null pState.listMarkers) $ do
-    fail "no pending ListMarker objects to close off" --
-  when (pState.continuationIndent /= 0) $ do
-    fail "not at beginning of line" --
+  when (null pState.listMarkers) MP.empty --
+  when (pState.continuationIndent /= 0) MP.empty --
   (levelsToDrop, continuationIndent) <- zeroIndent <|> someIndent
   let markers = getEndingListMarkers levelsToDrop pState.listLevels
       markersToDrop = levelsToDrop * 2 --
