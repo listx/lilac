@@ -256,7 +256,8 @@ reproduced every item with a ~lilac~ built from that commit.
 
 The items are grouped by kind, and the groups come roughly in order of severity.
 We did a follow-up audit after we fixed them. Its findings are under
-[[id:326d4c9d-56c8-4a0c-b34b-98ae327a35ed][Follow-up audit]], at the end of this section.
+[[id:326d4c9d-56c8-4a0c-b34b-98ae327a35ed][Follow-up audit]]. We did a third audit, of the syntax of prose, after that. Its
+findings are under [[id:02ca7821-fce3-47ed-aaf2-26356d25d6fe][Audit of prose syntax]], at the end of this section.
 
 ** Wrong output
 
@@ -385,3 +386,111 @@ uniqueness like any other name, and is woven as the ~id~ ~rb-<name>~. But
 [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkSymbols][f:mkSymbols]] doesn't make a symbol for it, so a link to it such as
 ~[[my-note]]~ fails with ~Found broken links~. Rich blocks are not listed under
 "Named cells" either.
+
+** Audit of prose syntax
+:PROPERTIES:
+:ID:       02ca7821-fce3-47ed-aaf2-26356d25d6fe
+:END:
+
+We did this audit on 2026-11-17, after we fixed all of the items above.
+~make tangle~, ~make test~ (321 examples), and ~make lint~ all pass.
+
+The earlier audits read all of the code. This one instead wrote small documents
+with the kinds of Org syntax that authors write without thinking about it
+(emphasis in the middle of a word, URLs in parentheses, blocks in list items,
+inline footnotes, citations with affixes, unusual whitespace). It then compared
+what Lilac did with what Orgmode does, and with what our documentation says. We
+reproduced every item with a ~lilac~ built from the commit that fixed the last of
+the items above. The items come roughly in order of severity.
+
+*** TODO parse: fail for a block inside a list item
+
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that a block can't go inside a list item. But for
+
+#+begin_example
+  - item one
+
+    #+begin_src sh
+    echo hi
+    #+end_src
+
+  - item two
+#+end_example
+
+Lilac starts a block at the indented ~#+begin_src~ line, and the block only ends
+at the next ~#+end_src~ at the start of a line. Everything up to there,
+including other blocks and their ~:tangle~ headers, becomes the body of the
+block, and nothing is reported. If there is no such line further down, the
+document fails at its end with ~unexpected end of input~, far from the mistake.
+An indented ~#+begin_example~ does the same. Fail at the ~#+begin_~ line instead,
+and say that blocks can't go inside list items.
+
+*** TODO parse: read a raw link that comes right after punctuation
+
+We only read a raw link at the start of a word, so in ~(https://example.com/x)~
+we read the ~(https:~ as plain text. The ~//~ that follows then turns italics on
+and off again, and we weave the text as ~(https:example.com/x)~, without a link
+and without the slashes. The same happens after a quote (~"https://...~), an
+angle bracket, or a dash. Orgmode reads a link after any character that is not
+part of a word.
+
+*** TODO parse: keep a pair of style markers with nothing between them
+
+Two style markers in a row, such as the ~//~ in ~a // b~ or the ~==~ in ~x == y~,
+turn a style on and off again around nothing. We drop both markers without a
+word, so we weave ~a // b~ as ~a  b~. In Orgmode, emphasis needs at least
+one character inside it, so these are plain text there. The test
+~0005-styled-strings-messy-boundaries~ even expects ~**yes~ to be woven as ~yes~.
+
+*** TODO weave: keep the space between a cite and its prefix or suffix
+
+The parser drops the whitespace at the end of the prefix of a cite and at the
+start of its suffix. Citeproc puts the affixes right next to the cite, so
+~[cite:see @knuth_literate_1984 p. 5]~ is woven as ~see[1, p. 5]~, and the test
+~0400-citeproc-multiline-complex~ expects ~italicKnuth 1992and really~. Keep that
+whitespace (as one space), as Orgmode and Pandoc do.
+
+*** TODO parse: accept non-breaking spaces in prose, and explain tabs
+
+Prose may not have any whitespace character other than a space and a newline.
+A non-breaking space, as in ~10 km~ or ~Fig. 1~, fails with ~unexpected
+non-breaking space~, and so do a thin space and an ideographic space (which CJK
+text uses). We should read these as ordinary characters of a word, so that we
+weave them as they are. A tab fails with ~unexpected tab~ and a list of nine
+other things that were expected. Say instead that prose can't have tabs and
+that spaces should be used.
+
+*** TODO parse: explain inline footnotes
+
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf][parse.org]] says that inline footnotes are not allowed, but nothing says so when
+one is used. ~Text[fn:: a note]~ and ~Text[fn:x: a note]~ fail at the end of the
+document with ~broken footnote links: : a note~ (or ~x: a note~), which reads as
+if the names of the footnotes were ~:~ and ~a note~. Fail at the footnote with a
+message that says that inline footnotes are not supported, and list the names of
+broken footnotes with quotes around them. The prose there also speaks of "two
+conditions", and then lists three.
+
+*** TODO parse: point at the style marker that is left open
+
+A style marker that is never closed fails with ~leftover active styles:
+[Underline]~ at the end of the paragraph, which for a paragraph of many lines can
+be far from the marker. Point at the marker that turned the style on.
+
+*** TODO doc: describe how Lilac reads style markers and backslashes
+
+Lilac reads style markers anywhere, even inside a word, and fails for a
+paragraph where they are not balanced. So ~foo_bar~ in prose fails, and
+~foo_bar_baz~ is woven with ~bar~ underlined. A backslash escapes a style marker
+(~foo\_bar~), ~\\\\~ is a backslash (and not a line break, as at the end of a line
+in Orgmode), and a backslash followed by anything else, such as ~\alpha~, fails.
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf][parse.org]] explains all of this, but the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't, though it is one of
+the differences with Orgmode that authors run into most often.
+
+*** TODO doc: say that TODO keywords, tags, and planning lines are plain text
+
+We weave ~* TODO [#A] Heading :tag:~ with ~TODO [#A]~ and ~:tag:~ as part of the
+text of the heading (and of its ~id~). We weave a ~CLOSED:~ or ~SCHEDULED:~ line
+under a heading as a paragraph. Orgmode leaves planning lines out of exported
+HTML by default. This document uses TODO keywords on purpose, so the keywords
+can stay as they are. But list all of these in the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] under the
+unsupported features, so that authors know to leave planning lines out.
