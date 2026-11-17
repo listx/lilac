@@ -720,6 +720,17 @@ spec = do
       ]
       []
 
+  shouldParseWith
+    "0005-styled-strings-empty-pair"
+    $ nilOrgDoc
+      [ CParagraph
+          $ Prose
+            [ ptext "a // b == c, " [],
+              ptext "d __ e" [Bold]
+            ]
+      ]
+      []
+
   shouldFailWithMessage
     "0005-styled-strings-leftover-active-styles"
     "leftover active styles: [Bold]"
@@ -739,7 +750,7 @@ spec = do
                       ptext "b" [Bold],
                       ptext "c (" [],
                       ptext "ok" [Bold],
-                      ptext ") yes" []
+                      ptext ") **yes" []
                     ],
                 meta = fromList []
               }

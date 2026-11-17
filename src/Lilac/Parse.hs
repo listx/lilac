@@ -862,16 +862,22 @@ styleMarkerParser = do
 
   let mask = pState.styleMask
   c <- MP.satisfy $ isStyleMarker mask
-  styleMask <- toStyleMask c
-
-  let newMask = styleMaskFlip mask styleMask --
-  put pState {styleMask = newMask}
-
-  pure
-    StyledText
-      { body = "",
-        style = newMask
-      }
+  style <- charToStyle c
+  emptyPair <-
+    if style `elem` maskToStyles mask
+      then pure False
+      else MP.option False $ True <$ char c --
+  if emptyPair
+    then pure StyledText {body = T.pack [c, c], style = mask}
+    else do
+      styleMask <- toStyleMask c
+      let newMask = styleMaskFlip mask styleMask --
+      put pState {styleMask = newMask}
+      pure
+        StyledText
+          { body = "",
+            style = newMask
+          }
 
 isStyleMarker :: StyleMask -> Char -> Bool
 isStyleMarker styleMask c

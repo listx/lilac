@@ -2523,6 +2523,8 @@ We don't really care which styles are turned on or off at which point (the style
 markers can be used at the beginning, middle, or end of a word --- where a word
 is any sequence of non-whitespace characters). The only thing we check is that
 by the end of the cell (heading or paragraph), all styles must be turned off.
+The one thing that is not a style marker is a pair of them with nothing in
+between, such as the ~**~ below (see [[f:styleMarkerParser]]).
 
 #+name: ti:0005-styled-strings-messy-boundaries
 #+header: :tangle test/Lilac/ParseSpec/0005-styled-strings-messy-boundaries
@@ -2561,7 +2563,7 @@ shouldParseWithState
   ptext "b" [Bold],
   ptext "c (" [],
   ptext "ok" [Bold],
-  ptext ") yes" []
+  ptext ") **yes" []
 ]
 #+end_src
 
@@ -2600,16 +2602,22 @@ styleMarkerParser = do
 
   let mask = pState.styleMask
   c <- MP.satisfy $ isStyleMarker mask
-  styleMask <- toStyleMask c
-
-  let newMask = styleMaskFlip mask styleMask -- (ref:call-styleMaskFlip)
-  put pState {styleMask = newMask}
-
-  pure
-    StyledText
-      { body = "",
-        style = newMask
-      }
+  style <- charToStyle c
+  emptyPair <-
+    if style `elem` maskToStyles mask
+      then pure False
+      else MP.option False $ True <$ char c -- (ref:styleMarkerParser-empty-pair)
+  if emptyPair
+    then pure StyledText {body = T.pack [c, c], style = mask}
+    else do
+      styleMask <- toStyleMask c
+      let newMask = styleMaskFlip mask styleMask -- (ref:call-styleMaskFlip)
+      put pState {styleMask = newMask}
+      pure
+        StyledText
+          { body = "",
+            style = newMask
+          }
 #+end_src
 
 All we do is parse a single style marker character, and flip the bit for it as
@@ -2619,6 +2627,34 @@ updated the ~pState~ and that's the only essential thing we must do). But becaus
 of the way it is used in [[f:proseParser]], we have to return a ~StyledText~. We
 return an empty ~body~ field though, so that we can filter it out with the
 ~nonEmpty~ helper in [[f:proseParser]].
+
+The one exception is a marker that would turn a style on, followed right away by
+the same marker [[(styleMarkerParser-empty-pair)]], as in the ~//~ of ~a // b~ or the
+~==~ of ~x == y~. Such a pair would turn the style on and off again around
+nothing. We would then drop both markers without a word, and weave ~a // b~ as
+~a  b~. Emphasis in Orgmode needs at least one character inside it, so there
+these are plain text. We do the same, and return the pair as text in the
+current style. See [[ti:0005-styled-strings-empty-pair]].
+
+#+name: ti:0005-styled-strings-empty-pair
+#+header: :tangle test/Lilac/ParseSpec/0005-styled-strings-empty-pair
+#+begin_src org
+a // b == c, *d __ e*
+#+end_src
+
+#+name: t:0005-styled-strings-empty-pair
+#+begin_src haskell
+shouldParseWith
+  "0005-styled-strings-empty-pair"
+  $ nilOrgDoc
+    [ CParagraph
+        $ Prose
+          [ ptext "a // b == c, " [],
+            ptext "d __ e" [Bold]
+          ]
+    ]
+    []
+#+end_src
 
 We cannot parse multiple style markers in one go, because [[f:isStyleMarker]]
 changes behavior depending on the current active style mask. If we are in a
@@ -16440,6 +16476,7 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-complex>>
 <<t:0005-styled-strings-compression>>
 <<t:0005-styled-strings-escape-marker>>
+<<t:0005-styled-strings-empty-pair>>
 <<t:0005-styled-strings-leftover-active-styles>>
 <<t:0005-styled-strings-messy-boundaries>>
 <<t:0005-styled-strings-no-style>>
