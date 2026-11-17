@@ -3137,6 +3137,11 @@ spec = do
     95
 
   shouldFailWithMessage
+    "0013-footnotes-defined-twice"
+    "footnote \"a\" is defined more than once"
+    38
+
+  shouldFailWithMessage
     "0013-footnotes-glossary-term"
     "a footnote definition cannot be a glossary term"
     25

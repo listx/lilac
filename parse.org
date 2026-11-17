@@ -5214,6 +5214,14 @@ appear. However, it does expect two conditions:
   2) Inline footnotes (where footnotes are defined in the same area where they
      are referenced) are not allowed.
 
+  3) Each footnote is defined only once [[(f:footnoteDefinitionParser-defined-twice)]].
+     A second definition would replace the first one, and both would be woven
+     with the same HTML ~id~, which ~lilac weave~ refuses. For example, see
+     [[ti:0013-footnotes-defined-twice]]. The error points at the name of the
+     footnote [[(f:footnoteDefinitionParser-name-offset)]], and not at the start
+     of the line. If it pointed there, it would be printed along with the
+     errors of the other cell parsers that failed at the same place.
+
 During weaving, the footnote definitions are sorted according to the order in
 which they are referenced (via footnote links). See [[id:891f2674-2be9-4e63-b0f8-7ca43f1354fb::f:weaveObject][f:weaveObject]] for details.
 
@@ -5230,7 +5238,12 @@ map [[(data:OrgParserState-footnoteDefinitions)]] in [[data:OrgParserState]], wh
 #+begin_src haskell
 footnoteDefinitionParser :: OrgParser Cell
 footnoteDefinitionParser = do
+  nameOffset <- (+ T.length "[fn:") <$> MP.getOffset
   name <- footnoteReferenceParser
+  pState0 <- get
+  when (member name pState0.footnoteDefinitions) $ do
+    MP.setOffset nameOffset -- (ref:f:footnoteDefinitionParser-name-offset)
+    fail $ "footnote " <> show name <> " is defined more than once" -- (ref:f:footnoteDefinitionParser-defined-twice)
   _ <- onlySpaces
   modify (\s -> s {insideFootnoteDefinition = Just name})
   definitionOffset <- MP.getOffset
@@ -5546,6 +5559,27 @@ shouldFailWithMessage
   "0013-footnotes-multiple-groups"
   "cannot have more than one group of footnote definitions"
   95
+#+end_src
+
+[[ti:0013-footnotes-defined-twice]] defines the same footnote twice, in the same
+group.
+
+#+name: ti:0013-footnotes-defined-twice
+#+header: :tangle test/Lilac/ParseSpec/0013-footnotes-defined-twice
+#+begin_src org
+Hello [fn:a] world.
+
+[fn:a] One.
+
+[fn:a] Two.
+#+end_src
+
+#+name: t:0013-footnotes-defined-twice
+#+begin_src haskell
+shouldFailWithMessage
+  "0013-footnotes-defined-twice"
+  "footnote \"a\" is defined more than once"
+  38
 #+end_src
 
 * Citations
@@ -16182,6 +16216,7 @@ Below are all of the individual test cases.
 <<t:0013-footnotes-after-word>>
 <<t:0013-footnotes-complex>>
 <<t:0013-footnotes-multiple-groups>>
+<<t:0013-footnotes-defined-twice>>
 <<t:0013-footnotes-glossary-term>>
 <<t:0014-citations-csl-path>>
 <<t:0014-citations-csl-json-paths>>

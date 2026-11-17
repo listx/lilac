@@ -2592,7 +2592,12 @@ footnoteReferenceParser = do
 
 footnoteDefinitionParser :: OrgParser Cell
 footnoteDefinitionParser = do
+  nameOffset <- (+ T.length "[fn:") <$> MP.getOffset
   name <- footnoteReferenceParser
+  pState0 <- get
+  when (member name pState0.footnoteDefinitions) $ do
+    MP.setOffset nameOffset --
+    fail $ "footnote " <> show name <> " is defined more than once" --
   _ <- onlySpaces
   modify (\s -> s {insideFootnoteDefinition = Just name})
   definitionOffset <- MP.getOffset
