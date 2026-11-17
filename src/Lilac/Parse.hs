@@ -1563,6 +1563,7 @@ blockStartParser = do
         Just name -> Just ("name", name)
         Nothing -> Nothing
   blockMetaEntries <- blockMetaParser
+  failIfRepeatedKey (\key -> "the block header \":" <> key <> "\"") blockMetaEntries
   let blockMetaKVs = fromList $ map snd blockMetaEntries
   case [o | (o, ("shebang", _)) <- blockMetaEntries] of --
     (o : _) | notMember "tangle" blockMetaKVs -> do
@@ -2342,12 +2343,23 @@ figureParser = do
 
 metaParser :: OrgParser (Map Text Text)
 metaParser = do
-  metaKVs <- many $ lexeme metaEntryParser
-  let metaKVsMap = fromList metaKVs
+  metaEntries <- many $ (,) <$> MP.getOffset <*> lexeme metaEntryParser
+  failIfRepeatedKey (\key -> "#+" <> key <> ":") metaEntries --
+  let metaKVsMap = fromList $ map snd metaEntries
   case lookup "name" metaKVsMap of
     Just cellName -> assertUniqueCellName cellName
     Nothing -> pure ()
   pure metaKVsMap
+
+failIfRepeatedKey :: (Text -> Text) -> [(Int, (Text, Text))] -> OrgParser ()
+failIfRepeatedKey showKey = go Set.empty
+  where
+    go _ [] = pure ()
+    go seen ((offset, (key, _)) : rest)
+      | Set.member key seen = do
+          MP.setOffset offset
+          fail . T.unpack $ showKey key <> " is given more than once"
+      | otherwise = go (Set.insert key seen) rest
 
 metaEntryParser :: OrgParser (Text, Text)
 metaEntryParser = do

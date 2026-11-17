@@ -1162,6 +1162,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:mathFragmentStandaloneParser>>
 <<f:figureParser>>
 <<f:metaParser>>
+<<f:failIfRepeatedKey>>
 <<f:metaEntryParser>>
 <<f:tableParser>>
 <<f:tableFormulaParser>>
@@ -9194,12 +9195,33 @@ use the name if one exists because they are usually much more human-friendly).
 #+begin_src haskell
 metaParser :: OrgParser (Map Text Text)
 metaParser = do
-  metaKVs <- many $ lexeme metaEntryParser
-  let metaKVsMap = fromList metaKVs
+  metaEntries <- many $ (,) <$> MP.getOffset <*> lexeme metaEntryParser
+  failIfRepeatedKey (\key -> "#+" <> key <> ":") metaEntries -- (ref:f:metaParser-repeated)
+  let metaKVsMap = fromList $ map snd metaEntries
   case lookup "name" metaKVsMap of
     Just cellName -> assertUniqueCellName cellName
     Nothing -> pure ()
   pure metaKVsMap
+#+end_src
+
+A cell can only have one value for each key, so [[f:failIfRepeatedKey]] fails for a
+key that is given twice [[(f:metaParser-repeated)]]. If we put both into the map,
+the last one would win, and the first would be dropped without a word. For a
+~#+name:~, the dropped name would not even be checked for uniqueness, so another
+cell could take it. [[f:blockStartParser]] does the same for the block headers. See
+[[ti:0007-blocks-repeated-name]] and [[ti:0007-blocks-repeated-header]].
+
+#+name: f:failIfRepeatedKey
+#+begin_src haskell
+failIfRepeatedKey :: (Text -> Text) -> [(Int, (Text, Text))] -> OrgParser ()
+failIfRepeatedKey showKey = go Set.empty
+  where
+    go _ [] = pure ()
+    go seen ((offset, (key, _)) : rest)
+      | Set.member key seen = do
+          MP.setOffset offset
+          fail . T.unpack $ showKey key <> " is given more than once"
+      | otherwise = go (Set.insert key seen) rest
 #+end_src
 
 The [[f:assertUniqueCellName]] function keeps track of all the named cells we've
@@ -9243,6 +9265,54 @@ shouldFailWithMessage
   "0007-blocks-duplicate-names"
   "cell name \"foo\" is not unique"
   52
+#+end_src
+
+A cell can't have two names. If we dropped the first name of the first block
+below, we would also miss that it clashes with the name of the second block.
+
+#+name: ti:0007-blocks-repeated-name
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-repeated-name
+#+header: :noweb off
+#+begin_src org
+,#+name: foo
+,#+name: bar
+,#+begin_src sh
+a
+,#+end_src
+
+,#+name: foo
+,#+begin_src sh
+b
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-repeated-name
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-repeated-name"
+  "#+name: is given more than once"
+  12
+#+end_src
+
+Likewise, a block header may only be given once.
+
+#+name: ti:0007-blocks-repeated-header
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-repeated-header
+#+begin_src org
+,#+name: foo
+,#+header: :tangle a.txt
+,#+header: :tangle b.txt
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-repeated-header
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-repeated-header"
+  "the block header \":tangle\" is given more than once"
+  36
 #+end_src
 
 The [[f:metaEntryParser]] is similar to [[f:docMetaEntryParser]]. In the latter, we use
@@ -9846,6 +9916,7 @@ blockStartParser = do
         Just name -> Just ("name", name)
         Nothing -> Nothing
   blockMetaEntries <- blockMetaParser
+  failIfRepeatedKey (\key -> "the block header \":" <> key <> "\"") blockMetaEntries
   let blockMetaKVs = fromList $ map snd blockMetaEntries
   case [o | (o, ("shebang", _)) <- blockMetaEntries] of -- (ref:f:blockStartParser-shebang)
     (o : _) | notMember "tangle" blockMetaKVs -> do
@@ -16056,6 +16127,8 @@ Below are all of the individual test cases.
 <<t:0007-blocks-noweb-intraline>>
 <<t:0007-blocks-noweb-escape>>
 <<t:0007-blocks-duplicate-names>>
+<<t:0007-blocks-repeated-name>>
+<<t:0007-blocks-repeated-header>>
 <<t:0007-blocks-duplicate-tangle-paths>>
 <<t:0007-blocks-duplicate-tangle-paths-anonymous>>
 <<t:0007-blocks-headers-without-block>>

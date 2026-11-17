@@ -1799,6 +1799,16 @@ spec = do
     52
 
   shouldFailWithMessage
+    "0007-blocks-repeated-name"
+    "#+name: is given more than once"
+    12
+
+  shouldFailWithMessage
+    "0007-blocks-repeated-header"
+    "the block header \":tangle\" is given more than once"
+    36
+
+  shouldFailWithMessage
     "0007-blocks-duplicate-tangle-paths"
     "tangle path \"some/path.sh\" is not unique"
     101
