@@ -1179,6 +1179,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:rowsToTuples>>
 <<f:rowToTuples>>
 <<f:footnoteLinkParser>>
+<<f:failIfInlineFootnote>>
 <<f:footnoteReferenceParser>>
 <<f:footnoteDefinitionParser>>
 <<f:reconcileFootnotes>>
@@ -3743,6 +3744,7 @@ blocks).
 linkParser :: OrgParser Link
 linkParser = do
   failIfVerbatimOrCode
+  failIfInlineFootnote
 
   link <-
     MP.choice
@@ -5428,6 +5430,69 @@ footnoteLinkParser = do
       }
 #+end_src
 
+Orgmode also has inline footnotes, which have their definition inside the
+brackets, as in ~[fn:: a note]~ (anonymous) or ~[fn:x: a note]~ (named). Lilac
+doesn't support them. But [[f:footnoteReferenceParser]] reads anything up to the
+~]~ as the name. So without a check, we would read these as references to
+footnotes named ~: a note~ and ~x: a note~. The document would then fail at its
+end with ~broken footnote links: : a note~, which doesn't say what is wrong. We
+would read a footnote definition at the start of a line in the same way, and it
+would fail with ~unused footnote definitions~ instead.
+
+So [[f:linkParser]] (right after it checks for verbatim or code) and
+[[f:footnoteDefinitionParser]] first call [[f:failIfInlineFootnote]]. If what follows is a footnote reference
+whose name has a ~:~ in it (which no name in Orgmode has), it fails at the name,
+and says what to do instead. It consumes the ~[fn:~ before failing, so that the
+error is not dropped by the ~MP.try~ around [[f:footnoteLinkParser]] in
+[[f:linkParser]]. We can't fail in [[f:footnoteReferenceParser]] itself, because
+~normalChar~ in [[f:textParser]] uses it with ~MP.notFollowedBy~ to stop before a
+footnote reference. A failure there would make the inline footnote plain text,
+without any error at all. See [[ti:0013-footnotes-inline]] and
+[[ti:0013-footnotes-inline-named-definition]].
+
+#+name: f:failIfInlineFootnote
+#+begin_src haskell
+failIfInlineFootnote :: OrgParser ()
+failIfInlineFootnote = do
+  name <- MP.optional . MP.try . MP.lookAhead $ footnoteReferenceParser
+  case name of
+    Just n | T.any (== ':') n -> do
+      _ <- string "[fn:"
+      fail
+        $ "inline footnotes (with the definition inside the brackets) are not supported; "
+        <> "write a reference such as \"[fn:name]\" here, "
+        <> "and define it on its own line as \"[fn:name] ...\""
+    _ -> pure ()
+#+end_src
+
+#+name: ti:0013-footnotes-inline
+#+header: :tangle test/Lilac/ParseSpec/0013-footnotes-inline
+#+begin_src org
+Hello[fn:: a note] world.
+#+end_src
+
+#+name: t:0013-footnotes-inline
+#+begin_src haskell
+shouldFailWithMessage
+  "0013-footnotes-inline"
+  "inline footnotes (with the definition inside the brackets) are not supported; write a reference such as \"[fn:name]\" here, and define it on its own line as \"[fn:name] ...\""
+  9
+#+end_src
+
+#+name: ti:0013-footnotes-inline-named-definition
+#+header: :tangle test/Lilac/ParseSpec/0013-footnotes-inline-named-definition
+#+begin_src org
+[fn:x: a note] Hello.
+#+end_src
+
+#+name: t:0013-footnotes-inline-named-definition
+#+begin_src haskell
+shouldFailWithMessage
+  "0013-footnotes-inline-named-definition"
+  "inline footnotes (with the definition inside the brackets) are not supported; write a reference such as \"[fn:name]\" here, and define it on its own line as \"[fn:name] ...\""
+  4
+#+end_src
+
 As for the footnote definitions, they are expected to be placed on their own, as
 separate paragraphs. The definition may only be made up of 1 paragraph, because
 good footnotes are short and to the point.
@@ -5448,7 +5513,7 @@ order in which the footnotes are defined may not necessarily be the order in
 which the footnotes are referenced from the rest of the document.
 
 For simplicity, Lilac doesn't care about the order in which footnote definitions
-appear. However, it does expect two conditions:
+appear. However, it does expect three conditions:
 
   1) Footnote definitions must appear together, just once, in the entire
      document. That is, you may not define footnotes in multiple places
@@ -5456,7 +5521,7 @@ appear. However, it does expect two conditions:
      [[ti:0013-footnotes-multiple-groups]].
 
   2) Inline footnotes (where footnotes are defined in the same area where they
-     are referenced) are not allowed.
+     are referenced) are not allowed. See [[f:failIfInlineFootnote]].
 
   3) Each footnote is defined only once [[(f:footnoteDefinitionParser-defined-twice)]].
      A second definition would replace the first one, and both would be woven
@@ -5482,6 +5547,7 @@ map [[(data:OrgParserState-footnoteDefinitions)]] in [[data:OrgParserState]], wh
 #+begin_src haskell
 footnoteDefinitionParser :: OrgParser Cell
 footnoteDefinitionParser = do
+  failIfInlineFootnote
   nameOffset <- (+ T.length "[fn:") <$> MP.getOffset
   name <- footnoteReferenceParser
   pState0 <- get
@@ -5534,13 +5600,17 @@ reconcileFootnotes = do
       unusedDefs = Set.difference defined referenced
       hasBrokenLinks = length brokenLinks /= 0
       hasUnusedDefs = length unusedDefs /= 0
-      brokenLinksMsg = T.unpack . unwords $ toList brokenLinks
-      unusedDefsMsg = T.unpack . unwords $ toList unusedDefs
+      brokenLinksMsg = T.unpack . T.intercalate ", " . map T.show $ toList brokenLinks -- (ref:f:reconcileFootnotes-quoted)
+      unusedDefsMsg = T.unpack . T.intercalate ", " . map T.show $ toList unusedDefs
   if
     | hasBrokenLinks -> fail $ "broken footnote links: " <> brokenLinksMsg
     | hasUnusedDefs -> fail $ "unused footnote definitions: " <> unusedDefsMsg
     | otherwise -> pure pState.footnoteRefs
 #+end_src
+
+The names in these errors are quoted and separated by commas
+[[(f:reconcileFootnotes-quoted)]], because a name can have spaces in it. Separated by
+spaces, the names ~a~ and ~b c~ would read the same as ~a b~ and ~c~.
 
 *** Tests
 
@@ -5556,7 +5626,7 @@ Hello [fn:hello] world.
 #+begin_src haskell
 shouldFailWithMessage
   "0013-footnotes-broken-link"
-  "broken footnote links: hello"
+  "broken footnote links: \"hello\""
   24
 #+end_src
 
@@ -5574,7 +5644,7 @@ Hello world.
 #+begin_src haskell
 shouldFailWithMessage
   "0013-footnotes-unused-def"
-  "unused footnote definitions: hello"
+  "unused footnote definitions: \"hello\""
   30
 #+end_src
 
@@ -16616,6 +16686,8 @@ Below are all of the individual test cases.
 <<t:0012-non-marking-char>>
 <<t:0012-text-alignment-marker>>
 <<t:0013-footnotes-broken-link>>
+<<t:0013-footnotes-inline>>
+<<t:0013-footnotes-inline-named-definition>>
 <<t:0013-footnotes-unused-def>>
 <<t:0013-footnotes-simple>>
 <<t:0013-footnotes-after-word>>

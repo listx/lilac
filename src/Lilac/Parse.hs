@@ -1183,6 +1183,7 @@ assertUniqueLineLabel lineLabel offset = do
 linkParser :: OrgParser Link
 linkParser = do
   failIfVerbatimOrCode
+  failIfInlineFootnote
 
   link <-
     MP.choice
@@ -2660,6 +2661,18 @@ footnoteLinkParser = do
         name = [StyledText {body = displayName, style = styleMaskFrom []}]
       }
 
+failIfInlineFootnote :: OrgParser ()
+failIfInlineFootnote = do
+  name <- MP.optional . MP.try . MP.lookAhead $ footnoteReferenceParser
+  case name of
+    Just n | T.any (== ':') n -> do
+      _ <- string "[fn:"
+      fail
+        $ "inline footnotes (with the definition inside the brackets) are not supported; "
+        <> "write a reference such as \"[fn:name]\" here, "
+        <> "and define it on its own line as \"[fn:name] ...\""
+    _ -> pure ()
+
 footnoteReferenceParser :: OrgParser Text
 footnoteReferenceParser = do
   _ <- string "[fn:"
@@ -2669,6 +2682,7 @@ footnoteReferenceParser = do
 
 footnoteDefinitionParser :: OrgParser Cell
 footnoteDefinitionParser = do
+  failIfInlineFootnote
   nameOffset <- (+ T.length "[fn:") <$> MP.getOffset
   name <- footnoteReferenceParser
   pState0 <- get
@@ -2713,8 +2727,8 @@ reconcileFootnotes = do
       unusedDefs = Set.difference defined referenced
       hasBrokenLinks = length brokenLinks /= 0
       hasUnusedDefs = length unusedDefs /= 0
-      brokenLinksMsg = T.unpack . unwords $ toList brokenLinks
-      unusedDefsMsg = T.unpack . unwords $ toList unusedDefs
+      brokenLinksMsg = T.unpack . T.intercalate ", " . map T.show $ toList brokenLinks --
+      unusedDefsMsg = T.unpack . T.intercalate ", " . map T.show $ toList unusedDefs
   if
     | hasBrokenLinks -> fail $ "broken footnote links: " <> brokenLinksMsg
     | hasUnusedDefs -> fail $ "unused footnote definitions: " <> unusedDefsMsg

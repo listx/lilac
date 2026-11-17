@@ -3058,12 +3058,22 @@ spec = do
 
   shouldFailWithMessage
     "0013-footnotes-broken-link"
-    "broken footnote links: hello"
+    "broken footnote links: \"hello\""
     24
 
   shouldFailWithMessage
+    "0013-footnotes-inline"
+    "inline footnotes (with the definition inside the brackets) are not supported; write a reference such as \"[fn:name]\" here, and define it on its own line as \"[fn:name] ...\""
+    9
+
+  shouldFailWithMessage
+    "0013-footnotes-inline-named-definition"
+    "inline footnotes (with the definition inside the brackets) are not supported; write a reference such as \"[fn:name]\" here, and define it on its own line as \"[fn:name] ...\""
+    4
+
+  shouldFailWithMessage
     "0013-footnotes-unused-def"
-    "unused footnote definitions: hello"
+    "unused footnote definitions: \"hello\""
     30
 
   shouldParseWithState
