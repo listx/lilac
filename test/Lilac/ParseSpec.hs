@@ -731,6 +731,21 @@ spec = do
       ]
       []
 
+  shouldParseWith
+    "0005-styled-strings-unicode-spaces"
+    $ nilOrgDoc
+      [ CParagraph
+          $ Prose
+            [ ptext "10\x00a0km and 1\x2009\&000 and 日本\x3000語" []
+            ]
+      ]
+      []
+
+  shouldFailWithMessage
+    "0005-styled-strings-tab"
+    "prose cannot have a tab in it; use spaces instead"
+    3
+
   shouldFailWithMessage
     "0005-styled-strings-leftover-active-styles"
     "leftover active styles: [Bold]"

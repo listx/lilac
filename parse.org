@@ -803,6 +803,7 @@ import Data.Bits.Bitwise (toListLE)
 import Data.Char
   ( GeneralCategory (CurrencySymbol),
     generalCategory,
+    isAscii,
     isAsciiLower,
     isAsciiUpper,
     isDigit,
@@ -2709,7 +2710,8 @@ textParser styleMask
         MP.choice
           [ MP.try $ slashSeparatedWords,
             MP.label "normal characters" normalChars,
-            escapedSymbolParser styleMask -- (ref:call-escapedSymbolParser)
+            escapedSymbolParser styleMask, -- (ref:call-escapedSymbolParser)
+            tabParser -- (ref:f:textParser-tab)
           ]
       pState <- get
       let haveNotSeenGlossaryTermDelimiterYet =
@@ -2787,8 +2789,61 @@ textParser styleMask
       pure c
     isNormalChar c =
       notMember c styleMarkers
-        && (not $ isSpace c)
+        && (not (isSpace c) || not (isAscii c)) -- (ref:f:textParser-unicode-space)
         && (not $ c == '\\')
+    tabParser :: OrgParser Text
+    tabParser = do
+      o <- MP.getOffset
+      _ <- MP.hidden $ char '\t'
+      MP.setOffset o
+      fail "prose cannot have a tab in it; use spaces instead"
+#+end_src
+
+The only whitespace between words is spaces and newlines, which ~proseParser~
+reads between the calls to [[f:textParser]]. Other characters that ~isSpace~ knows
+include a non-breaking space (as in ~10 km~ or ~Fig. 1~), a thin space, and the
+ideographic space of CJK text. These are not ASCII, and we read them as part of
+a word [[(f:textParser-unicode-space)]], so that we weave them as they are.
+Otherwise they would fail with ~unexpected non-breaking space~ and the like. See
+[[ti:0005-styled-strings-unicode-spaces]].
+
+A tab is ASCII, and it still fails. But the error says what to do
+[[(f:textParser-tab)]], instead of listing ~unexpected tab~ and nine other things
+that were expected. ~tabParser~ consumes the tab before it fails, so that this error
+replaces the others, and then goes back to the tab, so that the error points at
+it. See [[ti:0005-styled-strings-tab]].
+
+#+name: ti:0005-styled-strings-unicode-spaces
+#+header: :tangle test/Lilac/ParseSpec/0005-styled-strings-unicode-spaces
+#+begin_src org
+10 km and 1 000 and 日本　語
+#+end_src
+
+#+name: t:0005-styled-strings-unicode-spaces
+#+begin_src haskell
+shouldParseWith
+  "0005-styled-strings-unicode-spaces"
+  $ nilOrgDoc
+    [ CParagraph
+        $ Prose
+          [ ptext "10\x00a0km and 1\x2009\&000 and 日本\x3000語" []
+          ]
+    ]
+    []
+#+end_src
+
+#+name: ti:0005-styled-strings-tab
+#+header: :tangle test/Lilac/ParseSpec/0005-styled-strings-tab
+#+begin_src org
+Tab	here.
+#+end_src
+
+#+name: t:0005-styled-strings-tab
+#+begin_src haskell
+shouldFailWithMessage
+  "0005-styled-strings-tab"
+  "prose cannot have a tab in it; use spaces instead"
+  3
 #+end_src
 
 For the verbatim and code styles, we replace newlines with spaces with calls to
@@ -16477,6 +16532,8 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-compression>>
 <<t:0005-styled-strings-escape-marker>>
 <<t:0005-styled-strings-empty-pair>>
+<<t:0005-styled-strings-unicode-spaces>>
+<<t:0005-styled-strings-tab>>
 <<t:0005-styled-strings-leftover-active-styles>>
 <<t:0005-styled-strings-messy-boundaries>>
 <<t:0005-styled-strings-no-style>>

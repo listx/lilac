@@ -86,6 +86,7 @@ import Data.Bits.Bitwise (toListLE)
 import Data.Char
   ( GeneralCategory (CurrencySymbol),
     generalCategory,
+    isAscii,
     isAsciiLower,
     isAsciiUpper,
     isDigit,
@@ -909,7 +910,8 @@ textParser styleMask
         MP.choice
           [ MP.try $ slashSeparatedWords,
             MP.label "normal characters" normalChars,
-            escapedSymbolParser styleMask --
+            escapedSymbolParser styleMask, --
+            tabParser --
           ]
       pState <- get
       let haveNotSeenGlossaryTermDelimiterYet =
@@ -987,8 +989,14 @@ textParser styleMask
       pure c
     isNormalChar c =
       notMember c styleMarkers
-        && (not $ isSpace c)
+        && (not (isSpace c) || not (isAscii c)) --
         && (not $ c == '\\')
+    tabParser :: OrgParser Text
+    tabParser = do
+      o <- MP.getOffset
+      _ <- MP.hidden $ char '\t'
+      MP.setOffset o
+      fail "prose cannot have a tab in it; use spaces instead"
 
 escapedSymbolParser :: StyleMask -> OrgParser Text
 escapedSymbolParser styleMask = do
