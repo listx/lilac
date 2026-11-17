@@ -1573,12 +1573,14 @@ blockStartParser = do
     _ -> pure ()
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
-  srcLang <- MP.optional $ do
+  srcLang <- MP.optional . MP.try $ do
     _ <- MP.skipSome $ char ' '
     src <- MP.takeWhile1P (Just "src language") isSrcLanguageChar
     pure ("__src_language", src)
+  _ <- MP.takeWhileP (Just "space") (== ' ') --
   when (blockType == "src" && srcLang == Nothing)
     $ fail "block type src requires a language specifier" --
+  _ <- MP.lookAhead (char '\n') <|> fail headerArgumentsOnBeginLine --
   let finalKVs =
         --
         if (blockName == Just ("name", "index"))
@@ -1589,6 +1591,9 @@ blockStartParser = do
   pure (blockName, finalKVs, blockType, srcLang)
   where
     isSrcLanguageChar c = not $ isSpace c --
+    headerArgumentsOnBeginLine =
+      "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; "
+        <> "put each header on its own \"#+header:\" line above the block, as in \"#+header: :tangle foo.hs\""
 
 bTokenParser :: Bool -> Bool -> Bool -> OrgParser BToken
 bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers

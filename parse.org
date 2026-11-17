@@ -9961,12 +9961,14 @@ blockStartParser = do
     _ -> pure ()
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
-  srcLang <- MP.optional $ do
+  srcLang <- MP.optional . MP.try $ do
     _ <- MP.skipSome $ char ' '
     src <- MP.takeWhile1P (Just "src language") isSrcLanguageChar
     pure ("__src_language", src)
+  _ <- MP.takeWhileP (Just "space") (== ' ') -- (ref:f:blockStartParser-trailing-spaces)
   when (blockType == "src" && srcLang == Nothing)
     $ fail "block type src requires a language specifier" -- (ref:f:blockStartParser-require-lang)
+  _ <- MP.lookAhead (char '\n') <|> fail headerArgumentsOnBeginLine -- (ref:f:blockStartParser-header-arguments)
   let finalKVs =
         -- (ref:f:blockStartParser-hide-index-block)
         if (blockName == Just ("name", "index"))
@@ -9977,6 +9979,9 @@ blockStartParser = do
   pure (blockName, finalKVs, blockType, srcLang)
   where
     isSrcLanguageChar c = not $ isSpace c -- (ref:f:blockStartParser-isSrcLanguageChar)
+    headerArgumentsOnBeginLine =
+      "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; "
+        <> "put each header on its own \"#+header:\" line above the block, as in \"#+header: :tangle foo.hs\""
 #+end_src
 
 We first have to use the same try/lookAhead trick we use in [[f:figureParser]] at
@@ -9986,6 +9991,14 @@ true because other things (like figures) can have a ~#+name~ associated with the
 We fail the parse if we detect a ~#+begin_src~ block without an accompanying
 language [[(f:blockStartParser-require-lang)]]; see [[ti:0007-block-src-without-lang]]
 for an example.
+
+We ignore spaces after the language [[(f:blockStartParser-trailing-spaces)]].
+Anything else after it is an error [[(f:blockStartParser-header-arguments)]].
+Orgmode documents usually give header arguments on this line, as in
+~#+begin_src haskell :tangle foo.hs~, but Lilac only reads them from ~#+header:~
+lines (see [[f:blockMetaEntryParser]]). Without this check, the parse would fail
+at the space after the language with ~unexpected space~ and
+~expecting newline or src language~. That error doesn't say what to do instead. See [[ti:0007-block-src-header-arguments]].
 
 A ~:shebang~ header only does something for a root block, because
 [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlock][f:expandRootBlock]] puts the shebang line at the top of the tangled file. On any
@@ -10898,6 +10911,26 @@ shouldFailWithMessage
   "0007-block-src-without-lang"
   "block type src requires a language specifier"
   11
+#+end_src
+
+Header arguments on the ~#+begin_src~ line are an error. Spaces after the
+language are not an error, but this test can't show that, because tangling
+drops the spaces at the end of each line.
+
+#+name: ti:0007-block-src-header-arguments
+#+header: :tangle test/Lilac/ParseSpec/0007-block-src-header-arguments
+#+begin_src org
+,#+begin_src haskell :tangle foo.hs
+b
+,#+end_src
+#+end_src
+
+#+name: t:0007-block-src-header-arguments
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-block-src-header-arguments"
+  "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; put each header on its own \"#+header:\" line above the block, as in \"#+header: :tangle foo.hs\""
+  20
 #+end_src
 
 The language of a ~#+begin_src~ block may use uppercase letters and symbols, as
@@ -16155,6 +16188,7 @@ Below are all of the individual test cases.
 <<t:0006-links-oids-line-labels>>
 <<t:0006-unique-line-labels>>
 <<t:0007-block-src-without-lang>>
+<<t:0007-block-src-header-arguments>>
 <<t:0007-block-src-lang-names>>
 <<t:0007-blocks-empty>>
 <<t:0007-blocks-ending>>

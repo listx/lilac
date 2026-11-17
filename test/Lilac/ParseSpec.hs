@@ -1483,6 +1483,11 @@ spec = do
     "block type src requires a language specifier"
     11
 
+  shouldFailWithMessage
+    "0007-block-src-header-arguments"
+    "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; put each header on its own \"#+header:\" line above the block, as in \"#+header: :tangle foo.hs\""
+    20
+
   shouldParseWithState
     "0007-block-src-lang-names"
     ( nilOrgDoc
