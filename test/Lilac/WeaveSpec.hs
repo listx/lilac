@@ -163,7 +163,7 @@ spec = do
 
   weaveExpect
     "0300-weave-table-text-align-marking-column"
-    [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
+    [ "<thead><tr><th class=\"table-cell-text-align-left\">A</th><th class=\"table-cell-text-align-right\">B</th></tr></thead>",
       "<td class=\"table-cell-text-align-left\">x</td>",
       "<td class=\"table-cell-text-align-right\">y</td>"
     ]
@@ -171,6 +171,18 @@ spec = do
   weaveExpect
     "0300-weave-table-leading-line"
     [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
+      "<tr class=\"table-body-row\"><td>x</td><td>y</td></tr>"
+    ]
+
+  weaveExpect
+    "0300-weave-table-no-head"
+    [ "</colgroup><tbody><tr class=\"table-body-row\"><td>Name</td>",
+      "</colgroup><tbody><tr class=\"table-body-row\"><td>a</td><td>b</td></tr><tr class=\"table-horizontal-line\"><td></td><td></td></tr></tbody>"
+    ]
+
+  weaveExpect
+    "0300-weave-table-two-head-rows"
+    [ "<thead><tr><th>A</th><th>B</th></tr><tr><th>A2</th><th>B2</th></tr></thead>",
       "<tr class=\"table-body-row\"><td>x</td><td>y</td></tr>"
     ]
 

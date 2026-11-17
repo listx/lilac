@@ -293,6 +293,7 @@ import Relude
     Word8,
     any,
     ask,
+    break,
     catMaybes,
     comparing,
     concat,
@@ -346,6 +347,7 @@ import Relude
     swap,
     take,
     takeWhile,
+    unless,
     when,
     zip,
     (!!?),
@@ -1352,57 +1354,64 @@ proseHas prefix prose = case prose.unProse of
 
 weaveTableRows :: Table -> HtmlWeaver ()
 weaveTableRows table = do
-  let columnNames = getTableCellsFromRow table $ getHeaderRowIndex table
-  weaveTableHead columnNames
-  weaveTableBody table columnNames
+  let (headRows, bodyRows) = splitTableHead table $ getWovenRows table
+  unless (null headRows) $ weaveTableHead table headRows
+  weaveTableBody table bodyRows
 
-weaveTableHead :: [Prose] -> HtmlWeaver ()
-weaveTableHead columnNames = do
+getWovenRows :: Table -> [Int]
+getWovenRows table =
+  filter isWoven [1 .. getMaxRow table]
+  where
+    isWoven row =
+      notElem row invisibleRows && not (rowHasTextAlignMarkers row)
+    invisibleRows =
+      [ row
+      | tableCell@((row, _col), _) <- getFirstColumnCells table,
+        not $ tableCellLacks markingCharsInvisible tableCell
+      ]
+    rowHasTextAlignMarkers row =
+      any (isJust . isTextAlignMarker) $ getTableCellsFromRow table row
+
+splitTableHead :: Table -> [Int] -> ([Int], [Int])
+splitTableHead table rows
+  | any (not . isLine) afterHead = (headRows, afterHead)
+  | otherwise = ([], rowsAfterLeadingLines)
+  where
+    rowsAfterLeadingLines = dropWhile isLine rows
+    (headRows, afterHead) = break isLine rowsAfterLeadingLines
+    isLine row = getTableCellsFromRow table row == [Prose []]
+
+weaveTableHead :: Table -> [Int] -> HtmlWeaver ()
+weaveTableHead table rows = do
   thead_ [] $ do
-    tr_ [] $ do
-      forM_ columnNames $ \prose -> do
-        th_ [] $ weaveProse prose
+    forM_ rows $ \row -> do
+      tr_ [] $ do
+        forM_ (zip [1 ..] $ getTableCellsFromRow table row) $ \(colNum, prose) -> do
+          th_ (getTextAlignAttrs table colNum) $ weaveProse prose
 
-weaveTableBody :: Table -> [Prose] -> HtmlWeaver ()
-weaveTableBody table columnNames = do
+weaveTableBody :: Table -> [Int] -> HtmlWeaver ()
+weaveTableBody table rows = do
   tbody_ [] $ do
-    forM_ (getRows visibleRows) $ \row -> do
+    forM_ (map (getTableCellsFromRow table) rows) $ \row -> do
       case row of
-        (hasTextAlignMarkers -> True) -> pure ()
         --
         [Prose []] -> do
           tr_ [class_ "table-horizontal-line"] $ do
-            forM_ columnNames $ \_ -> do
+            forM_ [1 .. numCols] $ \_ -> do
               td_ [] $ toHtml @Text ""
         _ -> do
           tr_ [class_ "table-body-row"] $ do
             forM_ (zip [1 ..] row) $ \(colNum, prose) -> do
               let tdAttrs
                     --
-                    | Just ta <- lookup (colNum + gridColOffset) table.textAlign =
-                        case ta of
-                          TextAlignLeft -> [class_ "table-cell-text-align-left"]
-                          TextAlignCenter -> [class_ "table-cell-text-align-center"]
-                          TextAlignRight -> [class_ "table-cell-text-align-right"]
+                    | attrs@(_ : _) <- getTextAlignAttrs table colNum = attrs
                     --
                     | mostlyNumeric prose = [class_ "table-cell-numeric"]
                     | otherwise = []
               td_ tdAttrs $ weaveProse prose
   where
-    getRows rowNums = map (getTableCellsFromRow table) rowNums
-    gridColOffset :: Int --
-    gridColOffset = if hasMarkingColumn table then 1 else 0
-    isVisible :: ((Int, Int), Prose) -> Bool --
-    isVisible = tableCellLacks markingCharsInvisible
-    visibleRows =
-      filter
-        (`notElem` invisibleRows)
-        [(getHeaderRowIndex table + 1) .. getMaxRow table]
-    invisibleRows = foldl' f [] $ getFirstColumnCells table
-      where
-        f acc tableCell@((row, _col), _)
-          | isVisible tableCell = acc
-          | otherwise = row : acc
+    numCols :: Int --
+    numCols = getMaxCol table - getGridColOffset table
     mostlyNumeric :: Prose -> Bool
     mostlyNumeric prose =
       let rawText = T.concat $ map extractText prose.unProse
@@ -1410,22 +1419,17 @@ weaveTableBody table columnNames = do
             PTokenStyledText styledText -> styledText.body
             _ -> ""
        in isNumericText rawText
-    hasTextAlignMarkers :: [Prose] -> Bool
-    hasTextAlignMarkers = any (isJust . isTextAlignMarker)
 
-getHeaderRowIndex :: Table -> Int
-getHeaderRowIndex table =
-  fromMaybe 1 . foldl' f Nothing $ getFirstColumnCells table
-  where
-    f acc@(Just _) _ = acc
-    f acc tableCell@((row, _col), prose)
-      | tableCellLacks markingChars tableCell,
-        not $ rowHasTextAlignMarkers row,
-        prose /= tableHorizontalLine =
-          Just row --
-      | otherwise = acc
-    rowHasTextAlignMarkers row =
-      any (isJust . isTextAlignMarker) $ getTableCellsFromRow table row
+getTextAlignAttrs :: Table -> Int -> [Attributes]
+getTextAlignAttrs table colNum =
+  case lookup (colNum + getGridColOffset table) table.textAlign of
+    Just TextAlignLeft -> [class_ "table-cell-text-align-left"]
+    Just TextAlignCenter -> [class_ "table-cell-text-align-center"]
+    Just TextAlignRight -> [class_ "table-cell-text-align-right"]
+    Nothing -> []
+
+getGridColOffset :: Table -> Int
+getGridColOffset table = if hasMarkingColumn table then 1 else 0
 
 getRootRelativePath :: Text -> HtmlWeaver Text
 getRootRelativePath path = do

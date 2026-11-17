@@ -342,6 +342,7 @@ import Relude
     Word8,
     any,
     ask,
+    break,
     catMaybes,
     comparing,
     concat,
@@ -395,6 +396,7 @@ import Relude
     swap,
     take,
     takeWhile,
+    unless,
     when,
     zip,
     (!!?),
@@ -477,9 +479,12 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:getMaxCol>>
 <<f:proseHas>>
 <<f:weaveTableRows>>
+<<f:getWovenRows>>
+<<f:splitTableHead>>
 <<f:weaveTableHead>>
 <<f:weaveTableBody>>
-<<f:getHeaderRowIndex>>
+<<f:getTextAlignAttrs>>
+<<f:getGridColOffset>>
 <<f:getRootRelativePath>>
 <<f:weaveFootnote>>
 <<f:weaveFootnoteBacklink>>
@@ -4632,37 +4637,83 @@ the /total/ number of columns.
 :ID:       3639163b-03e8-49a6-9f41-7a275780c1bb
 :END:
 
-The first row is called the table "head" (for ~<thead>~) and the rest are the
-"body" (for ~<tbody>~).
+As in Orgmode, horizontal lines split the rows of a table into groups, and the
+first group is the table "head" (for ~<thead>~), but only if another group comes
+after it. The rest of the rows are the "body" (for ~<tbody>~). So a table without
+a horizontal line, or with lines only above or below all of its rows, has no
+head at all. Such a table is usually a list of things that are alike, such as
+keys and their values, without names for the columns. A head can also have more
+than one row, if there are several rows above the first horizontal line.
 
 #+name: f:weaveTableRows
 #+begin_src haskell
 weaveTableRows :: Table -> HtmlWeaver ()
 weaveTableRows table = do
-  let columnNames = getTableCellsFromRow table $ getHeaderRowIndex table
-  weaveTableHead columnNames
-  weaveTableBody table columnNames
+  let (headRows, bodyRows) = splitTableHead table $ getWovenRows table
+  unless (null headRows) $ weaveTableHead table headRows
+  weaveTableBody table bodyRows
 #+end_src
 
-The head row contains the names of each column.
+[[f:getWovenRows]] gets the numbers of all of the rows that are woven, from the
+top row (with 1-based indexing) down to the bottommost one, which we find with
+[[f:getMaxRow]]. It leaves out the rows that are never shown to the reader: those
+with one of the marking characters of [[id:3b072b1b-c63e-4fca-ab56-9388d11aa3c0::f:markingCharsInvisible][f:markingCharsInvisible]] in the first
+column (which make the entire row invisible), and rows of text alignment
+markers (such as ~<l>~), which only hold settings.
+
+#+name: f:getWovenRows
+#+begin_src haskell
+getWovenRows :: Table -> [Int]
+getWovenRows table =
+  filter isWoven [1 .. getMaxRow table]
+  where
+    isWoven row =
+      notElem row invisibleRows && not (rowHasTextAlignMarkers row)
+    invisibleRows =
+      [ row
+      | tableCell@((row, _col), _) <- getFirstColumnCells table,
+        not $ tableCellLacks markingCharsInvisible tableCell
+      ]
+    rowHasTextAlignMarkers row =
+      any (isJust . isTextAlignMarker) $ getTableCellsFromRow table row
+#+end_src
+
+[[f:splitTableHead]] then splits these rows into the head and the body. A
+horizontal line above all of the other rows doesn't start a group, and we leave
+it out of the woven table (see [[ti:0300-weave-table-leading-line]]). The
+horizontal line below the head stays at the start of the body, where we weave it
+as a thick line under the head.
+
+#+name: f:splitTableHead
+#+begin_src haskell
+splitTableHead :: Table -> [Int] -> ([Int], [Int])
+splitTableHead table rows
+  | any (not . isLine) afterHead = (headRows, afterHead)
+  | otherwise = ([], rowsAfterLeadingLines)
+  where
+    rowsAfterLeadingLines = dropWhile isLine rows
+    (headRows, afterHead) = break isLine rowsAfterLeadingLines
+    isLine row = getTableCellsFromRow table row == [Prose []]
+#+end_src
+
+Each row of the head holds the names of the columns. These follow the alignment
+of their columns too.
 
 #+name: f:weaveTableHead
 #+begin_src haskell
-weaveTableHead :: [Prose] -> HtmlWeaver ()
-weaveTableHead columnNames = do
+weaveTableHead :: Table -> [Int] -> HtmlWeaver ()
+weaveTableHead table rows = do
   thead_ [] $ do
-    tr_ [] $ do
-      forM_ columnNames $ \prose -> do
-        th_ [] $ weaveProse prose
+    forM_ rows $ \row -> do
+      tr_ [] $ do
+        forM_ (zip [1 ..] $ getTableCellsFromRow table row) $ \(colNum, prose) -> do
+          th_ (getTextAlignAttrs table colNum) $ weaveProse prose
 #+end_src
 
 The table body is more complicated, because of a few things:
 
   - checking whether the row is just a horizontal line [[(f:weaveTableBody-hline)]],
-
-  - checking whether the row is visible at all [[(f:weaveTableBody-visibleRow)]]
-    (the marking characters in [[id:3b072b1b-c63e-4fca-ab56-9388d11aa3c0::f:markingCharsInvisible][f:markingCharsInvisible]] render the entire row
-    invisible),
+    which needs a cell for every column [[(f:weaveTableBody-numCols)]],
 
   - checking whether the table cell is mostly numeric in nature
     [[(f:weaveTableBody-numeric)]], in which case we add the ~table-cell-numeric~
@@ -4676,46 +4727,29 @@ The table body is more complicated, because of a few things:
 
 #+name: f:weaveTableBody
 #+begin_src haskell
-weaveTableBody :: Table -> [Prose] -> HtmlWeaver ()
-weaveTableBody table columnNames = do
+weaveTableBody :: Table -> [Int] -> HtmlWeaver ()
+weaveTableBody table rows = do
   tbody_ [] $ do
-    forM_ (getRows visibleRows) $ \row -> do
+    forM_ (map (getTableCellsFromRow table) rows) $ \row -> do
       case row of
-        (hasTextAlignMarkers -> True) -> pure ()
         -- (ref:f:weaveTableBody-hline)
         [Prose []] -> do
           tr_ [class_ "table-horizontal-line"] $ do
-            forM_ columnNames $ \_ -> do
+            forM_ [1 .. numCols] $ \_ -> do
               td_ [] $ toHtml @Text ""
         _ -> do
           tr_ [class_ "table-body-row"] $ do
             forM_ (zip [1 ..] row) $ \(colNum, prose) -> do
               let tdAttrs
                     -- (ref:f:weaveTableBody-textAlignMarkers)
-                    | Just ta <- lookup (colNum + gridColOffset) table.textAlign =
-                        case ta of
-                          TextAlignLeft -> [class_ "table-cell-text-align-left"]
-                          TextAlignCenter -> [class_ "table-cell-text-align-center"]
-                          TextAlignRight -> [class_ "table-cell-text-align-right"]
+                    | attrs@(_ : _) <- getTextAlignAttrs table colNum = attrs
                     -- (ref:f:weaveTableBody-numeric)
                     | mostlyNumeric prose = [class_ "table-cell-numeric"]
                     | otherwise = []
               td_ tdAttrs $ weaveProse prose
   where
-    getRows rowNums = map (getTableCellsFromRow table) rowNums
-    gridColOffset :: Int -- (ref:f:weaveTableBody-gridColOffset)
-    gridColOffset = if hasMarkingColumn table then 1 else 0
-    isVisible :: ((Int, Int), Prose) -> Bool -- (ref:f:weaveTableBody-visibleRow)
-    isVisible = tableCellLacks markingCharsInvisible
-    visibleRows =
-      filter
-        (`notElem` invisibleRows)
-        [(getHeaderRowIndex table + 1) .. getMaxRow table]
-    invisibleRows = foldl' f [] $ getFirstColumnCells table
-      where
-        f acc tableCell@((row, _col), _)
-          | isVisible tableCell = acc
-          | otherwise = row : acc
+    numCols :: Int -- (ref:f:weaveTableBody-numCols)
+    numCols = getMaxCol table - getGridColOffset table
     mostlyNumeric :: Prose -> Bool
     mostlyNumeric prose =
       let rawText = T.concat $ map extractText prose.unProse
@@ -4723,20 +4757,7 @@ weaveTableBody table columnNames = do
             PTokenStyledText styledText -> styledText.body
             _ -> ""
        in isNumericText rawText
-    hasTextAlignMarkers :: [Prose] -> Bool
-    hasTextAlignMarkers = any (isJust . isTextAlignMarker)
 #+end_src
-
-We get all visible rows by looking at all rows (up to the maximum (bottommost)
-row with [[f:getMaxRow]]), and checking with ~isVisible~
-[[(f:weaveTableBody-visibleRow)]].
-
-We key the text alignment of a column by its column number in the raw grid
-(see [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:getTextAlign][f:getTextAlign]]). In that grid, a column of marking characters counts as
-the first column. But [[f:getTableCellsFromRow]] removes that column from the
-cells that we weave. So for a table that has a marking column, we add one to
-the column number before we look up its alignment
-[[(f:weaveTableBody-gridColOffset)]].
 
 #+name: f:getMaxRow
 #+begin_src haskell
@@ -4744,35 +4765,33 @@ getMaxRow :: Table -> Int
 getMaxRow table = foldl' max 0 . map fst $ keys table.grid
 #+end_src
 
-[[f:getHeaderRowIndex]] gets the index of the header row by searching for the first
-row which lacks [[id:3b072b1b-c63e-4fca-ab56-9388d11aa3c0::f:markingChars][f:markingChars]] in the first column; it's not simply 1 (using
-1-based indexing) because there could be invisible rows just above the header.
-It also skips a row of text alignment markers
-[[(f:getHeaderRowIndex-skip-text-align)]]. Such a row only holds settings, so we
-must not weave its cells as column names. For the same reason, it
-skips a horizontal line, which can come above the header (see
-[[ti:0300-weave-table-leading-line]]). Like any other row above the header, the
-line is then left out of the woven table.
+[[f:getTextAlignAttrs]] gives the class for the alignment of a column, if a marker
+such as ~<r>~ set its alignment. We key the text alignment of a column by its
+column number in the raw grid (see [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:getTextAlign][f:getTextAlign]]). In that grid, a
+column of marking characters counts as the first column. But
+[[f:getTableCellsFromRow]] removes that column from the cells that we weave. So
+for a table that has a marking column, we add one to the column number, with
+[[f:getGridColOffset]].
 
-#+name: f:getHeaderRowIndex
+#+name: f:getTextAlignAttrs
 #+begin_src haskell
-getHeaderRowIndex :: Table -> Int
-getHeaderRowIndex table =
-  fromMaybe 1 . foldl' f Nothing $ getFirstColumnCells table
-  where
-    f acc@(Just _) _ = acc
-    f acc tableCell@((row, _col), prose)
-      | tableCellLacks markingChars tableCell,
-        not $ rowHasTextAlignMarkers row,
-        prose /= tableHorizontalLine =
-          Just row -- (ref:f:getHeaderRowIndex-skip-text-align)
-      | otherwise = acc
-    rowHasTextAlignMarkers row =
-      any (isJust . isTextAlignMarker) $ getTableCellsFromRow table row
+getTextAlignAttrs :: Table -> Int -> [Attributes]
+getTextAlignAttrs table colNum =
+  case lookup (colNum + getGridColOffset table) table.textAlign of
+    Just TextAlignLeft -> [class_ "table-cell-text-align-left"]
+    Just TextAlignCenter -> [class_ "table-cell-text-align-center"]
+    Just TextAlignRight -> [class_ "table-cell-text-align-right"]
+    Nothing -> []
 #+end_src
 
-[[t:0300-weave-table-text-align-marking-column]] checks both of these with a table
-that has a marking column and its alignment row above the header.
+#+name: f:getGridColOffset
+#+begin_src haskell
+getGridColOffset :: Table -> Int
+getGridColOffset table = if hasMarkingColumn table then 1 else 0
+#+end_src
+
+[[t:0300-weave-table-text-align-marking-column]] checks the alignment with a table
+that has a marking column and its alignment row above the head.
 
 #+name: ti:0300-weave-table-text-align-marking-column
 #+header: :tangle test/Lilac/WeaveSpec/0300-weave-table-text-align-marking-column
@@ -4788,7 +4807,7 @@ that has a marking column and its alignment row above the header.
 #+begin_src haskell
 weaveExpect
   "0300-weave-table-text-align-marking-column"
-  [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
+  [ "<thead><tr><th class=\"table-cell-text-align-left\">A</th><th class=\"table-cell-text-align-right\">B</th></tr></thead>",
     "<td class=\"table-cell-text-align-left\">x</td>",
     "<td class=\"table-cell-text-align-right\">y</td>"
   ]
@@ -4812,6 +4831,50 @@ below it.
 weaveExpect
   "0300-weave-table-leading-line"
   [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
+    "<tr class=\"table-body-row\"><td>x</td><td>y</td></tr>"
+  ]
+#+end_src
+
+A table without a horizontal line has no head, so we weave its first row as
+part of the body, right after the column groups. A horizontal line above or
+below all of the rows doesn't make a head either.
+
+#+name: ti:0300-weave-table-no-head
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-table-no-head
+#+begin_src org
+| Name    | Lilac |
+| Version | 0.4   |
+
+|---+---|
+| a | b |
+|---+---|
+#+end_src
+
+#+name: t:0300-weave-table-no-head
+#+begin_src haskell
+weaveExpect
+  "0300-weave-table-no-head"
+  [ "</colgroup><tbody><tr class=\"table-body-row\"><td>Name</td>",
+    "</colgroup><tbody><tr class=\"table-body-row\"><td>a</td><td>b</td></tr><tr class=\"table-horizontal-line\"><td></td><td></td></tr></tbody>"
+  ]
+#+end_src
+
+All of the rows above the first horizontal line are part of the head.
+
+#+name: ti:0300-weave-table-two-head-rows
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-table-two-head-rows
+#+begin_src org
+| A  | B  |
+| A2 | B2 |
+|----+----|
+| x  | y  |
+#+end_src
+
+#+name: t:0300-weave-table-two-head-rows
+#+begin_src haskell
+weaveExpect
+  "0300-weave-table-two-head-rows"
+  [ "<thead><tr><th>A</th><th>B</th></tr><tr><th>A2</th><th>B2</th></tr></thead>",
     "<tr class=\"table-body-row\"><td>x</td><td>y</td></tr>"
   ]
 #+end_src
@@ -8369,6 +8432,8 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-colliding-anchors>>
 <<t:0300-weave-table-text-align-marking-column>>
 <<t:0300-weave-table-leading-line>>
+<<t:0300-weave-table-no-head>>
+<<t:0300-weave-table-two-head-rows>>
 <<t:0300-weave-figure-alt>>
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>
