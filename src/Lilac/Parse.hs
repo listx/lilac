@@ -1961,7 +1961,10 @@ richBlockStartParser = do
     )
   pure
     . CRichBlock
-    $ RichBlock finalMetaKVs RBStart
+    $ RichBlock
+      (firstParentOid pState.docOid pState.headingOidStack)
+      finalMetaKVs
+      RBStart
   where
     richBlockTypeParser :: OrgParser Text
     richBlockTypeParser = do
@@ -1993,7 +1996,12 @@ richBlockEndParser = do
     $ fail "no rich block to close"
   _ <- string' $ T.concat ["#+end_", pState.activeRichBlock, "\n"]
   modify (\s -> s {activeRichBlock = ""})
-  pure . CRichBlock $ RichBlock mempty RBEnd
+  pure
+    . CRichBlock
+    $ RichBlock
+      (firstParentOid pState.docOid pState.headingOidStack)
+      mempty
+      RBEnd
 
 failIfActiveRichBlock :: OrgParser ()
 failIfActiveRichBlock = do

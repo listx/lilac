@@ -11298,12 +11298,18 @@ preferred for writing special warnings or notes.
 #+begin_src haskell
 type RichBlock :: Type
 data RichBlock = RichBlock
-  { meta :: Map Text Text, -- (ref:data:RichBlock-meta)
+  { parentOid :: OID, -- (ref:data:RichBlock-parentOid)
+    meta :: Map Text Text, -- (ref:data:RichBlock-meta)
     marker :: RichBlockDelimiter -- (ref:data:RichBlock-marker)
   }
   deriving stock (Eq, Ord, Generic, Show)
   deriving anyclass (FromJSON, ToJSON)
 #+end_src
+
+The ~parentOid~ field [[(data:RichBlock-parentOid)]] is the ID of the nearest heading
+above the rich block that has one (or of the document), as for a [[data:Block]]. A
+named rich block can be linked to through either of them (see
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkSymbols][f:mkSymbols]]).
 
 The ~meta~ field captures any metadata associated with the block, and uses the same
 syntax as for [[id:dc13dd01-13c4-42a6-910e-4b6d66be428b][regular blocks]].
@@ -11358,7 +11364,10 @@ richBlockStartParser = do
     )
   pure
     . CRichBlock
-    $ RichBlock finalMetaKVs RBStart
+    $ RichBlock
+      (firstParentOid pState.docOid pState.headingOidStack)
+      finalMetaKVs
+      RBStart
   where
     richBlockTypeParser :: OrgParser Text
     richBlockTypeParser = do
@@ -11398,7 +11407,12 @@ richBlockEndParser = do
     $ fail "no rich block to close"
   _ <- string' $ T.concat ["#+end_", pState.activeRichBlock, "\n"]
   modify (\s -> s {activeRichBlock = ""})
-  pure . CRichBlock $ RichBlock mempty RBEnd
+  pure
+    . CRichBlock
+    $ RichBlock
+      (firstParentOid pState.docOid pState.headingOidStack)
+      mempty
+      RBEnd
 #+end_src
 
 If an Org document declares the start of a rich block but never closes it
@@ -11465,37 +11479,41 @@ shouldParseWithState
 #+begin_src haskell
 [ CRichBlock
     RichBlock
-      { meta =
+      { parentOid = nilOid,
+        meta =
           fromList
             [ ("__rich_block_type", "note"),
               ("name", "empty note")
             ],
         marker = RBStart
       },
-  CRichBlock $ RichBlock mempty RBEnd,
+  CRichBlock $ RichBlock nilOid mempty RBEnd,
   CRichBlock
     RichBlock
-      { meta =
+      { parentOid = nilOid,
+        meta =
           fromList
             [ ("__rich_block_type", "note"),
               ("name", "blank note")
             ],
         marker = RBStart
       },
-  CRichBlock $ RichBlock mempty RBEnd,
+  CRichBlock $ RichBlock nilOid mempty RBEnd,
   CRichBlock
     RichBlock
-      { meta =
+      { parentOid = nilOid,
+        meta =
           fromList
             [ ("__rich_block_type", "warning"),
               ("name", "blank warning")
             ],
         marker = RBStart
       },
-  CRichBlock $ RichBlock mempty RBEnd,
+  CRichBlock $ RichBlock nilOid mempty RBEnd,
   CRichBlock
     RichBlock
-      { meta =
+      { parentOid = nilOid,
+        meta =
           fromList
             [ ("__rich_block_type", "warning"),
               ("name", "warning with paragraph")
@@ -11506,7 +11524,7 @@ shouldParseWithState
     $ Prose
       [ ptext "Be careful!" []
       ],
-  CRichBlock $ RichBlock mempty RBEnd
+  CRichBlock $ RichBlock nilOid mempty RBEnd
 ]
 #+end_src
 
@@ -11658,7 +11676,8 @@ shouldParseWithState
 #+begin_src haskell
 [ CRichBlock
     RichBlock
-      { meta =
+      { parentOid = nilOid,
+        meta =
           fromList
             [ ("__rich_block_type", "note"),
               ("name", "list and table")
@@ -11721,10 +11740,11 @@ shouldParseWithState
               )
             ]
       },
-  CRichBlock $ RichBlock mempty RBEnd,
+  CRichBlock $ RichBlock nilOid mempty RBEnd,
   CRichBlock
     RichBlock
-      { meta =
+      { parentOid = nilOid,
+        meta =
           fromList
             [ ("__rich_block_type", "warning"),
               ("name", "math")
@@ -11757,10 +11777,11 @@ shouldParseWithState
     $ Prose
       [ ptext "?" []
       ],
-  CRichBlock $ RichBlock mempty RBEnd,
+  CRichBlock $ RichBlock nilOid mempty RBEnd,
   CRichBlock
     RichBlock
-      { meta =
+      { parentOid = nilOid,
+        meta =
           fromList
             [ ("__rich_block_type", "note"),
               ("__anon_rich_block_number", "1")
@@ -11778,7 +11799,7 @@ shouldParseWithState
             ],
         body = [BTokenString "echo hello world"]
       },
-  CRichBlock $ RichBlock mempty RBEnd
+  CRichBlock $ RichBlock nilOid mempty RBEnd
 ]
 #+end_src
 
@@ -15891,7 +15912,7 @@ import Lilac.Types
     PToken (PTokenCitation, PTokenLink, PTokenMathFragment, PTokenStyledText),
     Prose (Prose),
     PseudoEdge (PseudoEdge),
-    RichBlock (RichBlock, marker, meta),
+    RichBlock (RichBlock, marker, meta, parentOid),
     RichBlockDelimiter (RBEnd, RBStart),
     Style (Bold, Code, Italic, Underline, Verbatim),
     StyledText (StyledText, body, style),

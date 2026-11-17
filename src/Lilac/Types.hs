@@ -192,7 +192,8 @@ data Block = Block
 
 type RichBlock :: Type
 data RichBlock = RichBlock
-  { meta :: Map Text Text, --
+  { parentOid :: OID, --
+    meta :: Map Text Text, --
     marker :: RichBlockDelimiter --
   }
   deriving stock (Eq, Ord, Generic, Show)
@@ -837,6 +838,11 @@ getCellName = \case
     | otherwise -> Nothing
   CMathFragment mathFragment
     | Just name <- lookup "name" mathFragment.meta ->
+        verbatim name
+    | otherwise -> Nothing
+  CRichBlock richBlock
+    | RBStart <- richBlock.marker,
+      Just name <- lookup "name" richBlock.meta ->
         verbatim name
     | otherwise -> Nothing
   _ -> Nothing

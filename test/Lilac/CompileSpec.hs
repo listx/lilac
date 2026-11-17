@@ -124,6 +124,9 @@ spec = do
   expectArchiveOk
     ["0401-broken-links-paragraph-ok"]
 
+  expectArchiveOk
+    ["0401-broken-links-rich-block-ok"]
+
   expectArchiveError
     ["0401-broken-links-line-label"]
     ( toString

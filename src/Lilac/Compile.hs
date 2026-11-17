@@ -83,6 +83,8 @@ import Lilac.Types
     ProjectConf (bibliography, citationStyle),
     Prose (Prose, unProse),
     PseudoEdge (PseudoEdge),
+    RichBlock (marker, meta, parentOid),
+    RichBlockDelimiter (RBStart),
     Style (Verbatim),
     Table (caption, grid, meta, parentOid),
     decodeGPath,
@@ -217,6 +219,13 @@ mkSymbols orgDoc =
           table.parentOid
           table.meta
           lci
+      CRichBlock richBlock
+        | RBStart <- richBlock.marker -> --
+            getSymbols
+              orgDoc.oid
+              richBlock.parentOid
+              richBlock.meta
+              lci
       _ -> [] --
 
 getLineLabels :: OID -> OID -> LCI -> Block -> [(LinkOid, LCI)]
@@ -1149,7 +1158,9 @@ gciToName archive offset gci
               plain $ "Anonymous Equation " <> eqNum
           | otherwise -> plain "Math Fragment"
         CListItem {} -> Nothing
-        CRichBlock {} -> Nothing
+        CRichBlock richBlock
+          | Just name <- lookup "name" richBlock.meta -> verbatim name
+          | otherwise -> Nothing
         CCommand {} -> Nothing
   | otherwise = Nothing
   where

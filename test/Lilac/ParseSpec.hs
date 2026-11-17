@@ -93,7 +93,7 @@ import Lilac.Types
     PToken (PTokenCitation, PTokenLink, PTokenMathFragment, PTokenStyledText),
     Prose (Prose),
     PseudoEdge (PseudoEdge),
-    RichBlock (RichBlock, marker, meta),
+    RichBlock (RichBlock, marker, meta, parentOid),
     RichBlockDelimiter (RBEnd, RBStart),
     Style (Bold, Code, Italic, Underline, Verbatim),
     StyledText (StyledText, body, style),
@@ -4193,37 +4193,41 @@ spec = do
     ( nilOrgDoc
         [ CRichBlock
             RichBlock
-              { meta =
+              { parentOid = nilOid,
+                meta =
                   fromList
                     [ ("__rich_block_type", "note"),
                       ("name", "empty note")
                     ],
                 marker = RBStart
               },
-          CRichBlock $ RichBlock mempty RBEnd,
+          CRichBlock $ RichBlock nilOid mempty RBEnd,
           CRichBlock
             RichBlock
-              { meta =
+              { parentOid = nilOid,
+                meta =
                   fromList
                     [ ("__rich_block_type", "note"),
                       ("name", "blank note")
                     ],
                 marker = RBStart
               },
-          CRichBlock $ RichBlock mempty RBEnd,
+          CRichBlock $ RichBlock nilOid mempty RBEnd,
           CRichBlock
             RichBlock
-              { meta =
+              { parentOid = nilOid,
+                meta =
                   fromList
                     [ ("__rich_block_type", "warning"),
                       ("name", "blank warning")
                     ],
                 marker = RBStart
               },
-          CRichBlock $ RichBlock mempty RBEnd,
+          CRichBlock $ RichBlock nilOid mempty RBEnd,
           CRichBlock
             RichBlock
-              { meta =
+              { parentOid = nilOid,
+                meta =
                   fromList
                     [ ("__rich_block_type", "warning"),
                       ("name", "warning with paragraph")
@@ -4234,7 +4238,7 @@ spec = do
             $ Prose
               [ ptext "Be careful!" []
               ],
-          CRichBlock $ RichBlock mempty RBEnd
+          CRichBlock $ RichBlock nilOid mempty RBEnd
         ]
         []
     )
@@ -4253,7 +4257,8 @@ spec = do
     ( nilOrgDoc
         [ CRichBlock
             RichBlock
-              { meta =
+              { parentOid = nilOid,
+                meta =
                   fromList
                     [ ("__rich_block_type", "note"),
                       ("name", "list and table")
@@ -4316,10 +4321,11 @@ spec = do
                       )
                     ]
               },
-          CRichBlock $ RichBlock mempty RBEnd,
+          CRichBlock $ RichBlock nilOid mempty RBEnd,
           CRichBlock
             RichBlock
-              { meta =
+              { parentOid = nilOid,
+                meta =
                   fromList
                     [ ("__rich_block_type", "warning"),
                       ("name", "math")
@@ -4352,10 +4358,11 @@ spec = do
             $ Prose
               [ ptext "?" []
               ],
-          CRichBlock $ RichBlock mempty RBEnd,
+          CRichBlock $ RichBlock nilOid mempty RBEnd,
           CRichBlock
             RichBlock
-              { meta =
+              { parentOid = nilOid,
+                meta =
                   fromList
                     [ ("__rich_block_type", "note"),
                       ("__anon_rich_block_number", "1")
@@ -4373,7 +4380,7 @@ spec = do
                     ],
                 body = [BTokenString "echo hello world"]
               },
-          CRichBlock $ RichBlock mempty RBEnd
+          CRichBlock $ RichBlock nilOid mempty RBEnd
         ]
         []
     )

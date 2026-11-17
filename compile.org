@@ -112,6 +112,8 @@ import Lilac.Types
     ProjectConf (bibliography, citationStyle),
     Prose (Prose, unProse),
     PseudoEdge (PseudoEdge),
+    RichBlock (marker, meta, parentOid),
+    RichBlockDelimiter (RBStart),
     Style (Verbatim),
     Table (caption, grid, meta, parentOid),
     decodeGPath,
@@ -415,6 +417,13 @@ mkSymbols orgDoc =
           table.parentOid
           table.meta
           lci
+      CRichBlock richBlock
+        | RBStart <- richBlock.marker -> -- (ref:f:mkSymbols-rich-block)
+            getSymbols
+              orgDoc.oid
+              richBlock.parentOid
+              richBlock.meta
+              lci
       _ -> [] -- (ref:f:mkSymbols-ignored-cells)
 #+end_src
 
@@ -437,8 +446,13 @@ getLineLabels docOid parentOid lci block = foldl' f [] block.body
       _ -> acc
 #+end_src
 
-Only headings, blocks, figures, math fragments, and tables can be linked to
-using a ~LinkOid~. The other cell types are ignored [[(f:mkSymbols-ignored-cells)]].
+Only headings, blocks, figures, math fragments, tables, and rich blocks can be
+linked to using a ~LinkOid~. The other cell types are ignored
+[[(f:mkSymbols-ignored-cells)]]. A rich block is two cells, one where it starts and
+one where it ends. Only the start has the name, so the link goes there
+[[(f:mkSymbols-rich-block)]]. If we left rich blocks out, a link to a named one
+would fail as a broken link, although we check the name for uniqueness and
+weave it as the ~id~ of the rich block.
 
 We call the cell index the ~lci~ [[(f:mkSymbols-lci)]] for /local/ cell index to
 differentiate it against the /global/ cell index, which is used when handling
@@ -1324,6 +1338,36 @@ Hello
 #+begin_src haskell
 expectArchiveOk
   ["0401-broken-links-paragraph-ok"]
+#+end_src
+
+A named rich block can be linked to as well, through the ID of the document or
+of the heading above it.
+
+#+name: ti:0401-broken-links-rich-block-ok
+#+header: :tangle test/Lilac/CompileSpec/0401-broken-links-rich-block-ok
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d011
+:END:
+
+,* Heading
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d012
+:END:
+
+[[foo]] and [[id:00000000-0000-0000-0000-00000000d012::foo]]
+
+,#+name: foo
+,#+begin_note
+Hello
+,#+end_note
+#+end_src
+
+#+name: t:0401-broken-links-rich-block-ok
+#+begin_src haskell
+expectArchiveOk
+  ["0401-broken-links-rich-block-ok"]
 #+end_src
 
 Referring to a non-existent line label of the same name (modulo parentheses) as
@@ -3878,7 +3922,9 @@ gciToName archive offset gci
               plain $ "Anonymous Equation " <> eqNum
           | otherwise -> plain "Math Fragment"
         CListItem {} -> Nothing
-        CRichBlock {} -> Nothing
+        CRichBlock richBlock
+          | Just name <- lookup "name" richBlock.meta -> verbatim name
+          | otherwise -> Nothing
         CCommand {} -> Nothing
   | otherwise = Nothing
   where
@@ -3920,8 +3966,8 @@ stripStyles (Prose pTokens) = Prose (concatMap stripStyle pTokens)
 #+end_src
 
 [[f:getCellName]] is similar to [[f:gciToName]], but it only returns a
-~Just~ value if the cell is a footnote, or if it is a block, figure, table, or
-math fragment that has a ~#+name: ...~.
+~Just~ value if the cell is a footnote, or if it is a block, figure, table, math
+fragment, or the start of a rich block that has a ~#+name: ...~.
 
 #+name: f:getCellName
 #+begin_src haskell
@@ -3946,6 +3992,11 @@ getCellName = \case
     | otherwise -> Nothing
   CMathFragment mathFragment
     | Just name <- lookup "name" mathFragment.meta ->
+        verbatim name
+    | otherwise -> Nothing
+  CRichBlock richBlock
+    | RBStart <- richBlock.marker,
+      Just name <- lookup "name" richBlock.meta ->
         verbatim name
     | otherwise -> Nothing
   _ -> Nothing
@@ -4333,6 +4384,7 @@ Below are all of the individual test cases.
 <<t:0401-broken-links-prose-cells>>
 <<t:0401-broken-links-paragraph>>
 <<t:0401-broken-links-paragraph-ok>>
+<<t:0401-broken-links-rich-block-ok>>
 <<t:0401-broken-links-line-label>>
 <<t:0401-broken-links-multi-ok>>
 <<t:0401-broken-links-multi-ok-alternates>>
