@@ -169,6 +169,12 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-table-leading-line"
+    [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
+      "<tr class=\"table-body-row\"><td>x</td><td>y</td></tr>"
+    ]
+
+  weaveExpect
     "0300-weave-figure-alt"
     ["alt=\"A bold link.\""]
 

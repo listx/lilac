@@ -1403,9 +1403,10 @@ getHeaderRowIndex table =
   fromMaybe 1 . foldl' f Nothing $ getFirstColumnCells table
   where
     f acc@(Just _) _ = acc
-    f acc tableCell@((row, _col), _)
+    f acc tableCell@((row, _col), prose)
       | tableCellLacks markingChars tableCell,
-        not $ rowHasTextAlignMarkers row =
+        not $ rowHasTextAlignMarkers row,
+        prose /= tableHorizontalLine =
           Just row --
       | otherwise = acc
     rowHasTextAlignMarkers row =

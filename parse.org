@@ -14502,7 +14502,7 @@ The [[f:tableParser]] parses tables.
 #+begin_src haskell
 tableParser :: OrgParser Cell
 tableParser = do
-  _ <- MP.try $ MP.lookAhead (metaParser >> tableRowParser)
+  _ <- MP.try $ MP.lookAhead (metaParser >> (tableLineParser <|> tableRowParser)) -- (ref:f:tableParser-start)
   metaKVs <- metaParser
   pState <- get
   (caption, pStateNew) <- case lookup "caption" metaKVs of
@@ -14527,6 +14527,12 @@ tableParser = do
         grid = grid
       }
 #+end_src
+
+A table starts at a row of cells, or at a horizontal line
+[[(f:tableParser-start)]], as Orgmode tables often do. If tables could only start
+at a row of cells, we would weave a table with a horizontal line above its
+first row as a paragraph, without any error. See
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::ti:0300-weave-table-leading-line][ti:0300-weave-table-leading-line]] for how such a table is woven.
 
 The [[f:captionParser]] parses the caption text from a ~#+caption: ...~ into prose.
 This way the caption can support other text styles, links, and even math

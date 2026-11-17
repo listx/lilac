@@ -2427,7 +2427,7 @@ metaEntryParser = do
 
 tableParser :: OrgParser Cell
 tableParser = do
-  _ <- MP.try $ MP.lookAhead (metaParser >> tableRowParser)
+  _ <- MP.try $ MP.lookAhead (metaParser >> (tableLineParser <|> tableRowParser)) --
   metaKVs <- metaParser
   pState <- get
   (caption, pStateNew) <- case lookup "caption" metaKVs of

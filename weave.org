@@ -4705,7 +4705,10 @@ row which lacks [[id:3b072b1b-c63e-4fca-ab56-9388d11aa3c0::f:markingChars][f:mar
 1-based indexing) because there could be invisible rows just above the header.
 It also skips a row of text alignment markers
 [[(f:getHeaderRowIndex-skip-text-align)]]. Such a row only holds settings, so we
-must not weave its cells as column names.
+must not weave its cells as column names. For the same reason, it
+skips a horizontal line, which can come above the header (see
+[[ti:0300-weave-table-leading-line]]). Like any other row above the header, the
+line is then left out of the woven table.
 
 #+name: f:getHeaderRowIndex
 #+begin_src haskell
@@ -4714,9 +4717,10 @@ getHeaderRowIndex table =
   fromMaybe 1 . foldl' f Nothing $ getFirstColumnCells table
   where
     f acc@(Just _) _ = acc
-    f acc tableCell@((row, _col), _)
+    f acc tableCell@((row, _col), prose)
       | tableCellLacks markingChars tableCell,
-        not $ rowHasTextAlignMarkers row =
+        not $ rowHasTextAlignMarkers row,
+        prose /= tableHorizontalLine =
           Just row -- (ref:f:getHeaderRowIndex-skip-text-align)
       | otherwise = acc
     rowHasTextAlignMarkers row =
@@ -4743,6 +4747,28 @@ weaveExpect
   [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
     "<td class=\"table-cell-text-align-left\">x</td>",
     "<td class=\"table-cell-text-align-right\">y</td>"
+  ]
+#+end_src
+
+A table may start with a horizontal line. The header is the first row of cells
+below it.
+
+#+name: ti:0300-weave-table-leading-line
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-table-leading-line
+#+begin_src org
+|---+---|
+| A | B |
+|---+---|
+| x | y |
+|---+---|
+#+end_src
+
+#+name: t:0300-weave-table-leading-line
+#+begin_src haskell
+weaveExpect
+  "0300-weave-table-leading-line"
+  [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
+    "<tr class=\"table-body-row\"><td>x</td><td>y</td></tr>"
   ]
 #+end_src
 
@@ -8210,6 +8236,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-encode-html-id-part>>
 <<t:0300-weave-colliding-anchors>>
 <<t:0300-weave-table-text-align-marking-column>>
+<<t:0300-weave-table-leading-line>>
 <<t:0300-weave-figure-alt>>
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>
