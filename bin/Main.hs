@@ -154,6 +154,7 @@ import Relude
     Map,
     Maybe (Just, Nothing),
     MonadFail,
+    Proxy (Proxy),
     String,
     Text,
     Type,
@@ -674,22 +675,44 @@ lilacArchive globalOpts archiveOpts = do
     readObjectDirectly gPath = do
       let fp = decodeGPath gPath
           inputPath = P.unsafeEncodeUtf fp
-      obj <- decodeFileOrDie inputPath :: IO Object
+      obj <- decodeObjectOrDie inputPath
       pure (gPath, obj)
 
-decodeFileOrDie :: (FromJSON a) => OsPath -> IO a
-decodeFileOrDie path = do
+decodeFileOrDie :: (FromJSON a) => (Text -> Maybe String) -> OsPath -> IO a
+decodeFileOrDie explainWrongKind path = do
   text <- LU.readFileOrDie path
   case eitherDecodeStrictText text of
     Left errMsg -> do
       fp <- P.decodeUtf path
-      die
-        $ "could not decode "
-        <> show fp
-        <> ": "
-        <> errMsg
-        <> "\nIf it was made by another version of Lilac, make it again."
+      die $ case explainWrongKind text of
+        Just explanation -> show fp <> " is " <> explanation --
+        Nothing ->
+          "could not decode "
+            <> show fp
+            <> ": "
+            <> errMsg
+            <> "\nIf it was made by another version of Lilac, make it again."
     Right a -> pure a
+
+decodeArchiveOrDie :: OsPath -> IO Archive
+decodeArchiveOrDie =
+  decodeFileOrDie
+    . whenDecodesAs (Proxy @Object)
+    $ "an object (from \"lilac compile\"), not an archive;"
+    <> " make an archive out of objects with \"lilac archive\""
+
+decodeObjectOrDie :: OsPath -> IO Object
+decodeObjectOrDie =
+  decodeFileOrDie
+    . whenDecodesAs (Proxy @Archive)
+    $ "an archive (from \"lilac archive\"), not an object;"
+    <> " give \"lilac archive\" the objects (from \"lilac compile\") instead"
+
+whenDecodesAs :: forall b. (FromJSON b) => Proxy b -> String -> Text -> Maybe String
+whenDecodesAs _ explanation text =
+  case eitherDecodeStrictText text :: Either String b of
+    Right _ -> Just explanation
+    Left _ -> Nothing
 
 lilacTangle :: GlobalOpts -> TangleOpts -> IO ()
 lilacTangle globalOpts tangleOpts = do
@@ -698,7 +721,7 @@ lilacTangle globalOpts tangleOpts = do
     tangleArchiveFile gPath = do
       let fp = decodeGPath gPath
           inputPath = P.unsafeEncodeUtf fp
-      archive <- decodeFileOrDie inputPath :: IO Archive
+      archive <- decodeArchiveOrDie inputPath
       when (globalOpts.verbose) $ do
         putStrLn' $ "Tangling " <> fp
       tangle globalOpts tangleOpts archive
@@ -763,7 +786,7 @@ lilacWeave globalOpts weaveOpts = do
         pure $ P.joinPath [weaveOpts.outDir, jsDir, js]
       LU.writeFileRobustly jsPath lilacJs
     weaveArchiveFile projectConf outDir inputPath = do
-      archive <- decodeFileOrDie inputPath :: IO Archive
+      archive <- decodeArchiveOrDie inputPath
       fp <- P.decodeUtf inputPath
       outDir' <- encodeGPath =<< P.decodeUtf outDir
       rootRelativePrefix <-
@@ -1036,7 +1059,7 @@ lilacLint globalOpts lintOpts = do
         exitFailure
     getTangledPathsFromArchive :: OsPath -> IO [Text]
     getTangledPathsFromArchive inputPath = do
-      archive <- decodeFileOrDie inputPath :: IO Archive
+      archive <- decodeArchiveOrDie inputPath
       let getTangledPaths :: Object -> [Text]
           getTangledPaths obj = mapMaybe getTangledPath obj.orgDoc.cells
       pure $ concatMap getTangledPaths archive.objects

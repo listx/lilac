@@ -92,6 +92,13 @@ spec = around withProject $ do
         runIn dir "lilac" ["archive", "../foo.lobj", "--out-file", "project.larc"]
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "must stay inside the current directory"
+    it "says that an archive is not an object" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      (exitCode, output) <-
+        runIn dir "lilac" ["archive", "project.larc", "--out-file", "other.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "\"project.larc\" is an archive (from \"lilac archive\"), not an object"
 
   describe "lilac tangle" $ do
     it "writes each root block to its file" $ \dir -> do
@@ -105,6 +112,12 @@ spec = around withProject $ do
       runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
       readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
       doesFileExist (dir </> "hello.txt") `shouldReturn` False
+    it "says that an object is not an archive" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "foo.lobj"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "\"foo.lobj\" is an object (from \"lilac compile\"), not an archive"
 
   describe "lilac weave" $ do
     it "writes a page for each document" $ \dir -> do

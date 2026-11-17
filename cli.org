@@ -174,6 +174,7 @@ import Relude
     Map,
     Maybe (Just, Nothing),
     MonadFail,
+    Proxy (Proxy),
     String,
     Text,
     Type,
@@ -266,6 +267,9 @@ import Toml.Schema
 <<f:lilacCompile>>
 <<f:lilacArchive>>
 <<f:decodeFileOrDie>>
+<<f:decodeArchiveOrDie>>
+<<f:decodeObjectOrDie>>
+<<f:whenDecodesAs>>
 <<f:lilacTangle>>
 <<f:tangle>>
 <<f:lilacWeave>>
@@ -1021,7 +1025,7 @@ lilacArchive globalOpts archiveOpts = do
     readObjectDirectly gPath = do
       let fp = decodeGPath gPath
           inputPath = P.unsafeEncodeUtf fp
-      obj <- decodeFileOrDie inputPath :: IO Object
+      obj <- decodeObjectOrDie inputPath
       pure (gPath, obj)
 #+end_src
 
@@ -1035,19 +1039,58 @@ removed stays around until someone deletes it.
 
 #+name: f:decodeFileOrDie
 #+begin_src haskell
-decodeFileOrDie :: (FromJSON a) => OsPath -> IO a
-decodeFileOrDie path = do
+decodeFileOrDie :: (FromJSON a) => (Text -> Maybe String) -> OsPath -> IO a
+decodeFileOrDie explainWrongKind path = do
   text <- LU.readFileOrDie path
   case eitherDecodeStrictText text of
     Left errMsg -> do
       fp <- P.decodeUtf path
-      die
-        $ "could not decode "
-        <> show fp
-        <> ": "
-        <> errMsg
-        <> "\nIf it was made by another version of Lilac, make it again."
+      die $ case explainWrongKind text of
+        Just explanation -> show fp <> " is " <> explanation -- (ref:f:decodeFileOrDie-wrong-kind)
+        Nothing ->
+          "could not decode "
+            <> show fp
+            <> ": "
+            <> errMsg
+            <> "\nIf it was made by another version of Lilac, make it again."
     Right a -> pure a
+#+end_src
+
+The other usual cause is giving an object where an archive is expected (as in
+~lilac weave foo.lobj~), or the other way around. The error from Aeson then says
+that a key such as ~objects~ is missing, and the advice to make the file again
+with this version of Lilac doesn't help. So when the file can't be decoded, we
+check whether it is the other kind of file [[(f:decodeFileOrDie-wrong-kind)]], and
+if so, say that instead. [[f:decodeArchiveOrDie]] and [[f:decodeObjectOrDie]] do this
+for each kind, with [[f:whenDecodesAs]].
+
+#+name: f:decodeArchiveOrDie
+#+begin_src haskell
+decodeArchiveOrDie :: OsPath -> IO Archive
+decodeArchiveOrDie =
+  decodeFileOrDie
+    . whenDecodesAs (Proxy @Object)
+    $ "an object (from \"lilac compile\"), not an archive;"
+    <> " make an archive out of objects with \"lilac archive\""
+#+end_src
+
+#+name: f:decodeObjectOrDie
+#+begin_src haskell
+decodeObjectOrDie :: OsPath -> IO Object
+decodeObjectOrDie =
+  decodeFileOrDie
+    . whenDecodesAs (Proxy @Archive)
+    $ "an archive (from \"lilac archive\"), not an object;"
+    <> " give \"lilac archive\" the objects (from \"lilac compile\") instead"
+#+end_src
+
+#+name: f:whenDecodesAs
+#+begin_src haskell
+whenDecodesAs :: forall b. (FromJSON b) => Proxy b -> String -> Text -> Maybe String
+whenDecodesAs _ explanation text =
+  case eitherDecodeStrictText text :: Either String b of
+    Right _ -> Just explanation
+    Left _ -> Nothing
 #+end_src
 
 * Tangling
@@ -1118,7 +1161,7 @@ lilacTangle globalOpts tangleOpts = do
     tangleArchiveFile gPath = do
       let fp = decodeGPath gPath
           inputPath = P.unsafeEncodeUtf fp
-      archive <- decodeFileOrDie inputPath :: IO Archive
+      archive <- decodeArchiveOrDie inputPath
       when (globalOpts.verbose) $ do
         putStrLn' $ "Tangling " <> fp
       tangle globalOpts tangleOpts archive
@@ -1280,7 +1323,7 @@ lilacLint globalOpts lintOpts = do
         exitFailure
     getTangledPathsFromArchive :: OsPath -> IO [Text]
     getTangledPathsFromArchive inputPath = do
-      archive <- decodeFileOrDie inputPath :: IO Archive
+      archive <- decodeArchiveOrDie inputPath
       let getTangledPaths :: Object -> [Text]
           getTangledPaths obj = mapMaybe getTangledPath obj.orgDoc.cells
       pure $ concatMap getTangledPaths archive.objects
@@ -1535,7 +1578,7 @@ lilacWeave globalOpts weaveOpts = do
         pure $ P.joinPath [weaveOpts.outDir, jsDir, js]
       LU.writeFileRobustly jsPath lilacJs
     weaveArchiveFile projectConf outDir inputPath = do
-      archive <- decodeFileOrDie inputPath :: IO Archive
+      archive <- decodeArchiveOrDie inputPath
       fp <- P.decodeUtf inputPath
       outDir' <- encodeGPath =<< P.decodeUtf outDir
       rootRelativePrefix <-
@@ -3055,6 +3098,13 @@ describe "lilac archive" $ do
       runIn dir "lilac" ["archive", "../foo.lobj", "--out-file", "project.larc"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "must stay inside the current directory"
+  it "says that an archive is not an object" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    (exitCode, output) <-
+      runIn dir "lilac" ["archive", "project.larc", "--out-file", "other.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "\"project.larc\" is an archive (from \"lilac archive\"), not an object"
 #+end_src
 
 ** ~lilac tangle~
@@ -3073,6 +3123,12 @@ describe "lilac tangle" $ do
     runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
     readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
     doesFileExist (dir </> "hello.txt") `shouldReturn` False
+  it "says that an object is not an archive" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    (exitCode, output) <- runIn dir "lilac" ["tangle", "foo.lobj"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "\"foo.lobj\" is an object (from \"lilac compile\"), not an archive"
 #+end_src
 
 ** ~lilac weave~
