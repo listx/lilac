@@ -357,12 +357,21 @@ skipNewlinesAndComments =
           $ MP.count pState.continuationIndent (char ' ')
       pure ()
     singleLineCommentParser :: OrgParser ()
-    singleLineCommentParser = L.skipLineComment "# " --
+    singleLineCommentParser = do
+      commentLineStart --
+      void $ MP.takeWhileP (Just "comment character") (/= '\n')
     blockCommentParser :: OrgParser ()
     blockCommentParser =
       void
         $ string' "#+begin_comment\n"
         >> MP.manyTill MP.anySingle (string' "#+end_comment\n") --
+
+commentLineStart :: OrgParser ()
+commentLineStart =
+  MP.choice
+    [ void $ string "# ",
+      void . MP.try $ char '#' >> MP.lookAhead (void (char '\n') <|> MP.eof)
+    ]
 
 lexeme :: OrgParser a -> OrgParser a
 lexeme = L.lexeme skipNewlinesAndComments
@@ -1353,6 +1362,7 @@ newlineAndIndentParser expectedIndentLen = do
   when (pState.activeRichBlock /= "") $ do
     let richBlockEnd = "\n#+end_" <> pState.activeRichBlock
     MP.notFollowedBy $ string' richBlockEnd
+  MP.notFollowedBy $ string "\n" >> MP.optional onlySpaces >> commentLineStart --
   _ <- string "\n"
   maybeIndent --
   pure " "

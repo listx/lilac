@@ -584,6 +584,15 @@ spec = do
       ]
       []
 
+  shouldParseWith
+    "0005-prose-paragraphs-comment"
+    $ nilOrgDoc
+      [ CParagraph $ Prose [ptext "x y" []],
+        CParagraph $ Prose [ptext "z" []],
+        CParagraph $ Prose [ptext "w # #not a comment" []]
+      ]
+      []
+
   it "accepts empty input for \"notFollowedBy (char ' ')\"" $ do
     MP.parse
       (MP.notFollowedBy (char ' ') :: Parser ())

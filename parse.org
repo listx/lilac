@@ -1061,6 +1061,7 @@ import Text.Megaparsec.Char (char, string, string')
 import Text.Megaparsec.Char.Lexer qualified as L
 
 <<f:skipNewlinesAndComments>>
+<<f:commentLineStart>>
 <<f:lexeme>>
 <<f:parseOrgDoc>>
 <<f:normalizeInput>>
@@ -1330,7 +1331,9 @@ skipNewlinesAndComments =
           $ MP.count pState.continuationIndent (char ' ')
       pure ()
     singleLineCommentParser :: OrgParser ()
-    singleLineCommentParser = L.skipLineComment "# " -- (ref:singleLineCommentParser)
+    singleLineCommentParser = do
+      commentLineStart -- (ref:singleLineCommentParser)
+      void $ MP.takeWhileP (Just "comment character") (/= '\n')
     blockCommentParser :: OrgParser ()
     blockCommentParser =
       void
@@ -1357,8 +1360,11 @@ that it requires at least 1 newline character) because otherwise if it is
 allowed to accept 0 newlines (as with ~takeWhileP~), it may loop forever upon
 seeing non-newline input.
 
-Single-line comments use ~"# "~ [[(singleLineCommentParser)]], whereas multi-line
-comments expect an opening and closing delimiter [[(blockCommentParser)]]. We
+Single-line comments start with ~"# "~, or are a lone ~#~ on a line, as in Orgmode
+[[(singleLineCommentParser)]]. [[f:commentLineStart]] recognizes them. It is a
+function of its own, because [[f:newlineAndIndentParser]] also needs to recognize
+them, to end a paragraph before a comment. Multi-line comments expect an opening and closing delimiter
+[[(blockCommentParser)]]. We
 include explicit newlines in ~blockCommentParser~ because we want to ensure that
 block comment markers are always on their own line (e.g., ~#+end_comment~ is
 valid, but ~#+end_comment foo~ is not).
@@ -1371,6 +1377,22 @@ non-nested ~L.skipBlockComment~ to keep the syntax simple. We write out what
 ~L.skipBlockComment~ does ourselves, though, because we want to match the
 markers without regard to case (see [[id:c1f59d0a-67f5-4891-ab47-7939007313b1][Keywords are case-insensitive]]), and
 ~L.skipBlockComment~ only matches them exactly.
+
+[[f:commentLineStart]] accepts the start of a single-line comment: a ~#~ followed by
+a space, or by the end of the line. It consumes only the ~#~ (and the space), so
+that a caller can skip the rest of the line, or just look ahead to see that a
+comment comes next. A ~#~ followed by anything else, such as the ~#+~ of a
+keyword, is not a comment.
+
+#+name: f:commentLineStart
+#+begin_src haskell
+commentLineStart :: OrgParser ()
+commentLineStart =
+  MP.choice
+    [ void $ string "# ",
+      void . MP.try $ char '#' >> MP.lookAhead (void (char '\n') <|> MP.eof)
+    ]
+#+end_src
 
 Lastly we have [[f:lexeme]], which wraps around any other parser to make it consume
 trailing newlines /and comments/. This is used in [[f:cellParser]]. We just reuse
@@ -8024,6 +8046,7 @@ newlineAndIndentParser expectedIndentLen = do
   when (pState.activeRichBlock /= "") $ do
     let richBlockEnd = "\n#+end_" <> pState.activeRichBlock
     MP.notFollowedBy $ string' richBlockEnd
+  MP.notFollowedBy $ string "\n" >> MP.optional onlySpaces >> commentLineStart -- (ref:newlineAndIndentParser-comment)
   _ <- string "\n"
   maybeIndent -- (ref:newlineAndIndentParser-maybeIndent)
   pure " "
@@ -8067,6 +8090,14 @@ there is no indentation (with ~nonSpace~), or where there is indentation (with
 ~MP.eof <|> exactIndent~). The first case does not need ~MP.eof <|>~ because it's
 redundant --- ~MP.notFollowedBy (char ' ')~ will succeed for ~MP.eof~ as well, as
 [[t:0005-notFollowedBy-behavior-for-empty-input]] demonstrates.
+
+A comment line ends the paragraph [[(newlineAndIndentParser-comment)]], as it does in
+Orgmode. Otherwise we would read the comment as more of the paragraph, and
+publish it on the woven page. The [[f:lexeme]] around the paragraph then skips the
+comment, and whatever comes after it is a new cell. See
+[[ti:0005-prose-paragraphs-comment]]. We look ahead for the comment before we
+consume the newline. Once this parser has consumed input, its failure would not
+let [[f:proseParser]] try anything else, and the whole paragraph would fail.
 
 #+name: t:0005-notFollowedBy-behavior-for-empty-input
 #+begin_src haskell
@@ -8115,6 +8146,32 @@ shouldParseWith
   CParagraph $ Prose [ptext "x y z foo bar" []],
   CParagraph $ Prose [ptext "multiple lines with underscore" [Underline]]
 ]
+#+end_src
+
+A comment line ends a paragraph, and is left out of it. This is true both for a
+line that starts with ~#~ and a space, and for a line with only ~#~ on it.
+
+#+name: ti:0005-prose-paragraphs-comment
+#+header: :tangle test/Lilac/ParseSpec/0005-prose-paragraphs-comment
+#+begin_src org
+x y
+# a comment
+z
+#
+w #
+#not a comment
+#+end_src
+
+#+name: t:0005-prose-paragraphs-comment
+#+begin_src haskell
+shouldParseWith
+  "0005-prose-paragraphs-comment"
+  $ nilOrgDoc
+    [ CParagraph $ Prose [ptext "x y" []],
+      CParagraph $ Prose [ptext "z" []],
+      CParagraph $ Prose [ptext "w # #not a comment" []]
+    ]
+    []
 #+end_src
 
 The paragraphs in the test case above all start without any indentation. This is
@@ -15905,6 +15962,7 @@ Below are all of the individual test cases.
 <<t:0005-paragraph-indentation-mismatch-over>>
 <<t:0005-paragraph-indentation-mismatch-under-list-body>>
 <<t:0005-prose-paragraphs>>
+<<t:0005-prose-paragraphs-comment>>
 <<t:0005-notFollowedBy-behavior-for-empty-input>>
 <<t:0005-styled-strings-bold>>
 <<t:0005-styled-strings-complex-punctuation>>
