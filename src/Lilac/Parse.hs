@@ -463,7 +463,9 @@ docMetaEntryParser = do
   failIfUnsupportedKeyword o key --
   _ <- MP.label "(doc meta) separator" $ string ": "
   _ <- many $ char ' '
+  valueOffset <- MP.getOffset
   value <- MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
+  when (key == "property") $ failIfHeaderArgs valueOffset value --
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '_')]
@@ -494,6 +496,14 @@ failIfUnsupportedKeyword offset key =
       $ "#+"
       <> T.unpack key
       <> " is not supported, because Lilac only reads the content of the document itself"
+
+failIfHeaderArgs :: Int -> Text -> OrgParser ()
+failIfHeaderArgs offset text =
+  when (T.isPrefixOf "header-args" $ T.toLower text) $ do
+    MP.setOffset offset
+    fail
+      $ "header arguments can't be given as a property, because Lilac only reads "
+      <> "them from the \"#+header:\" lines above each block"
 
 docMetaParser :: OrgParser (OID, Maybe FilePath, [FilePath], Map Text Text)
 docMetaParser = do
@@ -736,7 +746,9 @@ propertiesEntryParser :: OrgParser (Text, Text)
 propertiesEntryParser = do
   MP.notFollowedBy $ string ":END:"
   _ <- char ':'
+  keyOffset <- MP.getOffset
   key <- MP.label "property key" . MP.some $ MP.noneOf ['\n', ':', ' ']
+  failIfHeaderArgs keyOffset $ T.pack key --
   _ <- char ':'
   _ <- onlySpaces
   valueOffset <- MP.getOffset
@@ -2385,6 +2397,7 @@ metaEntryParser = do
   failIfUnsupportedKeyword o key --
   _ <- MP.label "(meta) separator" $ string ": "
   _ <- many $ char ' '
+  valueOffset <- MP.getOffset
   value <-
     if key == "name"
       then do
@@ -2392,6 +2405,7 @@ metaEntryParser = do
         rest <- MP.takeWhileP (Just "(meta) value letter") isValueLetter
         pure $ T.cons first rest
       else MP.takeWhile1P (Just "(meta) value letter") isValueLetter
+  when (key == "property") $ failIfHeaderArgs valueOffset value
   when (T.isPrefixOf "__" key) --
     $ do
       MP.setOffset o

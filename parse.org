@@ -1069,6 +1069,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:defaultOrgDoc>>
 <<f:docMetaEntryParser>>
 <<f:failIfUnsupportedKeyword>>
+<<f:failIfHeaderArgs>>
 <<f:docMetaParser>>
 <<f:lilacExtensionsParser>>
 <<f:maxHeadingLevelParser>>
@@ -1429,7 +1430,9 @@ docMetaEntryParser = do
   failIfUnsupportedKeyword o key -- (ref:f:docMetaEntryParser-unsupported)
   _ <- MP.label "(doc meta) separator" $ string ": "
   _ <- many $ char ' '
+  valueOffset <- MP.getOffset
   value <- MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
+  when (key == "property") $ failIfHeaderArgs valueOffset value -- (ref:f:docMetaEntryParser-header-args)
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '_')]
@@ -1497,6 +1500,65 @@ failIfUnsupportedKeyword offset key =
       $ "#+"
       <> T.unpack key
       <> " is not supported, because Lilac only reads the content of the document itself"
+#+end_src
+
+Orgmode can also take block headers from properties.
+~#+property: header-args :tangle foo.hs~ gives them to every block of the
+document. A ~:header-args:~ property in the drawer of a heading gives them to
+every block under it. Lilac only reads block headers from ~#+header:~ lines (see
+[[f:blockMetaEntryParser]]). So we would silently ignore these, and not tangle the
+blocks that they were meant for. [[f:failIfHeaderArgs]] fails for them instead.
+We call it with the value of a ~#+property:~ line
+[[(f:docMetaEntryParser-header-args)]], in the metadata of the document or of a
+cell (see [[f:metaEntryParser]]). We also call it with the key of a property in a
+drawer [[(f:propertiesEntryParser-header-args)]]. A key can also
+name a language, as in ~header-args:haskell~, or add to the inherited headers,
+as in ~header-args+~, so we only look at the start of it. See
+[[ti:0002-doc-metadata-header-args]] and [[ti:0004-properties-drawer-header-args]].
+
+#+name: f:failIfHeaderArgs
+#+begin_src haskell
+failIfHeaderArgs :: Int -> Text -> OrgParser ()
+failIfHeaderArgs offset text =
+  when (T.isPrefixOf "header-args" $ T.toLower text) $ do
+    MP.setOffset offset
+    fail
+      $ "header arguments can't be given as a property, because Lilac only reads "
+      <> "them from the \"#+header:\" lines above each block"
+#+end_src
+
+#+name: ti:0002-doc-metadata-header-args
+#+header: :tangle test/Lilac/ParseSpec/0002-doc-metadata-header-args
+#+begin_src org
+,#+title: Hello
+,#+property: header-args :tangle foo.txt
+
+text
+#+end_src
+
+#+name: t:0002-doc-metadata-header-args
+#+begin_src haskell
+shouldFailWithMessage
+  "0002-doc-metadata-header-args"
+  "header arguments can't be given as a property, because Lilac only reads them from the \"#+header:\" lines above each block"
+  27
+#+end_src
+
+#+name: ti:0004-properties-drawer-header-args
+#+header: :tangle test/Lilac/ParseSpec/0004-properties-drawer-header-args
+#+begin_src org
+,* foo
+:PROPERTIES:
+:header-args:haskell: :tangle foo.hs
+:END:
+#+end_src
+
+#+name: t:0004-properties-drawer-header-args
+#+begin_src haskell
+shouldFailWithMessage
+  "0004-properties-drawer-header-args"
+  "header arguments can't be given as a property, because Lilac only reads them from the \"#+header:\" lines above each block"
+  20
 #+end_src
 
 #+name: ti:0002-doc-metadata-include
@@ -2032,7 +2094,7 @@ Below are some unit test cases for parsing metadata.
 #+begin_src org
 ,#+title: An Org Document
 ,#+author: A. U. Thor
-,#+property: header-args+ :noweb no-export
+,#+property: Effort_ALL 0 0:10 0:30
 ,#+auto_tangle: t
 #+end_src
 
@@ -2044,14 +2106,14 @@ shouldParseWith
     nilOid
     [ ("author", "A. U. Thor"),
       ("auto_tangle", "t"),
-      ("property", "header-args+ :noweb no-export"),
+      ("property", "Effort_ALL 0 0:10 0:30"),
       ("title", "An Org Document")
     ]
 #+end_src
 
 Note that we currently don't do any intelligent processing of the metadata
 fields. For example, the value of the ~property~ key above is a mess because it
-itself contains a key and value (~:noweb~ and ~no-export~).
+itself contains a property name and its values (~Effort_ALL~ and ~0 0:10 0:30~).
 
 Below is the same as the test above, but with some whitespace and comments
 sprinkled in between.
@@ -2066,7 +2128,7 @@ sprinkled in between.
 
 
 # Note the whitespace above this line.
-,#+property: header-args+ :noweb no-export
+,#+property: Effort_ALL 0 0:10 0:30
 # Below is a block comment.
 ,#+begin_comment
 Yet another comment.
@@ -2089,7 +2151,7 @@ shouldParseWith
     nilOid
     [ ("author", "A. U. Thor"),
       ("auto_tangle", "t"),
-      ("property", "header-args+ :noweb no-export"),
+      ("property", "Effort_ALL 0 0:10 0:30"),
       ("title", "An Org Document")
     ]
 #+end_src
@@ -2241,7 +2303,7 @@ lines get combined together into a single map.
 :END:
 ,#+title: An Org Document
 ,#+author: A. U. Thor
-,#+property: header-args+ :noweb no-export
+,#+property: Effort_ALL 0 0:10 0:30
 #+end_src
 
 #+name: t:0002-doc-metadata-properties-drawer-combine
@@ -2252,7 +2314,7 @@ shouldParseWithState
       (fromWords 0x7af1aa3e41ca4810 0xa0012fdf10768f2f)
       [ ("ID", "7af1aa3e-41ca-4810-a001-2fdf10768f2f"),
         ("author", "A. U. Thor"),
-        ("property", "header-args+ :noweb no-export"),
+        ("property", "Effort_ALL 0 0:10 0:30"),
         ("title", "An Org Document")
       ]
   )
@@ -2272,7 +2334,7 @@ If there is a clash, error out instead of silently choosing precedence.
 :END:
 ,#+title: An Org Document
 ,#+author: A. U. Thor
-,#+property: header-args+ :noweb no-export
+,#+property: Effort_ALL 0 0:10 0:30
 ,#+foo: xyz
 #+end_src
 
@@ -2289,7 +2351,7 @@ before
         (runStateT L.orgDocParser defaultOrgParserState)
         "0002-doc-metadata-properties-drawer-clash"
         input
-        `shouldFailWith` ( errFancy 181
+        `shouldFailWith` ( errFancy 174
                              . fancy
                              $ MP.ErrorFail
                                ( "conflicting keys in the top-level PROPERTIES"
@@ -8883,7 +8945,9 @@ propertiesEntryParser :: OrgParser (Text, Text)
 propertiesEntryParser = do
   MP.notFollowedBy $ string ":END:"
   _ <- char ':'
+  keyOffset <- MP.getOffset
   key <- MP.label "property key" . MP.some $ MP.noneOf ['\n', ':', ' ']
+  failIfHeaderArgs keyOffset $ T.pack key -- (ref:f:propertiesEntryParser-header-args)
   _ <- char ':'
   _ <- onlySpaces
   valueOffset <- MP.getOffset
@@ -9385,6 +9449,7 @@ metaEntryParser = do
   failIfUnsupportedKeyword o key -- (ref:f:metaEntryParser-unsupported)
   _ <- MP.label "(meta) separator" $ string ": "
   _ <- many $ char ' '
+  valueOffset <- MP.getOffset
   value <-
     if key == "name"
       then do
@@ -9392,6 +9457,7 @@ metaEntryParser = do
         rest <- MP.takeWhileP (Just "(meta) value letter") isValueLetter
         pure $ T.cons first rest
       else MP.takeWhile1P (Just "(meta) value letter") isValueLetter
+  when (key == "property") $ failIfHeaderArgs valueOffset value
   when (T.isPrefixOf "__" key) -- (ref:fail-if-double-underscore)
     $ do
       MP.setOffset o
@@ -16137,6 +16203,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-properties-drawer-combine>>
 <<t:0002-doc-metadata-properties-drawer-clash>>
 <<t:0002-doc-metadata-include>>
+<<t:0002-doc-metadata-header-args>>
 <<t:0002-meta-include>>
 <<t:0004-headings>>
 <<t:0004-headings-20>>
@@ -16154,6 +16221,7 @@ Below are all of the individual test cases.
 <<t:0004-properties-drawer-empty>>
 <<t:0004-properties-drawer-not-empty>>
 <<t:0004-properties-drawer-not-empty-with-comments>>
+<<t:0004-properties-drawer-header-args>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid>>
 <<t:0005-paragraph-indentation-mismatch-over-list-body>>

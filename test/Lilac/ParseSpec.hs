@@ -231,7 +231,7 @@ spec = do
       nilOid
       [ ("author", "A. U. Thor"),
         ("auto_tangle", "t"),
-        ("property", "header-args+ :noweb no-export"),
+        ("property", "Effort_ALL 0 0:10 0:30"),
         ("title", "An Org Document")
       ]
 
@@ -241,7 +241,7 @@ spec = do
       nilOid
       [ ("author", "A. U. Thor"),
         ("auto_tangle", "t"),
-        ("property", "header-args+ :noweb no-export"),
+        ("property", "Effort_ALL 0 0:10 0:30"),
         ("title", "An Org Document")
       ]
 
@@ -262,7 +262,7 @@ spec = do
         (fromWords 0x7af1aa3e41ca4810 0xa0012fdf10768f2f)
         [ ("ID", "7af1aa3e-41ca-4810-a001-2fdf10768f2f"),
           ("author", "A. U. Thor"),
-          ("property", "header-args+ :noweb no-export"),
+          ("property", "Effort_ALL 0 0:10 0:30"),
           ("title", "An Org Document")
         ]
     )
@@ -281,7 +281,7 @@ spec = do
           (runStateT L.orgDocParser defaultOrgParserState)
           "0002-doc-metadata-properties-drawer-clash"
           input
-          `shouldFailWith` ( errFancy 181
+          `shouldFailWith` ( errFancy 174
                                . fancy
                                $ MP.ErrorFail
                                  ( "conflicting keys in the top-level PROPERTIES"
@@ -294,6 +294,11 @@ spec = do
     "0002-doc-metadata-include"
     "#+include is not supported, because Lilac only reads the content of the document itself"
     17
+
+  shouldFailWithMessage
+    "0002-doc-metadata-header-args"
+    "header arguments can't be given as a property, because Lilac only reads them from the \"#+header:\" lines above each block"
+    27
 
   shouldFailWithMessage
     "0002-meta-include"
@@ -575,6 +580,11 @@ spec = do
         headingLevel = 1,
         headingSectionNumber = [1]
       }
+
+  shouldFailWithMessage
+    "0004-properties-drawer-header-args"
+    "header arguments can't be given as a property, because Lilac only reads them from the \"#+header:\" lines above each block"
+    20
 
   shouldFailWithMessage
     "0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels"
