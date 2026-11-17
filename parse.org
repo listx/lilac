@@ -2990,12 +2990,86 @@ escapedSymbolParser styleMask = do
           c <- MP.satisfy (\c -> isStyleMarker styleMask c || c == '\\')
           pure $ T.singleton c,
         string "n",
-        string "vert{}"
+        string "vert{}",
+        failForMathInProse -- (ref:f:escapedSymbolParser-math)
       ]
   pure $ case s of
     "vert{}" -> "|"
     "n" -> "\n"
     _ -> s
+  where
+    failForMathInProse :: OrgParser Text
+    failForMathInProse = do
+      o <- MP.getOffset
+      start <-
+        MP.choice
+          [ do
+              _ <- string "begin{"
+              env <- MP.takeWhile1P Nothing (`notElem` ['}', '\n'])
+              _ <- char '}'
+              pure env,
+            string "["
+          ]
+      MP.setOffset o -- (ref:f:escapedSymbolParser-math-offset)
+      fail $ case start of
+        "[" ->
+          "a \"\\[\" must start a line of its own, after an empty line;"
+            <> " for math inside a paragraph, write \"\\( ... \\)\""
+        "equation" ->
+          "a \"\\begin{equation}\" must start a line of its own, after an empty line"
+        env ->
+          "Lilac does not support \"\\begin{"
+            <> T.unpack env
+            <> "}\"; the only LaTeX environment it reads is \"\\begin{equation}\","
+            <> " so put others inside it or inside \"\\[ ... \\]\""
+            <> " (for example, \"\\begin{aligned}\" instead of \"\\begin{align}\")"
+#+end_src
+
+A ~\begin{...}~ or ~\[~ in prose [[(f:escapedSymbolParser-math)]] is most likely math
+that was meant to stand on its own. Without a check, it would fail with
+~unexpected "begin{"~ and ~expecting "vert{}" or 'n'~, which is about the escapes
+above. Orgmode reads any LaTeX environment, such as ~\begin{align}~. But Lilac
+only reads ~\begin{equation}~ (see [[f:mathFragmentNumberedParser]]), and only at
+the start of a cell. So we say what to do instead.
+
+The error points just after the backslash [[(f:escapedSymbolParser-math-offset)]],
+where the other escapes failed. There, an error from ~fail~ takes precedence
+over theirs. At the backslash itself, our error would lose to theirs, because it
+would be further back. Other environments can go inside ~\begin{equation}~ or
+~\[ ... \]~, where Lilac passes everything on to MathJax as it is. See
+[[ti:0010-latex-environment-in-prose]].
+
+#+name: ti:0010-latex-environment-in-prose
+#+header: :tangle test/Lilac/ParseSpec/0010-latex-environment-in-prose
+#+begin_src org
+\begin{align}
+a &= b
+\end{align}
+#+end_src
+
+#+name: t:0010-latex-environment-in-prose
+#+begin_src haskell
+shouldFailWithMessage
+  "0010-latex-environment-in-prose"
+  "Lilac does not support \"\\begin{align}\"; the only LaTeX environment it reads is \"\\begin{equation}\", so put others inside it or inside \"\\[ ... \\]\" (for example, \"\\begin{aligned}\" instead of \"\\begin{align}\")"
+  1
+#+end_src
+
+#+name: ti:0010-equation-after-paragraph
+#+header: :tangle test/Lilac/ParseSpec/0010-equation-after-paragraph
+#+begin_src org
+Some prose.
+\begin{equation}
+a = b
+\end{equation}
+#+end_src
+
+#+name: t:0010-equation-after-paragraph
+#+begin_src haskell
+shouldFailWithMessage
+  "0010-equation-after-paragraph"
+  "a \"\\begin{equation}\" must start a line of its own, after an empty line"
+  13
 #+end_src
 
 [[f:escapedSymbolParser]] also lets users insert a newline character with ~\n~. This
@@ -16855,6 +16929,8 @@ Below are all of the individual test cases.
 <<t:0007-blocks-headers-without-block>>
 <<t:0007-blocks-never-closed>>
 <<t:0010-standalone-math-never-closed>>
+<<t:0010-latex-environment-in-prose>>
+<<t:0010-equation-after-paragraph>>
 <<t:0007-blocks-header-unknown-key>>
 <<t:0007-blocks-header-bad-value>>
 <<t:0007-blocks-header-several-per-line>>

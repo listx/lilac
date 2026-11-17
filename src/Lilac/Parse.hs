@@ -1030,12 +1030,39 @@ escapedSymbolParser styleMask = do
           c <- MP.satisfy (\c -> isStyleMarker styleMask c || c == '\\')
           pure $ T.singleton c,
         string "n",
-        string "vert{}"
+        string "vert{}",
+        failForMathInProse --
       ]
   pure $ case s of
     "vert{}" -> "|"
     "n" -> "\n"
     _ -> s
+  where
+    failForMathInProse :: OrgParser Text
+    failForMathInProse = do
+      o <- MP.getOffset
+      start <-
+        MP.choice
+          [ do
+              _ <- string "begin{"
+              env <- MP.takeWhile1P Nothing (`notElem` ['}', '\n'])
+              _ <- char '}'
+              pure env,
+            string "["
+          ]
+      MP.setOffset o --
+      fail $ case start of
+        "[" ->
+          "a \"\\[\" must start a line of its own, after an empty line;"
+            <> " for math inside a paragraph, write \"\\( ... \\)\""
+        "equation" ->
+          "a \"\\begin{equation}\" must start a line of its own, after an empty line"
+        env ->
+          "Lilac does not support \"\\begin{"
+            <> T.unpack env
+            <> "}\"; the only LaTeX environment it reads is \"\\begin{equation}\","
+            <> " so put others inside it or inside \"\\[ ... \\]\""
+            <> " (for example, \"\\begin{aligned}\" instead of \"\\begin{align}\")"
 
 verbatimCodeParser :: StyleMask -> OrgParser Text
 verbatimCodeParser styleMask = do

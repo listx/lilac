@@ -1935,6 +1935,16 @@ spec = do
     7
 
   shouldFailWithMessage
+    "0010-latex-environment-in-prose"
+    "Lilac does not support \"\\begin{align}\"; the only LaTeX environment it reads is \"\\begin{equation}\", so put others inside it or inside \"\\[ ... \\]\" (for example, \"\\begin{aligned}\" instead of \"\\begin{align}\")"
+    1
+
+  shouldFailWithMessage
+    "0010-equation-after-paragraph"
+    "a \"\\begin{equation}\" must start a line of its own, after an empty line"
+    13
+
+  shouldFailWithMessage
     "0007-blocks-header-unknown-key"
     "unknown block header \":tangel\"; the known headers are :collapsed, :hidden, :line-label, :noweb, :shebang, :tangle"
     11
