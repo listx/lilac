@@ -136,7 +136,6 @@ import Relude
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 import Test.Hspec.Megaparsec
   ( ET,
-    eeof,
     elabel,
     err,
     errFancy,
@@ -197,31 +196,25 @@ spec = do
 
   shouldParseWithState
     "0002-doc-metadata-then-figure"
-    ( nilOrgDoc
-        [ CFigure
-            Figure
-              { parentOid = nilOid,
-                meta =
-                  fromList
-                    [ ("__figure_number", "1"),
-                      ("width", "50%"),
-                      ("caption", "Caption.")
-                    ],
-                caption = Prose [ptext "Caption." []],
-                link =
-                  Link
-                    { target = LinkTargetFilePath "a.png",
-                      name = [stext "a.png" []]
-                    }
-              }
-        ]
-        []
-    )
-      { meta =
-          fromList
-            [ ("ID", "00000000-0000-0000-0000-000000000000"),
-              ("title", "A title")
-            ]
+    (L.defaultOrgDoc nilOid [("title", "A title")])
+      { cells =
+          [ CFigure
+              Figure
+                { parentOid = nilOid,
+                  meta =
+                    fromList
+                      [ ("__figure_number", "1"),
+                        ("width", "50%"),
+                        ("caption", "Caption.")
+                      ],
+                  caption = Prose [ptext "Caption." []],
+                  link =
+                    Link
+                      { target = LinkTargetFilePath "a.png",
+                        name = [stext "a.png" []]
+                      }
+                }
+          ]
       }
     defaultOrgParserState {figureNumber = 1}
 
