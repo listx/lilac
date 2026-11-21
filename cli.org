@@ -273,6 +273,7 @@ import Toml.Schema
 <<f:whenDecodesAs>>
 <<f:lilacTangle>>
 <<f:tangle>>
+<<f:makeExecutable>>
 <<f:lilacWeave>>
 <<f:copyFigureImages>>
 <<f:weavePage>>
@@ -1193,6 +1194,7 @@ tangle globalOpts tangleOpts archive = do
   putStrLn' $ "Tangled: " <> (show tangled)
   when (tangled > 0) $ mapM_ printTangled $ reverse tangledPaths
   putStrLn' $ "Skipped: " <> (show skipped)
+  mapM_ makeExecutable $ LT.scriptPaths archive tangleOpts.outDir -- (ref:f:tangle-makeExecutable)
   where
     f :: (Int, [OsPath], Int) -> (OsPath, Text) -> IO (Int, [OsPath], Int)
     f (tangled, tangledPaths, skipped) (path, contentToWrite) = do
@@ -1219,6 +1221,29 @@ tangle globalOpts tangleOpts archive = do
 Most of the heavy lifting around determining /what/ to tangle is done by
 [[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:expandRootBlocks][f:expandRootBlocks]]. We sort the paths so that the output is less confusing. Only
 tangled paths are printed, because otherwise the output can be overly verbose.
+
+After writing the files, [[f:tangle]] makes each file with a shebang line
+executable [[(f:tangle-makeExecutable)]] (see
+[[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:scriptPaths][f:scriptPaths]]). We do this for the files that were already there too. A file
+that an older version of Lilac tangled, or that someone copied without its
+mode, has the same contents, so we don't write it again. [[f:makeExecutable]] only
+changes the mode of a file that isn't executable yet. Changing the mode doesn't
+change the modification time of the file, so it doesn't make ~make~ rebuild
+anything.
+
+The ~directory~ package only lets us set the executable bit of the owner of the
+file. That is the bit that Git records, and the user who tangles a file owns it,
+so this is enough to run it, and to commit it as an executable file.
+
+#+name: f:makeExecutable
+#+begin_src haskell
+makeExecutable :: OsPath -> IO ()
+makeExecutable path = do
+  permissions <- D.getPermissions path
+  unless (D.executable permissions)
+    . D.setPermissions path
+    $ D.setOwnerExecutable True permissions
+#+end_src
 If any block cannot be expanded, we exit with the error before writing anything
 [[(f:tangle-expansion-error)]], so that we never write only some of the files.
 
@@ -2976,7 +3001,15 @@ import Relude
     (<>),
     (==),
   )
-import System.Directory (createDirectory, doesDirectoryExist, doesFileExist)
+import System.Directory
+  ( createDirectory,
+    doesDirectoryExist,
+    doesFileExist,
+    executable,
+    getPermissions,
+    setOwnerExecutable,
+    setPermissions,
+  )
 import System.Exit (ExitCode (ExitFailure, ExitSuccess))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -3009,6 +3042,7 @@ spec = around withProject $ do
 <<f:writeFooOrg>>
 <<data:helloBlock>>
 <<f:buildFoo>>
+<<f:isExecutable>>
 #+end_src
 
 ** Helpers
@@ -3086,6 +3120,15 @@ buildFoo :: FilePath -> IO ()
 buildFoo dir = do
   runInOk dir "lilac" ["compile", "index.org", "foo.org"]
   runInOk dir "lilac" ["archive", "index.lobj", "foo.lobj", "--out-file", "project.larc"]
+#+end_src
+
+[[f:isExecutable]] says whether the owner of a file may run it, which is what
+~lilac tangle~ sets for a file with a shebang line.
+
+#+name: f:isExecutable
+#+begin_src haskell
+isExecutable :: FilePath -> IO Bool
+isExecutable path = fmap executable $ getPermissions path
 #+end_src
 
 ** ~lilac init~
@@ -3196,6 +3239,18 @@ describe "lilac tangle" $ do
     (exitCode, output) <- runIn dir "lilac" ["tangle", "foo.lobj"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "\"foo.lobj\" is an object (from \"lilac compile\"), not an archive"
+  it "makes a file with a shebang executable" $ \dir -> do
+    writeFooOrg dir
+      $ helloBlock
+      <> "\n#+header: :tangle hello.sh\n#+header: :shebang #!/bin/sh\n#+begin_src sh\necho hello\n#+end_src\n"
+    buildFoo dir
+    runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
+    isExecutable (dir </> "hello.sh") `shouldReturn` True
+    isExecutable (dir </> "hello.txt") `shouldReturn` False
+    permissions <- getPermissions (dir </> "hello.sh")
+    setPermissions (dir </> "hello.sh") $ setOwnerExecutable False permissions
+    runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
+    isExecutable (dir </> "hello.sh") `shouldReturn` True
 #+end_src
 
 ** ~lilac weave~

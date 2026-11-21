@@ -1,4 +1,4 @@
-module Lilac.Tangle (expandRootBlocks) where
+module Lilac.Tangle (expandRootBlocks, scriptPaths) where
 
 import Data.Text qualified as T
 import Lilac.Types
@@ -25,6 +25,7 @@ import Relude
     first,
     fmap,
     foldlM,
+    isJust,
     mapM,
     maybe,
     not,
@@ -45,14 +46,22 @@ import System.OsPath qualified as P
 
 expandRootBlocks :: Archive -> OsPath -> Either String [(OsPath, Text)]
 expandRootBlocks archive outDir =
-  mapM (expandRootBlock archive) rootBlocks
-  where
-    rootBlocks =
-      [ (tPath, P.combine outDir tOsPath, gpath, b)
-      | (gpath, object) <- toPairs archive.objects,
-        (tPath, b) <- getTangledBlocks object.orgDoc.cells, --
-        Just tOsPath <- [P.encodeUtf $ T.unpack tPath]
-      ]
+  mapM (expandRootBlock archive) $ getRootBlocks archive outDir
+
+getRootBlocks :: Archive -> OsPath -> [(Text, OsPath, GPath, Block)]
+getRootBlocks archive outDir =
+  [ (tPath, P.combine outDir tOsPath, gpath, b)
+  | (gpath, object) <- toPairs archive.objects,
+    (tPath, b) <- getTangledBlocks object.orgDoc.cells, --
+    Just tOsPath <- [P.encodeUtf $ T.unpack tPath]
+  ]
+
+scriptPaths :: Archive -> OsPath -> [OsPath]
+scriptPaths archive outDir =
+  [ tanglePath
+  | (_, tanglePath, _, b) <- getRootBlocks archive outDir,
+    isJust $ lookup "shebang" b.meta
+  ]
 
 expandRootBlock :: Archive -> (Text, OsPath, GPath, Block) -> Either String (OsPath, Text)
 expandRootBlock archive (tPath, tanglePath, gpath, rootBlock) = do

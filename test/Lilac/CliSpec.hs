@@ -23,7 +23,15 @@ import Relude
     (<>),
     (==),
   )
-import System.Directory (createDirectory, doesDirectoryExist, doesFileExist)
+import System.Directory
+  ( createDirectory,
+    doesDirectoryExist,
+    doesFileExist,
+    executable,
+    getPermissions,
+    setOwnerExecutable,
+    setPermissions,
+  )
 import System.Exit (ExitCode (ExitFailure, ExitSuccess))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -118,6 +126,18 @@ spec = around withProject $ do
       (exitCode, output) <- runIn dir "lilac" ["tangle", "foo.lobj"]
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "\"foo.lobj\" is an object (from \"lilac compile\"), not an archive"
+    it "makes a file with a shebang executable" $ \dir -> do
+      writeFooOrg dir
+        $ helloBlock
+        <> "\n#+header: :tangle hello.sh\n#+header: :shebang #!/bin/sh\n#+begin_src sh\necho hello\n#+end_src\n"
+      buildFoo dir
+      runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
+      isExecutable (dir </> "hello.sh") `shouldReturn` True
+      isExecutable (dir </> "hello.txt") `shouldReturn` False
+      permissions <- getPermissions (dir </> "hello.sh")
+      setPermissions (dir </> "hello.sh") $ setOwnerExecutable False permissions
+      runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
+      isExecutable (dir </> "hello.sh") `shouldReturn` True
 
   describe "lilac weave" $ do
     it "writes a page for each document" $ \dir -> do
@@ -254,3 +274,6 @@ buildFoo :: FilePath -> IO ()
 buildFoo dir = do
   runInOk dir "lilac" ["compile", "index.org", "foo.org"]
   runInOk dir "lilac" ["archive", "index.lobj", "foo.lobj", "--out-file", "project.larc"]
+
+isExecutable :: FilePath -> IO Bool
+isExecutable path = fmap executable $ getPermissions path

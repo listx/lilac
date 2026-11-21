@@ -21,7 +21,7 @@ broken links, no cycles) are handled in [[id:b9c034c1-5499-44e6-855c-6c16e1693cb
 #+name: module:Lilac.Tangle
 #+header: :tangle src/Lilac/Tangle.hs
 #+begin_src haskell
-module Lilac.Tangle (expandRootBlocks) where
+module Lilac.Tangle (expandRootBlocks, scriptPaths) where
 
 import Data.Text qualified as T
 import Lilac.Types
@@ -48,6 +48,7 @@ import Relude
     first,
     fmap,
     foldlM,
+    isJust,
     mapM,
     maybe,
     not,
@@ -67,6 +68,8 @@ import System.OsPath (OsPath)
 import System.OsPath qualified as P
 
 <<f:expandRootBlocks>>
+<<f:getRootBlocks>>
+<<f:scriptPaths>>
 <<f:expandRootBlock>>
 <<f:expandBlock>>
 <<f:getPrefix>>
@@ -110,18 +113,22 @@ fail (see [[f:expandBlock]]). In that case, we get the first error instead.
 #+begin_src haskell
 expandRootBlocks :: Archive -> OsPath -> Either String [(OsPath, Text)]
 expandRootBlocks archive outDir =
-  mapM (expandRootBlock archive) rootBlocks
-  where
-    rootBlocks =
-      [ (tPath, P.combine outDir tOsPath, gpath, b)
-      | (gpath, object) <- toPairs archive.objects,
-        (tPath, b) <- getTangledBlocks object.orgDoc.cells, -- (ref:f:expandRootBlocks-getRootBlock)
-        Just tOsPath <- [P.encodeUtf $ T.unpack tPath]
-      ]
+  mapM (expandRootBlock archive) $ getRootBlocks archive outDir
 #+end_src
 
-[[f:expandRootBlocks]] is mainly concerned with collecting all of the root blocks
-first [[(f:expandRootBlocks-getRootBlock)]] before handing them off to
+#+name: f:getRootBlocks
+#+begin_src haskell
+getRootBlocks :: Archive -> OsPath -> [(Text, OsPath, GPath, Block)]
+getRootBlocks archive outDir =
+  [ (tPath, P.combine outDir tOsPath, gpath, b)
+  | (gpath, object) <- toPairs archive.objects,
+    (tPath, b) <- getTangledBlocks object.orgDoc.cells, -- (ref:f:getRootBlocks-getTangledBlocks)
+    Just tOsPath <- [P.encodeUtf $ T.unpack tPath]
+  ]
+#+end_src
+
+[[f:expandRootBlocks]] collects all of the root blocks first with [[f:getRootBlocks]]
+[[(f:getRootBlocks-getTangledBlocks)]] before handing them off to
 [[f:expandRootBlock]] for the actual block expansions (where "expansion" just means
 converting any Noweb links we find with the actual contents of that linked
 block). We go over the cells of each object to find them, so that we get each
@@ -159,6 +166,23 @@ expandRootBlock archive (tPath, tanglePath, gpath, rootBlock) = do
 We add a special shebang line at the beginning of the file
 [[(f:expandRootBlock-maybeAddShebang)]], if one was specified using the ~:shebang~
 header. See [[id:caa38bf7-52ae-4246-8be0-8b2c9e58ccc2::unit-test.sh][unit-test.sh]] for an example.
+
+A file with a shebang line is a script, which is only useful if it can be run.
+So, as Orgmode does, ~lilac tangle~ makes it executable (see
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeExecutable][f:makeExecutable]]). [[f:scriptPaths]] lists these files. We look for the
+~:shebang~ header, and not for a file that starts with ~#!~, because a file can
+start with ~#!~ without being a script, such as an ~.envrc~ that only has a
+shebang line so that editors know its language.
+
+#+name: f:scriptPaths
+#+begin_src haskell
+scriptPaths :: Archive -> OsPath -> [OsPath]
+scriptPaths archive outDir =
+  [ tanglePath
+  | (_, tanglePath, _, b) <- getRootBlocks archive outDir,
+    isJust $ lookup "shebang" b.meta
+  ]
+#+end_src
 
 Every line of the file ends with a newline, including the last one, so a file
 ends with a newline even though the body of a block doesn't.

@@ -743,6 +743,7 @@ tangle globalOpts tangleOpts archive = do
   putStrLn' $ "Tangled: " <> (show tangled)
   when (tangled > 0) $ mapM_ printTangled $ reverse tangledPaths
   putStrLn' $ "Skipped: " <> (show skipped)
+  mapM_ makeExecutable $ LT.scriptPaths archive tangleOpts.outDir --
   where
     f :: (Int, [OsPath], Int) -> (OsPath, Text) -> IO (Int, [OsPath], Int)
     f (tangled, tangledPaths, skipped) (path, contentToWrite) = do
@@ -763,6 +764,13 @@ tangle globalOpts tangleOpts archive = do
       if globalOpts.color
         then putStrLnColor boldWhite
         else putStrLn
+
+makeExecutable :: OsPath -> IO ()
+makeExecutable path = do
+  permissions <- D.getPermissions path
+  unless (D.executable permissions)
+    . D.setPermissions path
+    $ D.setOwnerExecutable True permissions
 
 lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
 lilacWeave globalOpts weaveOpts = do
