@@ -709,3 +709,14 @@ After the fix, the message for the style is ~could not parse the CSL style
 "info", ...}~. The part after ~CiteprocXMLError:~ is the text of the XML library
 that Citeproc uses, and still has some Haskell in it. But it says what went
 wrong.
+
+*** DONE weave: give the size of a figure in a way that HTML allows
+
+We found this while fixing the glossary item above, when we ran the Nu HTML
+Checker on our own site. The ~#+width:~ and ~#+height:~ of a figure go into the
+~width~ and ~height~ attributes of its ~<img>~ as they are. But [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf][parse.org]] says
+that they can be a percentage, and our own figure there has ~#+width: 50%~. We
+weave it as ~width="50%"~. These attributes only take a number of pixels,
+so the page is not valid HTML. Browsers still read the percentage, but other
+tools may not. Give a size that isn't a plain number with the ~style~ attribute
+instead.

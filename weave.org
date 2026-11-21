@@ -304,6 +304,7 @@ import Lucid
     script_,
     span_,
     src_,
+    style_,
     sup_,
     table_,
     target_,
@@ -4347,18 +4348,55 @@ weaveFigure lci figure = do
       <> ( catMaybes
              $ map
                (\(attr, metaKey) -> attr <$> lookup metaKey figure.meta)
-               [ (width_, "width"),
-                 (height_, "height"),
-                 (title_, "name")
+               [ (title_, "name")
                ]
          )
+      <> sizeAttrs -- (ref:f:weaveFigure-size)
       <> altAttr -- (ref:f:weaveFigure-alt)
   where
+    sizes =
+      [ (key, value)
+      | key <- ["width", "height"],
+        Just value <- [lookup key figure.meta]
+      ]
+    isPixels value = not (T.null value) && T.all isDigit value
+    sizeAttrs =
+      [ (if key == "width" then width_ else height_) value
+      | (key, value) <- sizes,
+        isPixels value
+      ]
+        <> case [key <> ": " <> value | (key, value) <- sizes, not $ isPixels value] of
+          [] -> []
+          styles -> [style_ $ T.intercalate "; " styles]
     linkAnchor = getLinkAnchor Nothing $ CFigure figure
     altText = getProseContents figure.caption
     altAttr
       | T.null altText = []
       | otherwise = [alt_ altText]
+#+end_src
+
+The ~width~ and ~height~ attributes of an ~<img>~ only take a number of pixels,
+such as ~40~, but the ~#+width:~ and ~#+height:~ of a figure can also be a
+percentage, such as ~50%~ (see [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Figure][data:Figure]]). So we only use the attributes
+for a plain number. We give any other size, such as ~50%~ or ~3em~, as CSS in the
+~style~ attribute [[(f:weaveFigure-size)]], which takes any CSS length. Browsers read
+~width="50%"~ too, but it is not valid HTML. [[t:0300-weave-figure-size]] checks
+both kinds.
+
+#+name: ti:0300-weave-figure-size
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-figure-size
+#+begin_src org
+,#+type: figure
+,#+width: 50%
+,#+height: 40
+[[file:bib.json]]
+#+end_src
+
+#+name: t:0300-weave-figure-size
+#+begin_src haskell
+weaveExpect
+  "0300-weave-figure-size"
+  ["height=\"40\" style=\"width: 50%\""]
 #+end_src
 
 The ~alt~ text of the image [[(f:weaveFigure-alt)]] is the plain text of the parsed
@@ -8538,6 +8576,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-table-no-head>>
 <<t:0300-weave-table-two-head-rows>>
 <<t:0300-weave-figure-alt>>
+<<t:0300-weave-figure-size>>
 <<t:0300-weave-id-link-without-description>>
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>

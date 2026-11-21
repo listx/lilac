@@ -191,6 +191,10 @@ spec = do
     ["alt=\"A bold link.\""]
 
   weaveExpect
+    "0300-weave-figure-size"
+    ["height=\"40\" style=\"width: 50%\""]
+
+  weaveExpect
     "0300-weave-id-link-without-description"
     [ "<a href=\"#top\" class=\"internal-link\" id=\"linkNumber-1\">The document</a>",
       "<span class=\"bold\">The heading</span></a>"

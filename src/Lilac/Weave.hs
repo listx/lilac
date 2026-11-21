@@ -255,6 +255,7 @@ import Lucid
     script_,
     span_,
     src_,
+    style_,
     sup_,
     table_,
     target_,
@@ -1217,13 +1218,26 @@ weaveFigure lci figure = do
       <> ( catMaybes
              $ map
                (\(attr, metaKey) -> attr <$> lookup metaKey figure.meta)
-               [ (width_, "width"),
-                 (height_, "height"),
-                 (title_, "name")
+               [ (title_, "name")
                ]
          )
+      <> sizeAttrs --
       <> altAttr --
   where
+    sizes =
+      [ (key, value)
+      | key <- ["width", "height"],
+        Just value <- [lookup key figure.meta]
+      ]
+    isPixels value = not (T.null value) && T.all isDigit value
+    sizeAttrs =
+      [ (if key == "width" then width_ else height_) value
+      | (key, value) <- sizes,
+        isPixels value
+      ]
+        <> case [key <> ": " <> value | (key, value) <- sizes, not $ isPixels value] of
+          [] -> []
+          styles -> [style_ $ T.intercalate "; " styles]
     linkAnchor = getLinkAnchor Nothing $ CFigure figure
     altText = getProseContents figure.caption
     altAttr
