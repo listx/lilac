@@ -191,6 +191,12 @@ spec = do
     ["alt=\"A bold link.\""]
 
   weaveExpect
+    "0300-weave-id-link-without-description"
+    [ "<a href=\"#top\" class=\"internal-link\" id=\"linkNumber-1\">The document</a>",
+      "<span class=\"bold\">The heading</span></a>"
+    ]
+
+  weaveExpect
     "0300-weave-footnote-anchor"
     [ "href=\"#footnote-a_20b\"",
       "id=\"footnote-a_20b\""

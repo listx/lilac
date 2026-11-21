@@ -1158,7 +1158,24 @@ weaveLinkDisplayName link = do
                       [stext (T.show num) [Bold]] --
             | otherwise ->
                 [stext "weaveLink error (line label display name)" []]
+          LinkTargetOid linkOid
+            | T.null linkOid.name,
+              [implicitName] <- link.name,
+              implicitName.body == "id:" <> T.show linkOid.oid, --
+              Just title <- getOidTitle linkOid ->
+                [StyledText {body = title, style = implicitName.style}]
           _ -> link.name --
+      getOidTitle :: LinkOid -> Maybe Text
+      getOidTitle linkOid = do
+        gci <- lookup linkOid weaveConf.archive.symbols
+        if gci.unGCI < 0
+          then do
+            objPath <- gciToObjPath weaveConf.archive gci
+            obj <- lookup objPath weaveConf.archive.objects
+            lookup "title" obj.orgDoc.meta --
+          else case gciToObjCell weaveConf.archive gci of
+            Just (_, CHeading heading) -> Just $ getHeadingText heading --
+            _ -> Nothing
       extractStyledText :: Prose -> [StyledText]
       extractStyledText prose = reverse $ foldl' f [] prose.unProse
         where

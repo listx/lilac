@@ -2719,6 +2719,19 @@ current document), we just use the line label number
 external blocks, we also weave the name of that external block
 [[(f:weaveLinkDisplayName-name-of-block)]].
 
+A link to a document or a heading without a description, such as
+~[[id:UUID]]~, gets ~id:UUID~ as its name from the parser (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:oidLinkParser][f:oidLinkParser]]), which means nothing to a reader. So when the name is exactly
+that [[(f:weaveLinkDisplayName-implicit)]], we show the title of the document
+[[(f:weaveLinkDisplayName-title)]] or the text of the heading
+[[(f:weaveLinkDisplayName-heading)]] instead, as Orgmode does for a heading. The
+name keeps the style of the text around the link. A document without a
+~#+title:~ keeps the ~id:UUID~, because its page has no title either (only
+~Untitled~). We leave the parser alone, because the name of the link is also used
+elsewhere, such as in the ~id~ of a heading that has the link in it, and when we
+turn the link back into Org syntax ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:unparseLink][f:unparseLink]]). See
+[[t:0300-weave-id-link-without-description]].
+
 #+name: f:weaveLinkDisplayName
 #+begin_src haskell
 weaveLinkDisplayName :: Link -> HtmlWeaver [StyledText]
@@ -2751,13 +2764,52 @@ weaveLinkDisplayName link = do
                       [stext (T.show num) [Bold]] -- (ref:f:weaveLinkDisplayName-internal-line-label)
             | otherwise ->
                 [stext "weaveLink error (line label display name)" []]
+          LinkTargetOid linkOid
+            | T.null linkOid.name,
+              [implicitName] <- link.name,
+              implicitName.body == "id:" <> T.show linkOid.oid, -- (ref:f:weaveLinkDisplayName-implicit)
+              Just title <- getOidTitle linkOid ->
+                [StyledText {body = title, style = implicitName.style}]
           _ -> link.name -- (ref:f:weaveLinkDisplayName-link-name)
+      getOidTitle :: LinkOid -> Maybe Text
+      getOidTitle linkOid = do
+        gci <- lookup linkOid weaveConf.archive.symbols
+        if gci.unGCI < 0
+          then do
+            objPath <- gciToObjPath weaveConf.archive gci
+            obj <- lookup objPath weaveConf.archive.objects
+            lookup "title" obj.orgDoc.meta -- (ref:f:weaveLinkDisplayName-title)
+          else case gciToObjCell weaveConf.archive gci of
+            Just (_, CHeading heading) -> Just $ getHeadingText heading -- (ref:f:weaveLinkDisplayName-heading)
+            _ -> Nothing
       extractStyledText :: Prose -> [StyledText]
       extractStyledText prose = reverse $ foldl' f [] prose.unProse
         where
           f acc (PTokenStyledText styledText) = styledText : acc
           f acc _ = acc
   pure displayName
+#+end_src
+
+#+name: ti:0300-weave-id-link-without-description
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-id-link-without-description
+#+begin_src org
+,#+title: The document
+
+See [[id:00000000-0000-0000-0000-000000000000]] and *[[id:9d1e3c1a-62a5-4a8e-8a51-3f0a6c2b7e11]]*.
+
+,* The heading
+:PROPERTIES:
+:ID:       9d1e3c1a-62a5-4a8e-8a51-3f0a6c2b7e11
+:END:
+#+end_src
+
+#+name: t:0300-weave-id-link-without-description
+#+begin_src haskell
+weaveExpect
+  "0300-weave-id-link-without-description"
+  [ "<a href=\"#top\" class=\"internal-link\" id=\"linkNumber-1\">The document</a>",
+    "<span class=\"bold\">The heading</span></a>"
+  ]
 #+end_src
 
 Now let's look at how we get link targets with [[f:weaveLinkTarget]].
@@ -8462,6 +8514,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-table-no-head>>
 <<t:0300-weave-table-two-head-rows>>
 <<t:0300-weave-figure-alt>>
+<<t:0300-weave-id-link-without-description>>
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>
 <<t:0300-weave-glossary-ids>>
