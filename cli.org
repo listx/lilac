@@ -218,6 +218,7 @@ import Relude
     sort,
     stderr,
     stdout,
+    take,
     takeMVar,
     toList,
     toString,
@@ -273,6 +274,7 @@ import Toml.Schema
 <<f:lilacTangle>>
 <<f:tangle>>
 <<f:lilacWeave>>
+<<f:copyFigureImages>>
 <<f:weavePage>>
 <<f:lilacJs>>
 <<f:lilacServe>>
@@ -1613,6 +1615,7 @@ lilacWeave globalOpts weaveOpts = do
       forM_ pages $ \(_, outPath, html) -> do
         existing <- LU.readFileRobustly outPath
         when (existing /= html) $ LU.writeFileRobustly outPath html -- (ref:f:lilacWeave-write-if-changed)
+      copyFigureImages outDir archive -- (ref:f:lilacWeave-copyFigureImages)
       putStrLn "Finished weaving."
 #+end_src
 
@@ -1627,6 +1630,40 @@ Like [[f:tangle]], [[f:lilacWeave]] only writes a page if its HTML differs from 
 already on disk [[(f:lilacWeave-write-if-changed)]]. Most of the pages stay the same
 after an edit to one document. If we rewrote them anyway, ~lilac serve~ would
 reload every open page after every ~make weave~, whether it changed or not.
+
+After the pages, [[f:lilacWeave]] copies the images of figures into ~--out-dir~
+[[(f:lilacWeave-copyFigureImages)]], because a page only shows an image that is
+next to it in the site. [[f:copyFigureImages]] gets the images of each page from
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:figureImages][f:figureImages]], which says where the browser looks for them. Sometimes the
+browser would look for an image above ~--out-dir~, because the figure points
+above the directory where ~lilac archive~ ran. We can't put the image there, so
+we only warn about it [[(f:copyFigureImages-outside)]]. If ~--out-dir~ is the
+project itself, the image is already in its place, and we leave it alone
+[[(f:copyFigureImages-same)]]. As with pages, we only write an image if it changed
+(see [[f:copyFileIfChanged]]).
+
+#+name: f:copyFigureImages
+#+begin_src haskell
+copyFigureImages :: OsPath -> Archive -> IO ()
+copyFigureImages outDir archive =
+  forM_ (M.toList archive.objects) $ \(objPath, obj) ->
+    forM_ (LW.figureImages objPath obj) $ \(source, sitePath) ->
+      if isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."]
+        then
+          T.hPutStrLn stderr -- (ref:f:copyFigureImages-outside)
+            . T.pack
+            $ "warning: "
+            <> decodeGPath objPath
+            <> ": the image "
+            <> show source
+            <> " of a figure is outside of the current directory, so it can't be copied into --out-dir"
+        else do
+          sourcePath <- P.encodeUtf source
+          destPath <- P.combine outDir <$> P.encodeUtf sitePath
+          same <-
+            (==) <$> D.canonicalizePath sourcePath <*> D.canonicalizePath destPath
+          unless same $ LU.copyFileIfChanged sourcePath destPath -- (ref:f:copyFigureImages-same)
+#+end_src
 
 [[f:lilacWeave]] also checks whether there is a ~favicon.png~ in ~--out-dir~
 [[(f:lilacWeave-hasFavicon)]], because the pages only link to one that exists (see
@@ -2748,6 +2785,7 @@ module Lilac.Util
     readFileOrDie,
     readFileRobustly,
     writeFileRobustly,
+    copyFileIfChanged,
   )
 where
 
@@ -2759,11 +2797,14 @@ import Relude
     Either (Left, Right),
     FilePath,
     IO,
+    Maybe (Just, Nothing),
     Text,
     otherwise,
     pure,
     show,
+    when,
     ($),
+    (/=),
     (<$>),
     (<>),
     (==),
@@ -2779,6 +2820,7 @@ import System.OsPath qualified as P
 <<f:readFileOrDie>>
 <<f:readFileRobustly>>
 <<f:writeFileRobustly>>
+<<f:copyFileIfChanged>>
 #+end_src
 
 [[f:readFrom]] reads a path from the given prefix, and returns a =Text=.
@@ -2854,6 +2896,31 @@ writeFileRobustly path contentToWrite = do
   where
     writeHandler :: IOError -> IO ()
     writeHandler e = die $ "could not write " <> show path <> ": " <> show e
+#+end_src
+
+[[f:copyFileIfChanged]] copies a file that isn't text, such as the image of a
+figure (see [[f:copyFigureImages]]). It only writes the copy if its bytes differ
+from the file that is already there [[(f:copyFileIfChanged-compare)]], for the same
+reasons that [[f:lilacWeave]] only writes the pages that changed. The source has
+to be there, so we fail if we can't read it.
+
+#+name: f:copyFileIfChanged
+#+begin_src haskell
+copyFileIfChanged :: OsPath -> OsPath -> IO ()
+copyFileIfChanged source dest = do
+  bytes <- catch (P.IO.readFile' source) readHandler
+  existing <- catch (Just <$> P.IO.readFile' dest) absentHandler
+  let changed = existing /= Just bytes -- (ref:f:copyFileIfChanged-compare)
+  when changed $ do
+    D.createDirectoryIfMissing True $ P.takeDirectory dest
+    catch (P.IO.writeFile' dest bytes) writeHandler
+  where
+    readHandler :: IOError -> IO ByteString
+    readHandler e = die $ "could not read " <> show source <> ": " <> show e
+    absentHandler :: IOError -> IO (Maybe ByteString)
+    absentHandler _ = pure Nothing
+    writeHandler :: IOError -> IO ()
+    writeHandler e = die $ "could not write " <> show dest <> ": " <> show e
 #+end_src
 
 * Tests
@@ -3182,6 +3249,15 @@ describe "lilac weave" $ do
     runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "repo"]
     repo <- readFileBS (dir </> "repo" </> "foo.html")
     (decodeUtf8 repo :: String) `shouldContain` "href=\"https://example.com/repo/Makefile\""
+  it "copies the images of figures into --out-dir" $ \dir -> do
+    createDirectory (dir </> "img")
+    writeFileText (dir </> "img" </> "a.svg") "<svg/>"
+    writeFooOrg dir "#+caption: A.\n#+type: figure\n[[file:img/a.svg]]\n"
+    buildFoo dir
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+    readFileBS (dir </> "out" </> "img" </> "a.svg") `shouldReturn` "<svg/>"
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "."]
+    readFileBS (dir </> "img" </> "a.svg") `shouldReturn` "<svg/>"
 #+end_src
 
 ** ~lilac lint~

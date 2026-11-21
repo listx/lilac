@@ -3,6 +3,7 @@ module Lilac.Util
     readFileOrDie,
     readFileRobustly,
     writeFileRobustly,
+    copyFileIfChanged,
   )
 where
 
@@ -14,11 +15,14 @@ import Relude
     Either (Left, Right),
     FilePath,
     IO,
+    Maybe (Just, Nothing),
     Text,
     otherwise,
     pure,
     show,
+    when,
     ($),
+    (/=),
     (<$>),
     (<>),
     (==),
@@ -64,3 +68,19 @@ writeFileRobustly path contentToWrite = do
   where
     writeHandler :: IOError -> IO ()
     writeHandler e = die $ "could not write " <> show path <> ": " <> show e
+
+copyFileIfChanged :: OsPath -> OsPath -> IO ()
+copyFileIfChanged source dest = do
+  bytes <- catch (P.IO.readFile' source) readHandler
+  existing <- catch (Just <$> P.IO.readFile' dest) absentHandler
+  let changed = existing /= Just bytes --
+  when changed $ do
+    D.createDirectoryIfMissing True $ P.takeDirectory dest
+    catch (P.IO.writeFile' dest bytes) writeHandler
+  where
+    readHandler :: IOError -> IO ByteString
+    readHandler e = die $ "could not read " <> show source <> ": " <> show e
+    absentHandler :: IOError -> IO (Maybe ByteString)
+    absentHandler _ = pure Nothing
+    writeHandler :: IOError -> IO ()
+    writeHandler e = die $ "could not write " <> show dest <> ": " <> show e

@@ -166,6 +166,15 @@ spec = around withProject $ do
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "repo"]
       repo <- readFileBS (dir </> "repo" </> "foo.html")
       (decodeUtf8 repo :: String) `shouldContain` "href=\"https://example.com/repo/Makefile\""
+    it "copies the images of figures into --out-dir" $ \dir -> do
+      createDirectory (dir </> "img")
+      writeFileText (dir </> "img" </> "a.svg") "<svg/>"
+      writeFooOrg dir "#+caption: A.\n#+type: figure\n[[file:img/a.svg]]\n"
+      buildFoo dir
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      readFileBS (dir </> "out" </> "img" </> "a.svg") `shouldReturn` "<svg/>"
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "."]
+      readFileBS (dir </> "img" </> "a.svg") `shouldReturn` "<svg/>"
 
   describe "lilac lint" $ do
     it "passes when Git tracks every tangled file" $ \dir -> do

@@ -1,6 +1,7 @@
 module Lilac.Weave
   ( citationWarnings,
     encodeHtmlIdPart,
+    figureImages,
     findDuplicateHtmlIds,
     isGtocAncestor,
     prepareCitations,
@@ -58,6 +59,7 @@ import Lilac.Parse
     compressStyledText,
     isNumericText,
     maskToStyles,
+    normaliseTanglePath,
     styleMaskFrom,
     tableHorizontalLine,
     unparseLink,
@@ -1210,6 +1212,15 @@ weaveFigure lci figure = do
     altAttr
       | T.null altText = []
       | otherwise = [alt_ altText]
+
+figureImages :: GPath -> Object -> [(FilePath, FilePath)]
+figureImages objPath obj =
+  [ (normalise $ objDir </> path, normaliseTanglePath $ objDir </> path)
+  | CFigure figure <- obj.orgDoc.cells,
+    LinkTargetFilePath path <- [figure.link.target]
+  ]
+  where
+    objDir = takeDirectory $ decodeGPath objPath
 
 weaveMathFragmentStandalone :: LCI -> MathFragment -> HtmlWeaver ()
 weaveMathFragmentStandalone lci mathFragment = do

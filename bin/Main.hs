@@ -198,6 +198,7 @@ import Relude
     sort,
     stderr,
     stdout,
+    take,
     takeMVar,
     toList,
     toString,
@@ -821,7 +822,28 @@ lilacWeave globalOpts weaveOpts = do
       forM_ pages $ \(_, outPath, html) -> do
         existing <- LU.readFileRobustly outPath
         when (existing /= html) $ LU.writeFileRobustly outPath html --
+      copyFigureImages outDir archive --
       putStrLn "Finished weaving."
+
+copyFigureImages :: OsPath -> Archive -> IO ()
+copyFigureImages outDir archive =
+  forM_ (M.toList archive.objects) $ \(objPath, obj) ->
+    forM_ (LW.figureImages objPath obj) $ \(source, sitePath) ->
+      if isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."]
+        then
+          T.hPutStrLn stderr --
+            . T.pack
+            $ "warning: "
+            <> decodeGPath objPath
+            <> ": the image "
+            <> show source
+            <> " of a figure is outside of the current directory, so it can't be copied into --out-dir"
+        else do
+          sourcePath <- P.encodeUtf source
+          destPath <- P.combine outDir <$> P.encodeUtf sitePath
+          same <-
+            (==) <$> D.canonicalizePath sourcePath <*> D.canonicalizePath destPath
+          unless same $ LU.copyFileIfChanged sourcePath destPath --
 
 weavePage ::
   ProjectConf ->

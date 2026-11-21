@@ -10,6 +10,7 @@ module Lilac.Parse
     isLineLabel,
     isNumericText,
     maskToStyles,
+    normaliseTanglePath,
     normalizeInput,
     orgDocParser,
     parseOrgDoc,

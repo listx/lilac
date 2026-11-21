@@ -50,6 +50,7 @@ This module is responsible for generating the HTML from a [[id:25827c17-2015-434
 module Lilac.Weave
   ( citationWarnings,
     encodeHtmlIdPart,
+    figureImages,
     findDuplicateHtmlIds,
     isGtocAncestor,
     prepareCitations,
@@ -107,6 +108,7 @@ import Lilac.Parse
     compressStyledText,
     isNumericText,
     maskToStyles,
+    normaliseTanglePath,
     styleMaskFrom,
     tableHorizontalLine,
     unparseLink,
@@ -466,6 +468,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:getExternalRelPath>>
 <<f:showBrokenLink>>
 <<f:weaveFigure>>
+<<f:figureImages>>
 <<f:weaveMathFragmentStandalone>>
 <<f:weaveMathFragmentInline>>
 <<f:weaveTable>>
@@ -2938,8 +2941,8 @@ Links to HTML files keep going to the file next to the page
 [[(f:weaveFileLinkTarget-html)]], because such a file is a page of the site that
 Lilac didn't make (see [[f:isExternalLink]]), and the repository would only show
 its source. The images of figures don't go through here at all, because
-[[f:weaveFigure]] needs the image itself, which is copied into the site with the
-pages.
+[[f:weaveFigure]] needs the image itself, which ~lilac weave~ copies into the site
+(see [[f:figureImages]]).
 
 #+name: f:weaveFileLinkTarget
 #+begin_src haskell
@@ -4329,6 +4332,30 @@ A figure:
 weaveExpect
   "0300-weave-figure-alt"
   ["alt=\"A bold link.\""]
+#+end_src
+
+The ~src~ of the image is its path from the Org file, so the browser looks for the
+image relative to the page, at the same place under ~--out-dir~ as it is in the
+project. When ~--out-dir~ is not the project itself, as with the ~site~
+directory of a project made by ~lilac init~, nothing else puts it there. So
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] copies the image of each figure there (see
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:copyFigureImages][f:copyFigureImages]]). [[f:figureImages]] lists these images, each with the path
+to read it from (from where ~lilac archive~ ran), and the path where the browser
+will look for it (relative to ~--out-dir~). The browser collapses each ~..~ in
+the ~src~ with the directory before it, without looking at the filesystem, so we
+do the same with [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:normaliseTanglePath][f:normaliseTanglePath]]. We leave images from the web
+(~https:~ links) alone.
+
+#+name: f:figureImages
+#+begin_src haskell
+figureImages :: GPath -> Object -> [(FilePath, FilePath)]
+figureImages objPath obj =
+  [ (normalise $ objDir </> path, normaliseTanglePath $ objDir </> path)
+  | CFigure figure <- obj.orgDoc.cells,
+    LinkTargetFilePath path <- [figure.link.target]
+  ]
+  where
+    objDir = takeDirectory $ decodeGPath objPath
 #+end_src
 
 ** CSS
