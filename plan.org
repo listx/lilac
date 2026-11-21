@@ -258,8 +258,9 @@ The items are grouped by kind, and the groups come roughly in order of severity.
 We did a follow-up audit after we fixed them. Its findings are under
 [[id:326d4c9d-56c8-4a0c-b34b-98ae327a35ed][Follow-up audit]]. We did a third audit, of the syntax of prose, after that. Its
 findings are under [[id:02ca7821-fce3-47ed-aaf2-26356d25d6fe][Audit of prose syntax]]. A fourth audit, of blocks, tables, and
-errors, came last. Its findings are under [[id:ac364037-ab46-4175-8e22-f19943c7b5bd][Audit of blocks, tables, and errors]],
-at the end of this section.
+errors, came next; its findings are under [[id:ac364037-ab46-4175-8e22-f19943c7b5bd][Audit of blocks, tables, and errors]].
+A fifth audit, of whole projects, came last. Its findings are under
+[[id:3468ea6e-b9ee-4dcb-a53a-44301071bbf3][Audit of whole projects]], at the end of this section.
 
 ** Wrong output
 
@@ -620,3 +621,80 @@ and the body starts with ~\~~, as if copied from a terminal. Every line of the
 body is also indented by three spaces. So ~git log --oneline~ shows the whole
 first paragraph as part of the subject. It was not pushed yet, so we reworded
 it. This changed its hash, and the hashes of the commits after it.
+
+** Audit of whole projects
+:PROPERTIES:
+:ID:       3468ea6e-b9ee-4dcb-a53a-44301071bbf3
+:END:
+
+We did this audit on 2026-11-22, after we fixed all of the items above.
+~make tangle~, ~make test~ (342 examples), and ~make lint~ all pass.
+
+The earlier audits mostly looked at one document at a time. This one made small
+projects, with documents in subdirectories, figures, glossaries, citations,
+links between documents, and scripts, and took them through ~lilac compile~,
+~archive~, ~tangle~, ~weave~, ~lint~, and ~serve~ as an author would. It also ran
+HTML Tidy on the pages of our own site. We reproduced every item with a ~lilac~
+built from the commit that fixed the last of the items above. The exception is
+the item about ~lilac serve~, which we found by reading the script and the CSS,
+because it needs a browser to see. The items come
+roughly in order of severity.
+
+*** TODO weave: copy the images of figures into the site
+
+We weave the image of a figure as ~<img src="...">~, with the path from the Org
+file, relative to the page. But ~lilac weave~ doesn't copy the image into
+~--out-dir~, so with ~--out-dir site~ (which the ~Makefile~ of ~lilac init~
+uses) every figure is a broken image, and nothing says so. Our own ~Makefile~
+copies the ~image~ directory by hand, and [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7][weave.org]] says that the image "is
+copied into the site with the pages", though Lilac never does it. Copy the image
+of every figure (that is a file in the project) next to its page.
+
+*** TODO weave: name the document or heading of an ID link without a description
+
+When a link without a description, such as ~[[id:UUID]]~, points at a document or
+a heading, we weave it with the text ~id:UUID~. A reader sees a UUID that
+means nothing to them. Orgmode uses the text of the heading in that case. A link
+to a named block already shows the name, and a link to a line label shows the
+block and the line number. Show the title of the document, or the text of the
+heading.
+
+*** TODO tangle: make a file with a shebang executable
+
+A root block with ~:shebang~ is a script, but we tangle it as a file that can't
+be run (mode ~644~ under the usual ~umask~). So an author has to ~chmod +x~ it
+after the first tangle, and anyone who tangles into a fresh directory has to do
+it again. Orgmode makes such a file executable. Do the same, for everyone who may
+read the file.
+
+*** TODO serve: keep the scroll position of the page across a reload
+
+Before ~lilac serve~ reloads a page, its script saves the scroll positions of
+~nav.toc~, ~main~, and ~aside.sidebar~, and restores them after the reload. But
+~main~ doesn't scroll (the whole page does), and there is no ~aside.sidebar~. So
+the position in the page itself is not saved, and the site contents
+(~nav.gtoc~), which do scroll, aren't either. The page only stays in place if the
+browser restores it. Also, if the address of the page points at a part of it
+(after a click on a link to that part), the script of the page scrolls back to
+that part on load, when it is out of view. Save the scroll position of the
+window and of both tables of contents.
+
+*** TODO weave: give glossary terms markup that HTML allows
+
+We weave each term of a glossary as ~<div class="cell-idx"><div
+class="glossary-term"><dt>...</dt><dd>...</dd></div></div>~ inside a ~<dl>~. HTML
+lets a ~<dl>~ group its terms with one ~<div>~, but not with two, so a page with a
+glossary is not valid HTML, and tools such as screen readers may not see a list
+of terms. HTML Tidy reports 127 such terms on our own site. Use one ~<div>~ per
+term.
+
+*** TODO archive: say what is wrong with a bibliography or a style that can't be read
+
+A bibliography that isn't valid JSON fails with ~while parsing
+sub/bad.json:Unexpected end-of-input, expecting , or }~, without a space after
+the path. A CSL style that isn't valid XML is worse: ~while parsing
+sub/bad.csl:CiteprocXMLError "Expected end element for: Name {nameLocalName =
+\"info\", nameNamespace = Nothing, namePrefix = Nothing}, but received:
+EventEndDocument"~, which is how Haskell prints the error, not a message for
+people. Say what kind of file it is, put a space after the path, and print the
+message of Citeproc as text.
