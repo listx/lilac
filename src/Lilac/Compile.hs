@@ -1032,14 +1032,14 @@ getCitationStyle filePath = do
   p <- P.encodeUtf filePath
   input <- LU.readFileOrDie p
   case parseCitationStyle input of
-    Left errMsg -> die $ "while parsing " <> filePath <> ":" <> errMsg
+    Left errMsg -> die $ "could not parse the CSL style " <> show (normalise filePath) <> ": " <> errMsg
     Right style -> pure (input, style)
 
 parseCitationStyle :: Text -> Either String (CP.Style (CslJson Text))
 parseCitationStyle input = do
   result <- CP.parseStyle (\_ -> pure mempty) input
   case result of
-    Left citeprocError -> Left $ show citeprocError
+    Left citeprocError -> Left . T.unpack $ CP.prettyCiteprocError citeprocError --
     Right style -> Right style
 
 getBibliographies ::
@@ -1060,7 +1060,7 @@ getBibliography filePath = do
   p <- P.encodeUtf filePath
   input <- LU.readFileOrDie p
   case parseBibliography input of
-    Left errMsg -> die $ "while parsing " <> filePath <> ":" <> errMsg
+    Left errMsg -> die $ "could not parse the bibliography " <> show (normalise filePath) <> ": " <> errMsg
     Right references -> pure references
 
 parseBibliography :: Text -> Either String [CP.Reference (CslJson Text)]

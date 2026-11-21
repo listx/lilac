@@ -3167,7 +3167,7 @@ getCitationStyle filePath = do
   p <- P.encodeUtf filePath
   input <- LU.readFileOrDie p
   case parseCitationStyle input of
-    Left errMsg -> die $ "while parsing " <> filePath <> ":" <> errMsg
+    Left errMsg -> die $ "could not parse the CSL style " <> show (normalise filePath) <> ": " <> errMsg
     Right style -> pure (input, style)
 #+end_src
 
@@ -3181,9 +3181,13 @@ parseCitationStyle :: Text -> Either String (CP.Style (CslJson Text))
 parseCitationStyle input = do
   result <- CP.parseStyle (\_ -> pure mempty) input
   case result of
-    Left citeprocError -> Left $ show citeprocError
+    Left citeprocError -> Left . T.unpack $ CP.prettyCiteprocError citeprocError -- (ref:f:parseCitationStyle-pretty)
     Right style -> Right style
 #+end_src
+
+We print the error with ~prettyCiteprocError~ [[(f:parseCitationStyle-pretty)]],
+and not with ~show~. That would give the Haskell syntax of the error, with quotes
+around the message, and backslashes before the quotes in it.
 
 *** Read bibliography (JSON) files
 
@@ -3216,7 +3220,7 @@ getBibliography filePath = do
   p <- P.encodeUtf filePath
   input <- LU.readFileOrDie p
   case parseBibliography input of
-    Left errMsg -> die $ "while parsing " <> filePath <> ":" <> errMsg
+    Left errMsg -> die $ "could not parse the bibliography " <> show (normalise filePath) <> ": " <> errMsg
     Right references -> pure references
 #+end_src
 

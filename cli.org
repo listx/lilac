@@ -3215,6 +3215,23 @@ describe "lilac archive" $ do
       runIn dir "lilac" ["archive", "project.larc", "--out-file", "other.larc"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "\"project.larc\" is an archive (from \"lilac archive\"), not an object"
+  it "says what is wrong with a bibliography or a style" $ \dir -> do
+    writeFileText (dir </> "bad.json") "[{\"id\": \"a\""
+    writeFileText (dir </> "bad.csl") "<style><info>"
+    for_
+      [ ("#+bibliography: bad.json", "could not parse the bibliography \"bad.json\": "),
+        ("#+cite_export: csl bad.csl", "could not parse the CSL style \"bad.csl\": CiteprocXMLError: ")
+      ]
+      $ \(metaLine, message) -> do
+        writeFileText (dir </> "foo.org")
+          $ ":PROPERTIES:\n:ID:       5f0c3a8e-7d1b-4c2a-9e6f-0a1b2c3d4e5f\n:END:\n#+title: Foo\n"
+          <> metaLine
+          <> "\n\nSee [cite:@a].\n"
+        runInOk dir "lilac" ["compile", "index.org", "foo.org"]
+        (exitCode, output) <-
+          runIn dir "lilac" ["archive", "index.lobj", "foo.lobj", "--out-file", "project.larc"]
+        exitCode `shouldBe` ExitFailure 1
+        toString output `shouldContain` message
 #+end_src
 
 ** ~lilac tangle~
