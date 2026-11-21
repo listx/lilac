@@ -742,7 +742,7 @@ weaveListMarker =
     LGlossaryGroupStart -> "<dl>"
     LGlossaryGroupEnd -> "</dl>"
     LGlossaryItemStart -> "" --
-    LGlossaryItemEnd -> "</dd></div></div>" --
+    LGlossaryItemEnd -> "</dd></div>" --
 
 weaveBlock :: LCI -> Block -> HtmlWeaver ()
 weaveBlock lci block = do
@@ -1514,18 +1514,17 @@ weaveFootnoteBacklink lci = do
 
 weaveGlossaryTerm :: LCI -> GlossaryTerm -> HtmlWeaver ()
 weaveGlossaryTerm lci glossaryTerm = do
-  let openingDivs :: Text --
-      openingDivs =
+  let openingDiv :: Text --
+      openingDiv =
         T.concat
-          [ "<div id=\"c-",
-            T.show lci.unLCI,
-            "\" class=\"cell-idx\">",
-            "<div id=\"",
+          [ "<div id=\"",
             linkAnchor,
-            "\" class=\"glossary-term\">"
+            "\" class=\"glossary-term cell-idx\">"
           ]
-  toHtmlRaw openingDivs
-  dt_ [] $ do
+      cellId :: Text
+      cellId = "c-" <> T.show lci.unLCI --
+  toHtmlRaw openingDiv
+  dt_ [id_ cellId] $ do
     weaveProse glossaryTerm.term
   toHtmlRaw @Text "<dd>"
   a_ [href_ $ "#" <> linkAnchor, class_ "glossary-term-anchor"] $ do

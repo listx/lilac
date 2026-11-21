@@ -218,6 +218,12 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-glossary-term-markup"
+    [ "<dl><div id=\"glossary-c-1-Widget\" class=\"glossary-term cell-idx\"><dt id=\"c-1\">Widget</dt><dd>",
+      "A thing.</dd></div></dl>"
+    ]
+
+  weaveExpect
     "0300-weave-toc-ids"
     [ "<div class=\"toc-entry\"><span class=\"toc-counter\">1</span><a href=\"#h-1-See-x\">See x</a></div>",
       "<a href=\"#b-x\" class=\"internal-link\" id=\"linkNumber-"

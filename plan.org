@@ -634,11 +634,13 @@ The earlier audits mostly looked at one document at a time. This one made small
 projects, with documents in subdirectories, figures, glossaries, citations,
 links between documents, and scripts, and took them through ~lilac compile~,
 ~archive~, ~tangle~, ~weave~, ~lint~, and ~serve~ as an author would. It also ran
-HTML Tidy on the pages of our own site. We reproduced every item with a ~lilac~
-built from the commit that fixed the last of the items above. The exception is
-the item about ~lilac serve~, which we found by reading the script and the CSS,
-because it needs a browser to see. The items come
-roughly in order of severity.
+the Nu HTML Checker (~vnu~) on the pages of our own site. HTML Tidy 5.8 is too
+old for this, because it doesn't know that a ~<dl>~ can group its terms with a
+~<div>~. We reproduced every item with a ~lilac~ built from the commit that fixed
+the last of the items above. The exception is the item about ~lilac serve~,
+which we found by reading the script and the CSS, and only tried in a browser
+when we fixed it. The items come roughly in order
+of severity.
 
 *** DONE weave: copy the images of figures into the site
 
@@ -682,14 +684,14 @@ by itself. It even does this when the address points at a part of the page. So
 the old script worked there in spite of this. The fix makes the script save what scrolls,
 so that it doesn't depend on the browser.
 
-*** TODO weave: give glossary terms markup that HTML allows
+*** DONE weave: give glossary terms markup that HTML allows
 
 We weave each term of a glossary as ~<div class="cell-idx"><div
 class="glossary-term"><dt>...</dt><dd>...</dd></div></div>~ inside a ~<dl>~. HTML
 lets a ~<dl>~ group its terms with one ~<div>~, but not with two, so a page with a
 glossary is not valid HTML, and tools such as screen readers may not see a list
-of terms. HTML Tidy reports 127 such terms on our own site. Use one ~<div>~ per
-term.
+of terms. The Nu HTML Checker (~vnu~) reports 50 such terms on our own site. Use
+one ~<div>~ per term.
 
 *** TODO archive: say what is wrong with a bibliography or a style that can't be read
 

@@ -3230,12 +3230,12 @@ weaveListMarker =
     LGlossaryGroupStart -> "<dl>"
     LGlossaryGroupEnd -> "</dl>"
     LGlossaryItemStart -> "" -- (ref:f:weaveListMarker-LGlossaryItemStart)
-    LGlossaryItemEnd -> "</dd></div></div>" -- (ref:f:weaveListMarker-LGlossaryItemEnd)
+    LGlossaryItemEnd -> "</dd></div>" -- (ref:f:weaveListMarker-LGlossaryItemEnd)
 #+end_src
 
-[[(f:weaveListMarker-LGlossaryItemStart)]] does not weave anything, because we use 2
-DIV elements at [[(f:weaveGlossaryTerm-openingDivs)]]. Those 2 DIV elements are
-closed at [[(f:weaveListMarker-LGlossaryItemEnd)]].
+[[(f:weaveListMarker-LGlossaryItemStart)]] does not weave anything, because we use a
+DIV element at [[(f:weaveGlossaryTerm-openingDiv)]]. That DIV element is closed at
+[[(f:weaveListMarker-LGlossaryItemEnd)]].
 
 There isn't much to test here, because these markers are so simple.
 
@@ -5166,18 +5166,17 @@ the work.
 #+begin_src haskell
 weaveGlossaryTerm :: LCI -> GlossaryTerm -> HtmlWeaver ()
 weaveGlossaryTerm lci glossaryTerm = do
-  let openingDivs :: Text -- (ref:f:weaveGlossaryTerm-openingDivs)
-      openingDivs =
+  let openingDiv :: Text -- (ref:f:weaveGlossaryTerm-openingDiv)
+      openingDiv =
         T.concat
-          [ "<div id=\"c-",
-            T.show lci.unLCI,
-            "\" class=\"cell-idx\">",
-            "<div id=\"",
+          [ "<div id=\"",
             linkAnchor,
-            "\" class=\"glossary-term\">"
+            "\" class=\"glossary-term cell-idx\">"
           ]
-  toHtmlRaw openingDivs
-  dt_ [] $ do
+      cellId :: Text
+      cellId = "c-" <> T.show lci.unLCI -- (ref:f:weaveGlossaryTerm-cell-id)
+  toHtmlRaw openingDiv
+  dt_ [id_ cellId] $ do
     weaveProse glossaryTerm.term
   toHtmlRaw @Text "<dd>"
   a_ [href_ $ "#" <> linkAnchor, class_ "glossary-term-anchor"] $ do
@@ -5187,11 +5186,36 @@ weaveGlossaryTerm lci glossaryTerm = do
     linkAnchor = getLinkAnchor (Just lci) $ CGlossaryTerm glossaryTerm
 #+end_src
 
-The DIV elements at [[(f:weaveGlossaryTerm-openingDivs)]] are not closed here, but
+The DIV element at [[(f:weaveGlossaryTerm-openingDiv)]] is not closed here, but
 rather at [[(f:weaveListMarker-LGlossaryItemEnd)]]. We have to do it this way
 because only we know about the unique link anchor (which [[f:weaveListMarker]] can't
 know about because it is woven first before [[f:weaveGlossaryTerm]], as the
 ~LGlossaryItemStart~ marker will come before the ~GlossaryTerm~ cell).
+
+HTML lets a ~<dl>~ wrap each of its groups of ~<dt>~ and ~<dd>~ in one ~<div>~, but
+not in more than one. Other cells get a wrapper with the ~id~ of the cell (see
+[[f:lciAttrs]]). But a second ~<div>~ around the term would break that rule. Tools
+that read the structure of the page, such as screen readers, may then not see a
+list of terms. So the one ~<div>~ has the link anchor of the term and the
+~cell-idx~ class. The ~id~ of the cell goes on the ~<dt>~
+[[(f:weaveGlossaryTerm-cell-id)]]. This way, a link to the cell (such as a
+backlink from a link in the definition) still goes to the start of the term. See
+[[t:0300-weave-glossary-term-markup]].
+
+#+name: ti:0300-weave-glossary-term-markup
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-glossary-term-markup
+#+begin_src org
+  - Widget :: A thing.
+#+end_src
+
+#+name: t:0300-weave-glossary-term-markup
+#+begin_src haskell
+weaveExpect
+  "0300-weave-glossary-term-markup"
+  [ "<dl><div id=\"glossary-c-1-Widget\" class=\"glossary-term cell-idx\"><dt id=\"c-1\">Widget</dt><dd>",
+    "A thing.</dd></div></dl>"
+  ]
+#+end_src
 
 The weaving of the ~<dl>~ and ~</dl>~ elements (which must enclose the ~<dt>~ and ~<dd>~
 elements) is handled in [[f:weaveListMarker]].
@@ -8518,6 +8542,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>
 <<t:0300-weave-glossary-ids>>
+<<t:0300-weave-glossary-term-markup>>
 <<t:0300-weave-toc-ids>>
 <<t:0300-weave-heading-links>>
 <<t:0305-gtoc-ancestor>>
