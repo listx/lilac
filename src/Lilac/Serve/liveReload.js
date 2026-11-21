@@ -5,7 +5,8 @@
                   + window.location.host
                   + '/lilac-ws';
 
-    const scrollSelectors = ['nav.toc', 'main', 'aside.sidebar']; //
+    const scrollSelectors = ['nav.gtoc', 'nav.toc']; //
+    const windowKey = 'window'; //
     const storageKey = 'dev-scroll-map';
 
     let lastScrollTime = 0;
@@ -15,6 +16,10 @@
 
     function setScrollPositions(map) {
       for (let sel in map) {
+        if (sel === windowKey) {
+          window.scrollTo(window.scrollX, map[sel]);
+          continue;
+        }
         let el = document.querySelector(sel);
         if (el) el.scrollTop = map[sel];
       }
@@ -22,6 +27,7 @@
 
     function getScrollPositions(selectors) {
       let map = {};
+      map[windowKey] = window.scrollY;
       selectors.forEach(sel => {
         let el = document.querySelector(sel);
         if (el) map[sel] = el.scrollTop;

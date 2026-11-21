@@ -456,7 +456,8 @@ the user is interacting with the page by scrolling).
 
 #+name: js:reload-page
 #+begin_src js
-const scrollSelectors = ['nav.toc', 'main', 'aside.sidebar']; // (ref:scrollSelectors)
+const scrollSelectors = ['nav.gtoc', 'nav.toc']; // (ref:scrollSelectors)
+const windowKey = 'window'; // (ref:windowKey)
 const storageKey = 'dev-scroll-map';
 
 let lastScrollTime = 0;
@@ -466,6 +467,10 @@ window.addEventListener('scroll', () => { // (ref:lastScrollTimeListener)
 
 function setScrollPositions(map) {
   for (let sel in map) {
+    if (sel === windowKey) {
+      window.scrollTo(window.scrollX, map[sel]);
+      continue;
+    }
     let el = document.querySelector(sel);
     if (el) el.scrollTop = map[sel];
   }
@@ -473,6 +478,7 @@ function setScrollPositions(map) {
 
 function getScrollPositions(selectors) {
   let map = {};
+  map[windowKey] = window.scrollY;
   selectors.forEach(sel => {
     let el = document.querySelector(sel);
     if (el) map[sel] = el.scrollTop;
@@ -506,8 +512,15 @@ function reloadPage() {
 }
 #+end_src
 
-The scrollable elements [[(scrollSelectors)]] are based on those top-level helpers
-described in [[id:891f2674-2be9-4e63-b0f8-7ca43f1354fb][Object]] and [[id:eda7626d-42fd-45d3-b0f8-940710413295][Page layout]]. The event listener at
+The page as a whole scrolls in the window, and not in ~main~ or any other element
+(see [[id:eda7626d-42fd-45d3-b0f8-940710413295][Page layout]]), so we save the position of the window under its own key
+[[(windowKey)]]. The other elements that scroll on their own are the two tables of
+contents in the sidebar [[(scrollSelectors)]]: the site contents (~nav.gtoc~) and
+the contents of the page (~nav.toc~), both described in [[id:891f2674-2be9-4e63-b0f8-7ca43f1354fb][Object]]. Note that
+~main~ never scrolls, and there is no ~aside~, so it would be wrong to save
+those. Firefox restores all of these positions on a reload by itself. But we
+don't want to depend on every browser doing so. The
+event listener at
 [[(lastScrollTimeListener)]] updates the value of ~lastScrollTime~ so that we can
 tell how recently the user scrolled anything on the page at [[(recentlyScrolled)]].
 
@@ -515,7 +528,8 @@ Restoration of any previously saved scroll positions is handled at
 [[(restore-scroll-pos)]]. The 200 millisecond delay at [[(page-render-delay)]] gives the
 browser time to finish rendering the page before we attempt to restore the
 scroll positions (otherwise, the DOM may not have been parsed yet for the
-JavaScript to look at and manipulate).
+JavaScript to look at and manipulate). It also lets the script of the page run
+first, which may scroll to the part of the page that the address points at.
 
 Now we get to the refreshing logic. If we have recently scrolled the window, we
 cancel the refresh at [[(cancel-if-recently-scrolled)]], because otherwise we'll get

@@ -666,17 +666,21 @@ be run (mode ~644~ under the usual ~umask~). So an author has to ~chmod +x~ it
 after the first tangle, and anyone who tangles into a fresh directory has to do
 it again. Orgmode makes such a file executable. Do the same.
 
-*** TODO serve: keep the scroll position of the page across a reload
+*** DONE serve: keep the scroll position of the page across a reload
 
 Before ~lilac serve~ reloads a page, its script saves the scroll positions of
 ~nav.toc~, ~main~, and ~aside.sidebar~, and restores them after the reload. But
 ~main~ doesn't scroll (the whole page does), and there is no ~aside.sidebar~. So
 the position in the page itself is not saved, and the site contents
 (~nav.gtoc~), which do scroll, aren't either. The page only stays in place if the
-browser restores it. Also, if the address of the page points at a part of it
-(after a click on a link to that part), the script of the page scrolls back to
-that part on load, when it is out of view. Save the scroll position of the
-window and of both tables of contents.
+browser restores it. Save the scroll position of the window and of both tables
+of contents.
+
+When we fixed this, a test with Firefox (in headless mode, driven by Selenium)
+showed that Firefox restores the position of the page and of the site contents
+by itself. It even does this when the address points at a part of the page. So
+the old script worked there in spite of this. The fix makes the script save what scrolls,
+so that it doesn't depend on the browser.
 
 *** TODO weave: give glossary terms markup that HTML allows
 
