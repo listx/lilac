@@ -141,6 +141,7 @@ import Relude
     Text,
     Type,
     abs,
+    any,
     catMaybes,
     concat,
     concatMap,
@@ -905,7 +906,13 @@ mkArchive projectConf pathObjs = do
           $ "Found broken links:\n"
           <> intercalate
             "\n"
-            (map showBrokenLink brokenLinks)
+            (map (showBrokenLink symbols) brokenLinks)
+          <> if any (hasUnknownId symbols . snd) brokenLinks -- (ref:f:mkArchive-unknown-id-hint)
+            then
+              "\nNo document or heading in the archive has the ID of a link marked above."
+                <> " If it is the ID of another document, compile that document, and give its object to \"lilac archive\" too"
+                <> " (in a project made by \"lilac init\", add the document to org_files in the Makefile)."
+            else ""
     | nowebLinksToNonBlocks /= [] ->
         pure
           . Left
@@ -964,9 +971,19 @@ mkArchive projectConf pathObjs = do
                     $ getBlockGCIsFromArchive archive -- (ref:f:mkArchive-ancestry)
             pure $ Right archive {ancestry = ancestry}
   where
-    showBrokenLink :: (GPath, LinkOid) -> String
-    showBrokenLink (gPath, link) =
-      "  " <> (T.unpack $ show link) <> " (" <> (decodeGPath gPath) <> ")"
+    showBrokenLink :: Map LinkOid GCI -> (GPath, LinkOid) -> String
+    showBrokenLink symbols (gPath, link) =
+      "  "
+        <> (T.unpack $ show link)
+        <> " ("
+        <> (decodeGPath gPath)
+        <> ")"
+        <> if hasUnknownId symbols link
+          then ": no document or heading has this ID"
+          else ""
+    hasUnknownId :: Map LinkOid GCI -> LinkOid -> Bool
+    hasUnknownId symbols link =
+      isNothing $ lookup (LinkOid {oid = link.oid, name = ""}) symbols
     showNowebLink :: (GPath, Text, LinkOid) -> String
     showNowebLink (gPath, blockName, link) =
       "  "
@@ -995,6 +1012,14 @@ The first thing we do is remove any empty objects that don't have any content
 probably introduce bugs into offset calculation in [[f:mkOffsets]]. Then the main
 thing is to see that there are no broken links within this collection of objects
 [[(f:mkArchive-brokenLinks)]]; see [[id:a9bad6d4-5b1c-48de-8f09-178724859381][Broken link detection]] and [[f:findBrokenLinks]].
+A link is broken either because its document or heading has no element with
+that name, or because nothing in the archive has its ID at all. The second
+happens to a link to a document that was not compiled, or whose object was not
+given to ~lilac archive~. An example is a new document that is not in
+~org_files~ in the ~Makefile~ of a project made by ~lilac init~. The ID alone doesn't tell the
+user which file that is, so we mark these links, and end the message with what
+to do about them [[(f:mkArchive-unknown-id-hint)]]. See
+[[t:0401-broken-links-unknown-id]].
 A Noweb link must also lead to a block, and not to some other kind of cell
 [[(f:mkArchive-nowebLinksToNonBlocks)]] (see [[f:findNowebLinksToNonBlocks]]). This
 check gets all objects, because it works with the same offsets as the symbols,
@@ -1312,6 +1337,34 @@ expectArchiveError
         "\n"
         [ "Found broken links:",
           "  id:00000000-0000-0000-0000-00000000d004::foo (test/Lilac/CompileSpec/0401-broken-links-paragraph)"
+        ]
+  )
+#+end_src
+
+We mark a link to an ID that nothing in the archive has, such as that of a
+document that was not compiled. The message then ends with what to do.
+
+#+name: ti:0401-broken-links-unknown-id
+#+header: :tangle test/Lilac/CompileSpec/0401-broken-links-unknown-id
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d020
+:END:
+
+[[id:00000000-0000-0000-0000-00000000d021][elsewhere]]
+#+end_src
+
+#+name: t:0401-broken-links-unknown-id
+#+begin_src haskell
+expectArchiveError
+  ["0401-broken-links-unknown-id"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found broken links:",
+          "  id:00000000-0000-0000-0000-00000000d021 (test/Lilac/CompileSpec/0401-broken-links-unknown-id): no document or heading has this ID",
+          "No document or heading in the archive has the ID of a link marked above. If it is the ID of another document, compile that document, and give its object to \"lilac archive\" too (in a project made by \"lilac init\", add the document to org_files in the Makefile)."
         ]
   )
 #+end_src
@@ -4387,6 +4440,7 @@ Below are all of the individual test cases.
 <<t:0401-broken-links-noweb>>
 <<t:0401-broken-links-prose-cells>>
 <<t:0401-broken-links-paragraph>>
+<<t:0401-broken-links-unknown-id>>
 <<t:0401-broken-links-paragraph-ok>>
 <<t:0401-broken-links-rich-block-ok>>
 <<t:0401-broken-links-line-label>>

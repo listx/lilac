@@ -112,6 +112,7 @@ import Relude
     Text,
     Type,
     abs,
+    any,
     catMaybes,
     concat,
     concatMap,
@@ -315,7 +316,13 @@ mkArchive projectConf pathObjs = do
           $ "Found broken links:\n"
           <> intercalate
             "\n"
-            (map showBrokenLink brokenLinks)
+            (map (showBrokenLink symbols) brokenLinks)
+          <> if any (hasUnknownId symbols . snd) brokenLinks --
+            then
+              "\nNo document or heading in the archive has the ID of a link marked above."
+                <> " If it is the ID of another document, compile that document, and give its object to \"lilac archive\" too"
+                <> " (in a project made by \"lilac init\", add the document to org_files in the Makefile)."
+            else ""
     | nowebLinksToNonBlocks /= [] ->
         pure
           . Left
@@ -374,9 +381,19 @@ mkArchive projectConf pathObjs = do
                     $ getBlockGCIsFromArchive archive --
             pure $ Right archive {ancestry = ancestry}
   where
-    showBrokenLink :: (GPath, LinkOid) -> String
-    showBrokenLink (gPath, link) =
-      "  " <> (T.unpack $ show link) <> " (" <> (decodeGPath gPath) <> ")"
+    showBrokenLink :: Map LinkOid GCI -> (GPath, LinkOid) -> String
+    showBrokenLink symbols (gPath, link) =
+      "  "
+        <> (T.unpack $ show link)
+        <> " ("
+        <> (decodeGPath gPath)
+        <> ")"
+        <> if hasUnknownId symbols link
+          then ": no document or heading has this ID"
+          else ""
+    hasUnknownId :: Map LinkOid GCI -> LinkOid -> Bool
+    hasUnknownId symbols link =
+      isNothing $ lookup (LinkOid {oid = link.oid, name = ""}) symbols
     showNowebLink :: (GPath, Text, LinkOid) -> String
     showNowebLink (gPath, blockName, link) =
       "  "

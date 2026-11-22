@@ -121,6 +121,17 @@ spec = do
           ]
     )
 
+  expectArchiveError
+    ["0401-broken-links-unknown-id"]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found broken links:",
+            "  id:00000000-0000-0000-0000-00000000d021 (test/Lilac/CompileSpec/0401-broken-links-unknown-id): no document or heading has this ID",
+            "No document or heading in the archive has the ID of a link marked above. If it is the ID of another document, compile that document, and give its object to \"lilac archive\" too (in a project made by \"lilac init\", add the document to org_files in the Makefile)."
+          ]
+    )
+
   expectArchiveOk
     ["0401-broken-links-paragraph-ok"]
 
