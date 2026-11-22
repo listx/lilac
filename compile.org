@@ -87,6 +87,7 @@ import Lilac.Types
       ),
     Citation (cites),
     Cite (id),
+    Command (PrintBibliography),
     Figure (caption, link, meta, parentOid),
     Footnote (body, name),
     GCI (GCI, unGCI),
@@ -128,7 +129,7 @@ import Lilac.Types
   )
 import Lilac.Util qualified as LU
 import Relude
-  ( Bool (False),
+  ( Bool (False, True),
     Either (Left, Right),
     FilePath,
     IO,
@@ -177,6 +178,7 @@ import Relude
     zip,
     (!!?),
     ($),
+    (&&),
     (+),
     (-),
     (.),
@@ -187,6 +189,7 @@ import Relude
     (=<<),
     (==),
     (>),
+    (||),
   )
 import Relude.Extra.Map (elems, insert, insertWith, lookup, lookupDefault, member)
 import System.Directory.OsPath qualified as D
@@ -237,6 +240,7 @@ import System.OsPath qualified as P
 <<f:getBibliography>>
 <<f:parseBibliography>>
 <<f:findUnknownCitationKeys>>
+<<f:findMisplacedBibliographies>>
 <<f:makeRelativeToObjectPath>>
 <<f:gciToName>>
 #+end_src
@@ -885,6 +889,7 @@ mkArchive projectConf pathObjs = do
   brokenFileLinks <- findBrokenFileLinks pathObjs
   (csls, bibs) <- getCitationDeps projectConf pathObjsNonEmpty
   unknownCitationKeys <- findUnknownCitationKeys projectConf bibs pathObjsNonEmpty -- (ref:f:mkArchive-findUnknownCitationKeys)
+  let misplacedBibliographies = findMisplacedBibliographies pathObjsNonEmpty -- (ref:f:mkArchive-findMisplacedBibliographies)
   if
     | duplicateOids /= [] ->
         pure
@@ -949,6 +954,13 @@ mkArchive projectConf pathObjs = do
           <> intercalate
             "\n"
             (map showUnknownCitationKey unknownCitationKeys)
+    | misplacedBibliographies /= [] ->
+        pure
+          . Left
+          $ "Found documents that need exactly one \"#+print_bibliography:\" line, where the bibliography of their citations goes:\n"
+          <> intercalate
+            "\n"
+            (map showMisplacedBibliography misplacedBibliographies)
     | otherwise ->
         case mkGTOC pathObjs of
           Left err -> pure $ Left err
@@ -1017,6 +1029,11 @@ mkArchive projectConf pathObjs = do
     showUnknownCitationKey :: (GPath, Text) -> String
     showUnknownCitationKey (gPath, key) =
       "  @" <> T.unpack key <> " (" <> decodeGPath gPath <> ")"
+    showMisplacedBibliography :: (GPath, Int) -> String
+    showMisplacedBibliography (gPath, 0) =
+      "  " <> decodeGPath gPath <> ": has citations, but no such line"
+    showMisplacedBibliography (gPath, n) =
+      "  " <> decodeGPath gPath <> ": has " <> show n <> " such lines"
 #+end_src
 
 The first thing we do is remove any empty objects that don't have any content
@@ -3448,6 +3465,35 @@ findUnknownCitationKeys projectConf bibs pathObjs =
         . map (\key -> (gPath, key))
         . Set.toList
         $ Set.difference citedKeys knownKeys
+#+end_src
+
+*** Check where bibliographies go
+
+A citation links to its entry in the bibliography of its document, which
+~#+print_bibliography:~ puts on the page (see
+[[id:e24de101-bf1d-418b-a18f-b1a98fea9696][Printing bibliographies]]). Without that line, every citation of the document links
+to an entry that is not on the page. With two of them, every entry is on the
+page twice, with the same HTML ~id~. ~lilac weave~ then fails with an error that
+calls it a bug in Lilac. So [[f:findMisplacedBibliographies]] finds both cases,
+and [[f:mkArchive]] fails if there are any
+[[(f:mkArchive-findMisplacedBibliographies)]]. It gives the number of such lines in
+each of these documents. A document without citations may still have one
+~#+print_bibliography:~ line, which prints nothing.
+
+#+name: f:findMisplacedBibliographies
+#+begin_src haskell
+findMisplacedBibliographies :: [(GPath, Object)] -> [(GPath, Int)]
+findMisplacedBibliographies pathObjs =
+  [ (gPath, n)
+  | (gPath, obj) <- pathObjs,
+    let n = length $ filter isPrintBibliography obj.orgDoc.cells,
+    n > 1 || (n == 0 && not (null obj.orgDoc.citations))
+  ]
+  where
+    isPrintBibliography :: Cell -> Bool
+    isPrintBibliography = \case
+      CCommand PrintBibliography -> True
+      _ -> False
 #+end_src
 
 ** GTOC

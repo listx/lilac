@@ -6686,6 +6686,8 @@ back to [[id:c8616126-215d-49be-8874-c2aca7d93a54::newtype:Prose][newtype:Prose]
 ,#+cite_export: csl ../../../csl-styles/ieee.csl
 
 [cite:@a;@b;@c;@d]
+
+,#+print_bibliography:
 #+end_src
 
 #+name: t:0400-citeproc-basic
@@ -6739,6 +6741,45 @@ as ~nope?~.
 expectCiteprocResult
   "0400-citeproc-unknown-key"
   $ Left "Found citation keys that are in no bibliography:\n  @nope ("
+#+end_src
+
+A document with citations also needs exactly one ~#+print_bibliography:~ line
+(see [[id:4194fc81-a28d-451f-b4bd-f2f522b5a750::f:findMisplacedBibliographies][f:findMisplacedBibliographies]]).
+
+#+name: ti:0400-citeproc-no-bibliography
+#+header: :tangle test/Lilac/WeaveSpec/0400-citeproc-no-bibliography
+#+begin_src org
+,#+bibliography: bib.json
+,#+cite_export: csl ../../../csl-styles/ieee.csl
+
+[cite:@a]
+#+end_src
+
+#+name: t:0400-citeproc-no-bibliography
+#+begin_src haskell
+expectCiteprocResult
+  "0400-citeproc-no-bibliography"
+  $ Left "0400-citeproc-no-bibliography: has citations, but no such line"
+#+end_src
+
+#+name: ti:0400-citeproc-two-bibliographies
+#+header: :tangle test/Lilac/WeaveSpec/0400-citeproc-two-bibliographies
+#+begin_src org
+,#+bibliography: bib.json
+,#+cite_export: csl ../../../csl-styles/ieee.csl
+
+[cite:@a]
+
+,#+print_bibliography:
+
+,#+print_bibliography:
+#+end_src
+
+#+name: t:0400-citeproc-two-bibliographies
+#+begin_src haskell
+expectCiteprocResult
+  "0400-citeproc-two-bibliographies"
+  $ Left "0400-citeproc-two-bibliographies: has 2 such lines"
 #+end_src
 
 #+name: Expected citations for 0400-citeproc-basic
@@ -6944,6 +6985,8 @@ Check usage of superscripts.
 ,#+cite_export: csl ../../../csl-styles/nlm-citation-sequence-superscript.csl
 
 [cite:@a]
+
+,#+print_bibliography:
 #+end_src
 
 #+name: t:0400-citeproc-superscript
@@ -7009,6 +7052,8 @@ Check usage of small caps.
 ,#+cite_export: csl ../../../csl-styles/acm-siggraph.csl
 
 [cite:@a]
+
+,#+print_bibliography:
 #+end_src
 
 #+name: t:0400-citeproc-smallcaps
@@ -7077,6 +7122,8 @@ bibliography as we did in [[ti:0400-citeproc-smallcaps]].
 
 [cite:
 @a]
+
+,#+print_bibliography:
 #+end_src
 
 #+name: t:0400-citeproc-multiline
@@ -7106,6 +7153,8 @@ lines.
 @a and really
 ~amazing~
 ; global suffix]
+
+,#+print_bibliography:
 #+end_src
 
 #+name: t:0400-citeproc-multiline-complex
@@ -7174,6 +7223,8 @@ elements in the conversion to ~CslJson Text~.
     [[id:00000000-0000-0000-0000-000000000000::foo]]]
 
 [fn:@a] Definition of @a.
+
+,#+print_bibliography:
 #+end_src
 
 #+name: t:0400-citeproc-multiline-complex-list-item
@@ -7326,6 +7377,8 @@ variation simply suppresses the author name from inside the citation.
     was a pioneer in computer science. He wrote about "computable numbers"
     before there were computers [cite/na:@c].
 
+
+,#+print_bibliography:
 #+end_src
 
 #+name: t:0400-citeproc-style-variations
@@ -7400,6 +7453,8 @@ A citation may not be written across a cell boundary (double newline).
 ~amazing~
 
 ; global suffix]
+
+,#+print_bibliography:
 #+end_src
 
 #+name: t:0400-citeproc-multiline-cell-boundary
@@ -7422,6 +7477,8 @@ Same thing applies for list items as well.
      ~amazing~
 
      ; global suffix]
+
+,#+print_bibliography:
 #+end_src
 
 #+name: t:0400-citeproc-multiline-cell-boundary-list-item
@@ -9080,6 +9137,8 @@ expectCiteprocResult path expected = do
 <<t:0400-citeproc-basic>>
 <<t:0400-citeproc-no-style>>
 <<t:0400-citeproc-unknown-key>>
+<<t:0400-citeproc-no-bibliography>>
+<<t:0400-citeproc-two-bibliographies>>
 <<t:0400-citeproc-superscript>>
 <<t:0400-citeproc-smallcaps>>
 <<t:0400-citeproc-multiline>>

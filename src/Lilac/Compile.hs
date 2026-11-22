@@ -58,6 +58,7 @@ import Lilac.Types
       ),
     Citation (cites),
     Cite (id),
+    Command (PrintBibliography),
     Figure (caption, link, meta, parentOid),
     Footnote (body, name),
     GCI (GCI, unGCI),
@@ -99,7 +100,7 @@ import Lilac.Types
   )
 import Lilac.Util qualified as LU
 import Relude
-  ( Bool (False),
+  ( Bool (False, True),
     Either (Left, Right),
     FilePath,
     IO,
@@ -148,6 +149,7 @@ import Relude
     zip,
     (!!?),
     ($),
+    (&&),
     (+),
     (-),
     (.),
@@ -158,6 +160,7 @@ import Relude
     (=<<),
     (==),
     (>),
+    (||),
   )
 import Relude.Extra.Map (elems, insert, insertWith, lookup, lookupDefault, member)
 import System.Directory.OsPath qualified as D
@@ -293,6 +296,7 @@ mkArchive projectConf pathObjs = do
   brokenFileLinks <- findBrokenFileLinks pathObjs
   (csls, bibs) <- getCitationDeps projectConf pathObjsNonEmpty
   unknownCitationKeys <- findUnknownCitationKeys projectConf bibs pathObjsNonEmpty --
+  let misplacedBibliographies = findMisplacedBibliographies pathObjsNonEmpty --
   if
     | duplicateOids /= [] ->
         pure
@@ -357,6 +361,13 @@ mkArchive projectConf pathObjs = do
           <> intercalate
             "\n"
             (map showUnknownCitationKey unknownCitationKeys)
+    | misplacedBibliographies /= [] ->
+        pure
+          . Left
+          $ "Found documents that need exactly one \"#+print_bibliography:\" line, where the bibliography of their citations goes:\n"
+          <> intercalate
+            "\n"
+            (map showMisplacedBibliography misplacedBibliographies)
     | otherwise ->
         case mkGTOC pathObjs of
           Left err -> pure $ Left err
@@ -425,6 +436,11 @@ mkArchive projectConf pathObjs = do
     showUnknownCitationKey :: (GPath, Text) -> String
     showUnknownCitationKey (gPath, key) =
       "  @" <> T.unpack key <> " (" <> decodeGPath gPath <> ")"
+    showMisplacedBibliography :: (GPath, Int) -> String
+    showMisplacedBibliography (gPath, 0) =
+      "  " <> decodeGPath gPath <> ": has citations, but no such line"
+    showMisplacedBibliography (gPath, n) =
+      "  " <> decodeGPath gPath <> ": has " <> show n <> " such lines"
 
 combineSymbolsAndGlossary ::
   [(GPath, Object)] ->
@@ -1139,6 +1155,19 @@ findUnknownCitationKeys projectConf bibs pathObjs =
         . map (\key -> (gPath, key))
         . Set.toList
         $ Set.difference citedKeys knownKeys
+
+findMisplacedBibliographies :: [(GPath, Object)] -> [(GPath, Int)]
+findMisplacedBibliographies pathObjs =
+  [ (gPath, n)
+  | (gPath, obj) <- pathObjs,
+    let n = length $ filter isPrintBibliography obj.orgDoc.cells,
+    n > 1 || (n == 0 && not (null obj.orgDoc.citations))
+  ]
+  where
+    isPrintBibliography :: Cell -> Bool
+    isPrintBibliography = \case
+      CCommand PrintBibliography -> True
+      _ -> False
 
 makeRelativeToObjectPath :: GPath -> [FilePath] -> IO [FilePath]
 makeRelativeToObjectPath objGPath fps = do

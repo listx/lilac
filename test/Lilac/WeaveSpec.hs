@@ -591,6 +591,14 @@ spec = do
     $ Left "Found citation keys that are in no bibliography:\n  @nope ("
 
   expectCiteprocResult
+    "0400-citeproc-no-bibliography"
+    $ Left "0400-citeproc-no-bibliography: has citations, but no such line"
+
+  expectCiteprocResult
+    "0400-citeproc-two-bibliographies"
+    $ Left "0400-citeproc-two-bibliographies: has 2 such lines"
+
+  expectCiteprocResult
     "0400-citeproc-superscript"
     $ Right
       CP.Result
