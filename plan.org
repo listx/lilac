@@ -259,8 +259,10 @@ We did a follow-up audit after we fixed them. Its findings are under
 [[id:326d4c9d-56c8-4a0c-b34b-98ae327a35ed][Follow-up audit]]. We did a third audit, of the syntax of prose, after that. Its
 findings are under [[id:02ca7821-fce3-47ed-aaf2-26356d25d6fe][Audit of prose syntax]]. A fourth audit, of blocks, tables, and
 errors, came next; its findings are under [[id:ac364037-ab46-4175-8e22-f19943c7b5bd][Audit of blocks, tables, and errors]].
-A fifth audit, of whole projects, came last. Its findings are under
-[[id:3468ea6e-b9ee-4dcb-a53a-44301071bbf3][Audit of whole projects]], at the end of this section.
+A fifth audit, of whole projects, came next. Its findings are under
+[[id:3468ea6e-b9ee-4dcb-a53a-44301071bbf3][Audit of whole projects]]. A sixth audit, of the pages in a browser, came last. Its
+findings are under [[id:0dd3bf82-bdff-42a2-8127-2b33c6a5c10d][Audit of the pages in a browser]], at the end of this
+section.
 
 ** Wrong output
 
@@ -720,3 +722,67 @@ weave it as ~width="50%"~. These attributes only take a number of pixels,
 so the page is not valid HTML. Browsers still read the percentage, but other
 tools may not. Give a size that isn't a plain number with the ~style~ attribute
 instead.
+
+** Audit of the pages in a browser
+:PROPERTIES:
+:ID:       0dd3bf82-bdff-42a2-8127-2b33c6a5c10d
+:END:
+
+We did this audit on 2026-11-22, after we fixed all of the items above.
+~make tangle~, ~make test~ (351 examples), and ~make lint~ all pass.
+
+The earlier audits read the HTML that ~lilac weave~ writes, but never ran the
+JavaScript of the pages. This one opened the pages of our own site, and a few
+small documents, in Firefox (in headless mode, driven by Selenium, through
+~lilac serve~), and used them as a reader would: with the mouse, with only the
+keyboard, and on a narrow screen. It also asked Firefox for the names that it
+gives the buttons of a page for screen readers. No page logged an error to the
+console, and nothing on a narrow screen made the page scroll sideways. We
+reproduced every item in that browser. The items come roughly in order of severity.
+
+*** TODO fe: show a line of a collapsed block when a link goes to it
+
+A link to a line label in a block with ~:collapsed true~ does nothing that a
+reader can see. The body of the block stays collapsed, so the line is hidden,
+and the page doesn't move (the line has no position to scroll to). The same
+happens when the page is opened at the address of that line, such as from
+another page or from the backlinks of a link. A link to the block itself works,
+because the block is shown with its "Expand contents" button. Expand the block
+when the target of a link is inside its collapsed body.
+
+*** TODO weave: let the keyboard reach the controls of a block
+
+The controls to the left of a block (the ~M~ button, which shows the other
+metadata of the block, and the link to the block) have ~visibility: hidden~
+until the mouse is over the block. An element that is hidden in that way can't
+get the focus, so pressing Tab skips them on every block. For example, 400
+presses of Tab on the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] reached the "Expand contents" buttons, but
+never one of these.
+On a touch screen, there is no mouse to be over the block either. Show the
+controls when something in the block has the focus, and on screens without a
+mouse.
+
+*** TODO weave: let the keyboard open the backlinks of a line
+
+The ~←~ after a line label opens a list of the links to that line. It is an
+~<a>~ without an ~href~, so it can't get the focus, and the keyboard can't open
+the list. Firefox gives it no name for screen readers. Once open, the list only
+closes on a click or when the page scrolls, and not on Escape. Make it a
+~<button>~ with a name, and close the list on Escape.
+
+*** TODO fe: close the sidebar of a narrow screen after following a link in it
+
+On a narrow screen, the tables of contents go into a sidebar that the hamburger
+button opens over the page. After a tap on an entry in it, the page goes to that
+part, but the sidebar stays open over it. So the reader has to tap outside of
+the sidebar to see where they went. Escape doesn't close it either. Close it after a
+link in it is followed, and on Escape.
+
+*** TODO weave: tell screen readers what the buttons of a page do
+
+The ~M~ button of a block shows the letter M, from CSS, which says nothing about
+what it does, and Firefox gives it an empty name while it is hidden. None of the
+buttons that open or close something (~M~, "Expand contents", and ☰) say whether
+that thing is open (~aria-expanded~). The ~M~ button is not alone in this: neither
+"Expand contents" nor the hamburger button says it. Give the ~M~ button a name, such as "Show
+other metadata", and give each of these buttons ~aria-expanded~.
