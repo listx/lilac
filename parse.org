@@ -9901,8 +9901,11 @@ blockMetaEntryParser = do
   keyOffset <- MP.getOffset
   key <- MP.takeWhile1P (Just "(block meta) keyword letter") isKeywordLetter
   _ <- char ' '
+  _ <- MP.takeWhileP Nothing isSpaceOrTab -- (ref:blockMetaEntryParser-leading-spaces)
   o <- MP.getOffset
-  rawValue <- MP.takeWhile1P (Just "value letter") (\c -> c /= '\n')
+  rawValue <-
+    T.dropWhileEnd isSpaceOrTab -- (ref:blockMetaEntryParser-trailing-spaces)
+      <$> MP.takeWhile1P (Just "value letter") (\c -> c /= '\n')
   _ <- char '\n'
   afterLine <- MP.getOffset
   MP.setOffset keyOffset
@@ -9943,6 +9946,7 @@ blockMetaEntryParser = do
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] -- (ref:blockMetaEntryParser-isKeywordLetter)
+    isSpaceOrTab c = c == ' ' || c == '\t'
     leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
     namesDirectory path =
       hasTrailingPathSeparator path || elem (takeFileName path) [".", ".."]
@@ -10032,6 +10036,27 @@ shouldFailWithMessage
   "0007-blocks-header-several-per-line"
   "only one header may be given per \"#+header:\" line"
   18
+#+end_src
+
+The value of a header doesn't include the spaces and tabs before it
+[[(blockMetaEntryParser-leading-spaces)]] or after it
+[[(blockMetaEntryParser-trailing-spaces)]], as in Orgmode. Suppose that we took the
+rest of the line as it is. Then a space at the end of ~#+header: :tangle foo.txt~,
+which an editor may not show, would make us tangle to a file whose name ends
+with a space. We would never write the ~foo.txt~ that a ~Makefile~ or a script
+looks for. A space after ~:collapsed true~ would fail with a message about a
+value that looks the same as one of the allowed ones. A file name can still end with a
+space in theory, but nobody means to write one in a header. See
+[[t:0007-blocks-header-spaces]].
+
+#+name: t:0007-blocks-header-spaces
+#+begin_src haskell
+it "0007-blocks-header-spaces" $ do
+  let block :: [Text]
+      block = ["#+begin_src sh", "a", "#+end_src"]
+      parse headers = L.parseOrgDoc . (nilOidOrgDocPrefix <>) . T.unlines $ headers <> block
+  parse ["#+header: :tangle  foo.txt ", "#+header: :collapsed true\t"]
+    `shouldBe` parse ["#+header: :tangle foo.txt", "#+header: :collapsed true"]
 #+end_src
 
 The keyword (~isKeywordLetter~ [[(blockMetaEntryParser-isKeywordLetter)]]) cannot have
@@ -16935,6 +16960,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-header-unknown-key>>
 <<t:0007-blocks-header-bad-value>>
 <<t:0007-blocks-header-several-per-line>>
+<<t:0007-blocks-header-spaces>>
 <<t:0007-blocks-header-shebang-without-tangle>>
 <<t:0007-blocks-duplicate-tangle-paths-normalized>>
 <<t:0007-blocks-duplicate-tangle-paths-dot-dot>>

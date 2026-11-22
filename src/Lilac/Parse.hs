@@ -1491,8 +1491,11 @@ blockMetaEntryParser = do
   keyOffset <- MP.getOffset
   key <- MP.takeWhile1P (Just "(block meta) keyword letter") isKeywordLetter
   _ <- char ' '
+  _ <- MP.takeWhileP Nothing isSpaceOrTab --
   o <- MP.getOffset
-  rawValue <- MP.takeWhile1P (Just "value letter") (\c -> c /= '\n')
+  rawValue <-
+    T.dropWhileEnd isSpaceOrTab --
+      <$> MP.takeWhile1P (Just "value letter") (\c -> c /= '\n')
   _ <- char '\n'
   afterLine <- MP.getOffset
   MP.setOffset keyOffset
@@ -1533,6 +1536,7 @@ blockMetaEntryParser = do
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] --
+    isSpaceOrTab c = c == ' ' || c == '\t'
     leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
     namesDirectory path =
       hasTrailingPathSeparator path || elem (takeFileName path) [".", ".."]

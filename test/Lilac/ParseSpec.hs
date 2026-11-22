@@ -1959,6 +1959,13 @@ spec = do
     "only one header may be given per \"#+header:\" line"
     18
 
+  it "0007-blocks-header-spaces" $ do
+    let block :: [Text]
+        block = ["#+begin_src sh", "a", "#+end_src"]
+        parse headers = L.parseOrgDoc . (nilOidOrgDocPrefix <>) . T.unlines $ headers <> block
+    parse ["#+header: :tangle  foo.txt ", "#+header: :collapsed true\t"]
+      `shouldBe` parse ["#+header: :tangle foo.txt", "#+header: :collapsed true"]
+
   shouldFailWithMessage
     "0007-blocks-header-shebang-without-tangle"
     "the \":shebang\" header needs a \":tangle\" header too, because only a tangled file gets a shebang line"
