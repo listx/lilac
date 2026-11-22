@@ -268,9 +268,11 @@ eighth audit, of tangling, linting, and project configuration, came next. Its
 findings are under [[id:1f377fe5-3939-4ac1-be1d-48bc3871386e][Audit of tangling, linting, and project configuration]]. A
 ninth audit, of names, paths, and links in the woven pages, came next. Its
 findings are under [[id:88b3aa26-acb6-450f-afec-4e46d52197f6][Audit of names, paths, and links in the woven pages]]. A tenth
-audit, of Noweb references, line labels, and the names of blocks, came last. Its
+audit, of Noweb references, line labels, and the names of blocks, came next. Its
 findings are under [[id:180b617b-07a7-421a-80e1-891f0a7ae1fc][Audit of Noweb references, line labels, and the names of
-blocks]], at the end of this section.
+blocks]]. An eleventh audit, of footnotes, glossaries, citations, and math, came
+last. Its findings are under [[id:d5a6a6a6-2061-4ad8-b1b7-a76f99ca10e3][Audit of footnotes, glossaries, citations, and
+math]], at the end of this section.
 
 ** Wrong output
 
@@ -1167,3 +1169,149 @@ Most root blocks have no name, as in the ~index.org~ of ~lilac init~, so this is
 what a reader of such a project sees for most of them. The page already shows the
 tangle path of a root block above it (~🎯 out/main.py~). Name it by its tangle
 path in these places too.
+
+** Audit of footnotes, glossaries, citations, and math
+:PROPERTIES:
+:ID:       d5a6a6a6-2061-4ad8-b1b7-a76f99ca10e3
+:END:
+
+We did this audit on 2026-11-22, after we fixed all of the items above.
+~make tangle~, ~make test~ (390 examples), and ~make lint~ all pass.
+
+The earlier audits used footnotes, glossaries, citations, and math in their
+documents, but mostly in a paragraph, in the way that the examples of
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf][parse.org]] use them. This one put each of them in every place where prose can go
+(headings, tables, captions of figures, glossary terms, and footnotes), printed
+glossaries and bibliographies with ~local~, ~global~, and values that people get
+wrong, and wrote the mistakes that authors make with them (a style marker or a
+delimiter that is left open, a missing blank line, a missing keyword). It also
+opened some of the pages in Firefox (in headless mode, through a local web
+server) to see what MathJax makes of them. Much of it already works. A citation
+in a table, a caption, a glossary term, or a footnote is numbered and linked as
+it should be, and so are locators and affixes. A citation key that no
+bibliography has fails with a message that says so. A footnote can be used more
+than once, and can be used by another footnote. And every kind of text that HTML
+gives a meaning to is escaped in all of these places. We reproduced every item
+below with a ~lilac~ built from the commit that fixed the last of the items
+above. The items come roughly in order of
+severity.
+
+*** TODO parse: end inline math at the end of a paragraph
+
+Inline math (~\(~ ... ~\)~) goes on until the next ~\)~, however far away it is,
+as code and verbatim text used to (see
+[[id:88b3aa26-acb6-450f-afec-4e46d52197f6][Audit of names, paths, and links in the woven pages]]). So in
+
+#+begin_example
+Write \( for an open paren.
+
+,#+header: :tangle out.txt
+,#+begin_src txt
+hi
+,#+end_src
+
+Then \(x\) here.
+#+end_example
+
+everything from the first ~\(~ to the last ~\)~ is one paragraph, and the root
+block is not tangled, without an error. A heading in between is lost in the
+same way. MathJax typesets all of it as math, so the heading shows up as italic
+letters inside the paragraph. Stop inline math at the end of its
+paragraph, heading, or table cell, and fail for a ~\(~ that is not closed there.
+
+*** TODO parse: start a footnote definition at the start of any line
+
+A footnote definition only starts after an empty line. So in
+
+#+begin_example
+[fn:a] Note a,
+over two lines.
+[fn:b] Note b.
+#+end_example
+
+we read the third line as more of the definition of ~a~, and its ~[fn:b]~ as a
+reference to ~b~. The document then fails at its last line with ~broken footnote
+links: "b"~, far away from the mistake, and with a message that doesn't say what
+is wrong. In Orgmode, a line that starts with ~[fn:b]~ always starts a
+definition, and the definition before it ends there. Do the same.
+
+*** TODO parse: fail for a glossary term with no term
+
+We weave the item ~- :: some text~ as a glossary term whose term and definition
+are both empty. So ~some text~ is lost, without an error. Orgmode doesn't read
+it as a term at all, because it needs a space before the ~::~. Fail for such an
+item, and say that the term is missing.
+
+*** TODO weave: keep MathJax away from ~$$~ in prose
+
+Lilac reads ~\(~ ... ~\)~ as inline math, and ~\[~ ... ~\]~ and ~\begin{equation}~ as
+math when they start a line of their own (and fails for them elsewhere in
+prose). Orgmode also reads ~$$~ ... ~$$~ as math, but Lilac doesn't, and weaves it
+as text. MathJax still looks for math in all of the text of the page, with its
+own rules, and ~$$~ is one of its delimiters. So we weave
+~It costs $$10$$ for two.~ as a paragraph, and MathJax splits it in three, with
+~10~ as an equation on a line of its own in the middle. Tell MathJax to read only the delimiters that
+Lilac reads (in [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::Default MathJax settings][Default MathJax settings]], and in the settings that ~lilac init~
+writes for a project that doesn't use a CDN).
+
+*** TODO parse: fail for a citation in a heading
+
+We weave a citation in a heading as text, so ~* Results [cite:@knuth_literate_1984]~
+shows ~[cite:@knuth~ and ~1984]~ with ~literate~ underlined (because the
+underscores are read as markers of underlined text). Nothing says that citations
+are not allowed there, and the citation key is not checked against the
+bibliography either. [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf][parse.org]] says that citations are left out of headings for
+simplicity. Fail for one, and say so.
+
+*** TODO parse: fail for citations without exactly one place for the bibliography
+
+We weave a document with citations but without ~#+print_bibliography:~ without
+an error. Every citation then links to an entry of a bibliography that is not
+on the page. And a document with two ~#+print_bibliography:~ lines fails to
+weave with ~Found HTML ids used by more than one element (this is a bug in
+Lilac)~, because we weave each entry twice with the same ~id~. Fail for both when the
+document is compiled, and point at the second ~#+print_bibliography:~ for the
+second one.
+
+*** TODO weave: link the footnotes of terms in a global glossary to their documents
+
+~#+print_glossary: global~ prints the glossary terms of every document. When a
+term of another document has a footnote, the footnote link in the printed term
+goes to ~#footnote-x~ on the page that prints the glossary, where there is no
+such footnote. Links to blocks, lines, and citations of the other document
+already go to the page of that document. Do the same for footnotes.
+
+*** TODO weave: leave footnote numbers out of the names of glossary terms and figures
+
+A glossary term with a footnote, such as ~- term[fn:g] :: ...~, gets the HTML
+~id~ ~glossary-c-4-term4~ and the name ~✿ term4~ in backlinks, because we take the
+number of the footnote as part of its text. A figure whose caption has a
+footnote gets it in its ~alt~ text the same way (~A caption6~). This is the same
+mistake that headings had (see [[id:326d4c9d-56c8-4a0c-b34b-98ae327a35ed][Follow-up audit]]). Leave the numbers out.
+
+*** TODO weave: name a paragraph by its heading in backlinks
+
+We call a paragraph ~¶ (Cell 200)~ in backlinks and in the link back from a
+footnote to the place that uses it. The number is the position of the paragraph
+among the elements of the document, which a reader can't see anywhere. On our
+own site, 438 links are named this way, and so is the link back of nearly every
+footnote. Name a paragraph by the heading that it is under, so that the reader
+knows where it is before following the link.
+
+*** TODO parse: allow spaces after ~#+print_bibliography:~ and ~#+print_glossary:~
+
+~#+print_bibliography:~ and ~#+print_glossary: local~ with a space after them
+(which an editor may not show) fail with ~invalid indentation~, as does
+~#+print_bibliography:~ with the options that Orgmode allows after it (such as
+~:style numeric~), which Lilac doesn't support. And we take
+~#+print_glossary: localx~ as ~local~, without an error. The audit of names, paths, and links trimmed
+the spaces at the end of other keywords. Trim them here too, and fail for any
+other text after these keywords with a message that says what Lilac allows.
+
+*** TODO parse: say that a figure needs ~#+type: figure~
+
+In Orgmode, a figure is an image with a ~#+caption:~ (and maybe a ~#+name:~)
+before it. In Lilac, such an image fails with ~type must be 'figure'~, which
+doesn't say that a ~#+type: figure~ line is missing. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't
+say it either. Say what to add in the error, and list this among the differences
+with Orgmode in the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]].
