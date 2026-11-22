@@ -5670,6 +5670,33 @@ weaveFootnoteBacklink lci = do
     | otherwise -> pure ()
 #+end_src
 
+The name of the cell comes from [[id:730ad104-52c9-49df-bbb9-66d92363bfc1::f:gciToName][f:gciToName]], which names a paragraph by the
+heading that it is under. [[t:0300-weave-paragraph-names]] checks this for a
+paragraph under a heading, and for one before the first heading.
+
+#+name: ti:0300-weave-paragraph-names
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-paragraph-names
+#+begin_src org
+Intro[fn:a].
+
+,* Usage
+
+Text[fn:b].
+
+[fn:a] On the intro.
+
+[fn:b] On the text.
+#+end_src
+
+#+name: t:0300-weave-paragraph-names
+#+begin_src haskell
+weaveExpect
+  "0300-weave-paragraph-names"
+  [ "class=\"footnote-backlink\">↑ ¶ at the top of the page</a>",
+    "class=\"footnote-backlink\">↑ ¶ in § 1 Usage</a>"
+  ]
+#+end_src
+
 ** CSS
 
 Footnote links are superscript numerals, which is why we use ~sup~ in
@@ -9219,6 +9246,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-block-repeated-child>>
 <<t:0300-weave-block-children-elsewhere>>
 <<t:0300-weave-used-by-root-block>>
+<<t:0300-weave-paragraph-names>>
 <<t:0300-weave-named-unnumbered-equations>>
 <<t:0300-weave-encode-html-id-part>>
 <<t:0300-weave-colliding-anchors>>

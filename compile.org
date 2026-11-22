@@ -171,10 +171,12 @@ import Relude
     otherwise,
     pure,
     repeat,
+    reverse,
     runState,
     show,
     snd,
     sort,
+    take,
     unlines,
     zip,
     (!!?),
@@ -4102,25 +4104,26 @@ without a name still get such a name, because there is nothing better to call
 them by. See
 [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::t:0300-weave-used-by-root-block][t:0300-weave-used-by-root-block]].
 
+A paragraph has no name at all, so we name it by the heading that it is under
+[[(f:gciToName-paragraph)]], as in ~¶ in § 2.1 Using Lilac~, or as the paragraph
+at the top of the page if no heading comes before it. This is the name of a
+paragraph in backlinks, and in the link back from a footnote to the paragraph
+that uses it, which is where most footnotes are used. Otherwise we would call it
+~¶ (Cell 200)~ (say), with the same kind of number as an anonymous block. That
+tells the reader nothing about where the paragraph is. See
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::t:0300-weave-paragraph-names][t:0300-weave-paragraph-names]].
+
 #+name: f:gciToName
 #+begin_src haskell
 gciToName :: Archive -> Int -> GCI -> Maybe Prose
 gciToName archive offset gci
-  | Just (_, cell) <- gciToObjCell archive gci =
+  | Just (obj, cell) <- gciToObjCell archive gci =
       case cell of
-        CHeading heading ->
-          plain
-            $ "§ "
-            <> (getSectionNumber heading)
-            <> " "
-            <> getHeadingText heading
-        CParagraph _ ->
-          Just
-            $ Prose
-              [ ptext "¶ (" [],
-                ptext cellRef [Verbatim],
-                ptext ")" []
-              ]
+        CHeading heading -> plain $ headingName heading
+        CParagraph _
+          | Just heading <- headingBefore obj -> -- (ref:f:gciToName-paragraph)
+              plain $ "¶ in " <> headingName heading
+          | otherwise -> plain "¶ at the top of the page"
         CGlossaryTerm glossaryTerm ->
           Just
             $ Prose [ptext "✿ " []]
@@ -4163,6 +4166,16 @@ gciToName archive offset gci
         CCommand {} -> Nothing
   | otherwise = Nothing
   where
+    headingName :: Heading -> Text
+    headingName heading =
+      "§ " <> getSectionNumber heading <> " " <> getHeadingText heading
+    headingBefore :: Object -> Maybe Heading
+    headingBefore obj = do
+      (objOffset, _) <- IntMap.lookupLE gci.unGCI archive.offsets
+      [ heading
+        | CHeading heading <- reverse $ take (gci.unGCI - objOffset) obj.orgDoc.cells
+        ]
+        !!? 0
     cellRef = "Cell " <> (T.show $ gci.unGCI - offset)
     plain body = Just $ Prose [ptext body []]
     verbatim body = Just $ Prose [ptext body [Verbatim]]

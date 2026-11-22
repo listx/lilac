@@ -142,10 +142,12 @@ import Relude
     otherwise,
     pure,
     repeat,
+    reverse,
     runState,
     show,
     snd,
     sort,
+    take,
     unlines,
     zip,
     (!!?),
@@ -1185,21 +1187,13 @@ makeRelativeToObjectPath objGPath fps = do
 
 gciToName :: Archive -> Int -> GCI -> Maybe Prose
 gciToName archive offset gci
-  | Just (_, cell) <- gciToObjCell archive gci =
+  | Just (obj, cell) <- gciToObjCell archive gci =
       case cell of
-        CHeading heading ->
-          plain
-            $ "§ "
-            <> (getSectionNumber heading)
-            <> " "
-            <> getHeadingText heading
-        CParagraph _ ->
-          Just
-            $ Prose
-              [ ptext "¶ (" [],
-                ptext cellRef [Verbatim],
-                ptext ")" []
-              ]
+        CHeading heading -> plain $ headingName heading
+        CParagraph _
+          | Just heading <- headingBefore obj -> --
+              plain $ "¶ in " <> headingName heading
+          | otherwise -> plain "¶ at the top of the page"
         CGlossaryTerm glossaryTerm ->
           Just
             $ Prose [ptext "✿ " []]
@@ -1242,6 +1236,16 @@ gciToName archive offset gci
         CCommand {} -> Nothing
   | otherwise = Nothing
   where
+    headingName :: Heading -> Text
+    headingName heading =
+      "§ " <> getSectionNumber heading <> " " <> getHeadingText heading
+    headingBefore :: Object -> Maybe Heading
+    headingBefore obj = do
+      (objOffset, _) <- IntMap.lookupLE gci.unGCI archive.offsets
+      [ heading
+        | CHeading heading <- reverse $ take (gci.unGCI - objOffset) obj.orgDoc.cells
+        ]
+        !!? 0
     cellRef = "Cell " <> (T.show $ gci.unGCI - offset)
     plain body = Just $ Prose [ptext body []]
     verbatim body = Just $ Prose [ptext body [Verbatim]]
