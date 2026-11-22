@@ -3386,7 +3386,9 @@ weaveBlock lci block = do
         -- (ref:f:weaveBlock-metadata-button)
         button_
           [ class_ "toggle-block-meta-other",
-            data_ "action" "toggle-block-meta-other"
+            data_ "action" "toggle-block-meta-other",
+            makeAttributes "aria-label" "Other metadata", -- (ref:f:weaveBlock-metadata-button-name)
+            makeAttributes "aria-expanded" "false"
           ]
           $ pure ()
         a_ [href_ $ "#" <> linkAnchor] $ do
@@ -3420,8 +3422,12 @@ we display each block:
 
   - ~block-controls~ DIV, which has a button [[(f:weaveBlock-metadata-button)]]
     to reveal all of the raw metadata, as well as a self-link to the block
-    itself. This DIV is only displayed on hover, and also includes the
-    [[id:e2c26658-d4c7-4ebe-ad2e-79eff60a82cf][Self-linked anchor symbol]].
+    itself. This DIV is only displayed on hover (or when it has the focus), and
+    also includes the [[id:e2c26658-d4c7-4ebe-ad2e-79eff60a82cf][Self-linked anchor symbol]]. The button shows the letter ~M~
+    (from CSS), which says nothing to a screen reader, so it gets a name
+    [[(f:weaveBlock-metadata-button-name)]]. It also says whether the metadata is
+    shown, with ~aria-expanded~, which starts out ~false~ because the metadata
+    starts out hidden. [[id:9c8e1074-edfb-4f89-bedf-07527981835d::f:render-block!][f:render-block!]] keeps it up to date.
 
   - [[f:weaveImportantMetadata]] which weaves the name and tangle path (if any).
 
@@ -3648,7 +3654,8 @@ weaveInlineBlockControls block
         -- (ref:f:weaveInlineBlockControls-body-toggle-button)
         button_
           [ class_ "toggle-block-body",
-            data_ "action" "toggle-block-body"
+            data_ "action" "toggle-block-body",
+            makeAttributes "aria-expanded" "false" -- (ref:f:weaveInlineBlockControls-aria-expanded)
           ]
           $ pure ()
   | otherwise = pure ()
@@ -3664,6 +3671,9 @@ effects, as described below:
     [[(css:Block controls inline-msg-expand)]] or ~Collapse contents~ [[(css:Block
     controls inline-msg-collapse)]] in the button. Blocks start out collapsed, so we
     don't weave this class; [[id:9c8e1074-edfb-4f89-bedf-07527981835d::f:render-block!][f:render-block!]] sets it when the body is visible.
+    For the same reason, the button starts out with ~aria-expanded~ set to ~false~
+    [[(f:weaveInlineBlockControls-aria-expanded)]], which tells screen readers
+    whether the body is shown, and [[id:9c8e1074-edfb-4f89-bedf-07527981835d::f:render-block!][f:render-block!]] updates it too.
 
   - ~hide-border-bottom~: hides the bottom border (for visual cosmetics)
     [[(css:Block rounding-hide-border-bottom)]]
@@ -7541,7 +7551,8 @@ weaveNavbar = do
     button_
       [ id_ "hamburger",
         class_ "tocs-toggle-button",
-        makeAttributes "aria-label" "Toggle table of contents sidebar"
+        makeAttributes "aria-label" "Toggle table of contents sidebar",
+        makeAttributes "aria-expanded" "false" -- (ref:f:weaveNavbar-hamburger-aria-expanded)
       ]
       $ toHtmlRaw ("&#x2630;" :: Text)
     div_ [class_ "breadcrumbs"] $ do
@@ -7588,7 +7599,10 @@ html {
 ** Hamburger button
 
 The hamburger button to toggle the TOC sidebar [[(f:weaveNavbar-hamburger)]] is only
-visible for mobile devices.
+visible for mobile devices. The sidebar starts out closed there, so the button
+starts out with ~aria-expanded~ set to ~false~
+[[(f:weaveNavbar-hamburger-aria-expanded)]], and
+[[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::ns:lilac.hamburger][ns:lilac.hamburger]] updates it.
 
 #+name: css:hamburger
 #+begin_src haskell

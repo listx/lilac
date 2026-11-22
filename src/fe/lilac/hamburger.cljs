@@ -1,14 +1,18 @@
-(ns lilac.hamburger)
+(ns lilac.hamburger
+  (:require [lilac.block-controls :refer [set-expanded!]]))
 
 (defn init-sidebar-for-mobile []
   (let [sidebar (.getElementById js/document "tocs")
-        hamburger  (.getElementById js/document "hamburger")]
+        hamburger  (.getElementById js/document "hamburger")
+        set-open! (fn [open?] ;
+                    (-> sidebar .-classList (.toggle "active" open?))
+                    (set-expanded! hamburger open?))]
 
     ;
     (.addEventListener hamburger "click"
       (fn [e]
         (.stopPropagation e)
-        (-> sidebar .-classList (.toggle "active"))))
+        (set-open! (not (-> sidebar .-classList (.contains "active"))))))
 
     ;
     (.addEventListener js/document "click"
@@ -17,14 +21,14 @@
           (when (and (-> sidebar .-classList (.contains "active"))
                      (or (not (.contains sidebar target))
                          (.closest target "a"))) ;
-            (-> sidebar .-classList (.remove "active"))))))
+            (set-open! false)))))
 
     ;
     (.addEventListener js/document "keydown"
       (fn [e]
         (when (and (= (.-key e) "Escape")
                    (-> sidebar .-classList (.contains "active")))
-          (-> sidebar .-classList (.remove "active"))
+          (set-open! false)
           (when (.contains sidebar (.-activeElement js/document))
             (.focus hamburger)))))))
 

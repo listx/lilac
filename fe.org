@@ -630,17 +630,21 @@ worry at all about whether the device is mobile or not in the CLJS below.
 #+name: ns:lilac.hamburger
 #+header: :tangle src/fe/lilac/hamburger.cljs
 #+begin_src clojure
-(ns lilac.hamburger)
+(ns lilac.hamburger
+  (:require [lilac.block-controls :refer [set-expanded!]]))
 
 (defn init-sidebar-for-mobile []
   (let [sidebar (.getElementById js/document "tocs")
-        hamburger  (.getElementById js/document "hamburger")]
+        hamburger  (.getElementById js/document "hamburger")
+        set-open! (fn [open?] ; (ref:ns:lilac.hamburger-set-open)
+                    (-> sidebar .-classList (.toggle "active" open?))
+                    (set-expanded! hamburger open?))]
 
     ; (ref:ns:lilac.hamburger-toggle-sidebar)
     (.addEventListener hamburger "click"
       (fn [e]
         (.stopPropagation e)
-        (-> sidebar .-classList (.toggle "active"))))
+        (set-open! (not (-> sidebar .-classList (.contains "active"))))))
 
     ; (ref:ns:lilac.hamburger-close-sidebar)
     (.addEventListener js/document "click"
@@ -649,14 +653,14 @@ worry at all about whether the device is mobile or not in the CLJS below.
           (when (and (-> sidebar .-classList (.contains "active"))
                      (or (not (.contains sidebar target))
                          (.closest target "a"))) ; (ref:ns:lilac.hamburger-close-after-link)
-            (-> sidebar .-classList (.remove "active"))))))
+            (set-open! false)))))
 
     ; (ref:ns:lilac.hamburger-close-on-escape)
     (.addEventListener js/document "keydown"
       (fn [e]
         (when (and (= (.-key e) "Escape")
                    (-> sidebar .-classList (.contains "active")))
-          (-> sidebar .-classList (.remove "active"))
+          (set-open! false)
           (when (.contains sidebar (.-activeElement js/document))
             (.focus hamburger)))))))
 
@@ -666,7 +670,10 @@ worry at all about whether the device is mobile or not in the CLJS below.
 #+end_src
 
 [[(ns:lilac.hamburger-toggle-sidebar)]] toggles the sidebar whenever we click on the
-hamburger icon. [[(ns:lilac.hamburger-close-sidebar)]] closes the sidebar whenever
+hamburger icon. Every change goes through ~set-open!~
+[[(ns:lilac.hamburger-set-open)]], so that the ~aria-expanded~ of the icon always
+says whether the sidebar is open (see
+[[id:9c8e1074-edfb-4f89-bedf-07527981835d::f:set-expanded!][f:set-expanded!]]). [[(ns:lilac.hamburger-close-sidebar)]] closes the sidebar whenever
 we click something in the document which isn't the sidebar, or a link in the
 sidebar [[(ns:lilac.hamburger-close-after-link)]]. The sidebar covers the page, so
 once the reader has picked a part of the page from its tables of contents, it
@@ -945,6 +952,7 @@ changed block in [[f:render-block!]].
 <<f:handle-click!>>
 <<f:expand-collapsed-block!>>
 <<f:toggle-class!>>
+<<f:set-expanded!>>
 <<f:rounding-styles>>
 <<f:set-enum-class!>>
 <<f:render-block!>>
@@ -1070,7 +1078,9 @@ we round the border corners of the various pieces involved
 [[(f:render-block!-rounding-style)]]. The body toggle button gets its label from
 CSS, so we also set the ~action-collapse~ class on it whenever the body is visible
 [[(f:render-block!-body-toggle-label)]]. This makes the button offer the opposite of
-what the block is showing now.
+what the block is showing now. Both buttons also tell screen readers whether
+what they toggle is shown, with ~aria-expanded~
+[[(f:render-block!-aria-expanded)]] (see [[f:set-expanded!]]).
 
 #+name: f:render-block!
 #+begin_src clojure
@@ -1086,6 +1096,7 @@ what the block is showing now.
           body (.querySelector container ".block-body")
           controls (.querySelector container ".block-controls-inline")
           body-toggle (.querySelector container ".toggle-block-body")
+          meta-toggle (.querySelector container ".toggle-block-meta-other")
 
           body-needs-full-rounding?
             (and anon? (not meta-vis?) (not collapse-button?) body-vis?)
@@ -1108,6 +1119,8 @@ what the block is showing now.
       (toggle-class! body "fully-rounded" body-needs-full-rounding?)
       (toggle-class! controls "hide-border-bottom" body-vis?)
       (toggle-class! body-toggle "action-collapse" body-vis?) ; (ref:f:render-block!-body-toggle-label)
+      (set-expanded! meta-toggle meta-vis?) ; (ref:f:render-block!-aria-expanded)
+      (set-expanded! body-toggle body-vis?)
       (set-enum-class! controls rounding-styles rounding-style))
 
     (js/console.warn "[WARN] Render target not found for ID:"
@@ -1122,6 +1135,17 @@ important because not all blocks have all controls.
 (defn- toggle-class! [el class-name enable?]
   (when el
     (.toggle (.-classList el) class-name enable?)))
+#+end_src
+
+[[f:set-expanded!]] sets the ~aria-expanded~ attribute of a button, which is
+~"true"~ or ~"false"~. Like [[f:toggle-class!]], it does nothing for a button that
+the block doesn't have.
+
+#+name: f:set-expanded!
+#+begin_src clojure
+(defn set-expanded! [el expanded?]
+  (when el
+    (.setAttribute el "aria-expanded" (if expanded? "true" "false"))))
 #+end_src
 
 [[f:rounding-styles]] captures all possible rounding styles for the

@@ -51,6 +51,10 @@
   (when el
     (.toggle (.-classList el) class-name enable?)))
 
+(defn set-expanded! [el expanded?]
+  (when el
+    (.setAttribute el "aria-expanded" (if expanded? "true" "false"))))
+
 (def rounding-styles
   #{"fully-rounded" "top-rounded" "bottom-rounded" "not-rounded"})
 
@@ -74,6 +78,7 @@
           body (.querySelector container ".block-body")
           controls (.querySelector container ".block-controls-inline")
           body-toggle (.querySelector container ".toggle-block-body")
+          meta-toggle (.querySelector container ".toggle-block-meta-other")
 
           body-needs-full-rounding?
             (and anon? (not meta-vis?) (not collapse-button?) body-vis?)
@@ -96,6 +101,8 @@
       (toggle-class! body "fully-rounded" body-needs-full-rounding?)
       (toggle-class! controls "hide-border-bottom" body-vis?)
       (toggle-class! body-toggle "action-collapse" body-vis?) ;
+      (set-expanded! meta-toggle meta-vis?) ;
+      (set-expanded! body-toggle body-vis?)
       (set-enum-class! controls rounding-styles rounding-style))
 
     (js/console.warn "[WARN] Render target not found for ID:"

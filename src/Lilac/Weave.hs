@@ -754,7 +754,9 @@ weaveBlock lci block = do
         --
         button_
           [ class_ "toggle-block-meta-other",
-            data_ "action" "toggle-block-meta-other"
+            data_ "action" "toggle-block-meta-other",
+            makeAttributes "aria-label" "Other metadata", --
+            makeAttributes "aria-expanded" "false"
           ]
           $ pure ()
         a_ [href_ $ "#" <> linkAnchor] $ do
@@ -818,7 +820,8 @@ weaveInlineBlockControls block
         --
         button_
           [ class_ "toggle-block-body",
-            data_ "action" "toggle-block-body"
+            data_ "action" "toggle-block-body",
+            makeAttributes "aria-expanded" "false" --
           ]
           $ pure ()
   | otherwise = pure ()
@@ -2194,7 +2197,8 @@ weaveNavbar = do
     button_
       [ id_ "hamburger",
         class_ "tocs-toggle-button",
-        makeAttributes "aria-label" "Toggle table of contents sidebar"
+        makeAttributes "aria-label" "Toggle table of contents sidebar",
+        makeAttributes "aria-expanded" "false" --
       ]
       $ toHtmlRaw ("&#x2630;" :: Text)
     div_ [class_ "breadcrumbs"] $ do
