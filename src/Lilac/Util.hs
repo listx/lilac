@@ -63,7 +63,7 @@ readFileRobustly path
 
 writeFileRobustly :: OsPath -> Text -> IO ()
 writeFileRobustly path contentToWrite = do
-  D.createDirectoryIfMissing True $ P.takeDirectory path
+  catch (D.createDirectoryIfMissing True $ P.takeDirectory path) writeHandler --
   catch (P.IO.writeFile' path $ TE.encodeUtf8 contentToWrite) writeHandler
   where
     writeHandler :: IOError -> IO ()
@@ -75,7 +75,7 @@ copyFileIfChanged source dest = do
   existing <- catch (Just <$> P.IO.readFile' dest) absentHandler
   let changed = existing /= Just bytes --
   when changed $ do
-    D.createDirectoryIfMissing True $ P.takeDirectory dest
+    catch (D.createDirectoryIfMissing True $ P.takeDirectory dest) writeHandler
     catch (P.IO.writeFile' dest bytes) writeHandler
   where
     readHandler :: IOError -> IO ByteString

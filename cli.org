@@ -273,6 +273,7 @@ import Toml.Schema
 <<f:decodeObjectOrDie>>
 <<f:whenDecodesAs>>
 <<f:lilacTangle>>
+<<f:dieUnlessDirectory>>
 <<f:tangle>>
 <<f:makeExecutable>>
 <<f:lilacWeave>>
@@ -1175,6 +1176,7 @@ given list of inputs.
 #+begin_src haskell
 lilacTangle :: GlobalOpts -> TangleOpts -> IO ()
 lilacTangle globalOpts tangleOpts = do
+  dieUnlessDirectory "tangle" tangleOpts.outDir -- (ref:f:lilacTangle-dieUnlessDirectory)
   mapM_ tangleArchiveFile tangleOpts.inputs
   where
     tangleArchiveFile gPath = do
@@ -1190,6 +1192,25 @@ lilacTangle globalOpts tangleOpts = do
       if globalOpts.color
         then putStrLnColor boldWhite
         else putStrLn
+#+end_src
+
+An ~--out-dir~ that is a file can't hold the tangled files. Writing them would
+fail with a Haskell backtrace after ~Lilac.toml/out: createDirectory:
+inappropriate type (Not a directory)~. So [[f:lilacTangle]] checks it first
+[[(f:lilacTangle-dieUnlessDirectory)]], with [[f:dieUnlessDirectory]].
+[[f:lilacWeave]] does the same for its own ~--out-dir~, and [[f:gitLsFiles]] for
+that of ~lilac lint~. An ~--out-dir~ that doesn't exist yet is fine, because we
+make it when we write the first file.
+
+#+name: f:dieUnlessDirectory
+#+begin_src haskell
+dieUnlessDirectory :: String -> OsPath -> IO ()
+dieUnlessDirectory subcommand dir = do
+  exists <- D.doesPathExist dir
+  isDir <- D.doesDirectoryExist dir
+  when (exists && not isDir) $ do
+    fp <- P.decodeUtf dir
+    die $ "lilac " <> subcommand <> ": cannot write into " <> show fp <> ": not a directory"
 #+end_src
 
 In [[f:tangle]] we naively tangle each file, one at a time, in serial fashion. It
@@ -1582,6 +1603,9 @@ readRootRelativePrefix = do
 The [[f:lilacWeave]] function weaves all objects (Org files) it finds inside an
 archive to HTML.
 
+Like [[f:lilacTangle]], [[f:lilacWeave]] fails right away for an ~--out-dir~ that is
+a file [[(f:lilacWeave-dieUnlessDirectory)]] (see [[f:dieUnlessDirectory]]).
+
 Because the archives are optional, a bare ~lilac weave~ would silently do
 nothing. So we fail in that case instead [[(f:lilacWeave-nothing-to-do)]]. We also only
 read the project configuration when there are archives to weave
@@ -1602,6 +1626,7 @@ lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
 lilacWeave globalOpts weaveOpts = do
   when (null weaveOpts.inputs && not (weaveOpts.writeCss || weaveOpts.writeJs)) -- (ref:f:lilacWeave-nothing-to-do)
     $ die "Nothing to do: give at least one archive, --write-css, or --write-js."
+  dieUnlessDirectory "weave" weaveOpts.outDir -- (ref:f:lilacWeave-dieUnlessDirectory)
   when weaveOpts.writeCss writeCssFile
   when weaveOpts.writeJs writeJsFile
   unless (null weaveOpts.inputs) $ do
@@ -2938,16 +2963,17 @@ readFileRobustly path
 #+end_src
 
 For writing, the main thing [[f:writeFileRobustly]] will do is create paths
-(directories) if they are missing. If the write operation itself fails, we exit
-with an error. If we carried on instead, ~lilac tangle~ (or ~lilac weave~) would
-report success, and a build tool like GNU Make would then go on with stale
-files.
+(directories) if they are missing. If that fails, such as when a part of the path
+is a file [[(f:writeFileRobustly-mkdir)]], or if the write operation itself fails,
+we exit with an error that names the file. If we carried on instead,
+~lilac tangle~ (or ~lilac weave~) would report success, and a build tool like
+GNU Make would then go on with stale files.
 
 #+name: f:writeFileRobustly
 #+begin_src haskell
 writeFileRobustly :: OsPath -> Text -> IO ()
 writeFileRobustly path contentToWrite = do
-  D.createDirectoryIfMissing True $ P.takeDirectory path
+  catch (D.createDirectoryIfMissing True $ P.takeDirectory path) writeHandler -- (ref:f:writeFileRobustly-mkdir)
   catch (P.IO.writeFile' path $ TE.encodeUtf8 contentToWrite) writeHandler
   where
     writeHandler :: IOError -> IO ()
@@ -2968,7 +2994,7 @@ copyFileIfChanged source dest = do
   existing <- catch (Just <$> P.IO.readFile' dest) absentHandler
   let changed = existing /= Just bytes -- (ref:f:copyFileIfChanged-compare)
   when changed $ do
-    D.createDirectoryIfMissing True $ P.takeDirectory dest
+    catch (D.createDirectoryIfMissing True $ P.takeDirectory dest) writeHandler
     catch (P.IO.writeFile' dest bytes) writeHandler
   where
     readHandler :: IOError -> IO ByteString
@@ -3292,6 +3318,15 @@ describe "lilac tangle" $ do
     (exitCode, output) <- runIn dir "lilac" ["tangle", "foo.lobj"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "\"foo.lobj\" is an object (from \"lilac compile\"), not an archive"
+  it "says that an --out-dir that is a file is not a directory" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    for_ ["tangle", "weave"] $ \subcommand -> do
+      (exitCode, output) <-
+        runIn dir "lilac" [subcommand, "project.larc", "--out-dir", "Lilac.toml"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output
+        `shouldContain` ("lilac " <> subcommand <> ": cannot write into \"Lilac.toml\": not a directory")
   it "makes a file with a shebang executable" $ \dir -> do
     writeFooOrg dir
       $ helloBlock

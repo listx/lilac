@@ -719,6 +719,7 @@ whenDecodesAs _ explanation text =
 
 lilacTangle :: GlobalOpts -> TangleOpts -> IO ()
 lilacTangle globalOpts tangleOpts = do
+  dieUnlessDirectory "tangle" tangleOpts.outDir --
   mapM_ tangleArchiveFile tangleOpts.inputs
   where
     tangleArchiveFile gPath = do
@@ -734,6 +735,14 @@ lilacTangle globalOpts tangleOpts = do
       if globalOpts.color
         then putStrLnColor boldWhite
         else putStrLn
+
+dieUnlessDirectory :: String -> OsPath -> IO ()
+dieUnlessDirectory subcommand dir = do
+  exists <- D.doesPathExist dir
+  isDir <- D.doesDirectoryExist dir
+  when (exists && not isDir) $ do
+    fp <- P.decodeUtf dir
+    die $ "lilac " <> subcommand <> ": cannot write into " <> show fp <> ": not a directory"
 
 tangle :: GlobalOpts -> TangleOpts -> Archive -> IO ()
 tangle globalOpts tangleOpts archive = do
@@ -778,6 +787,7 @@ lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
 lilacWeave globalOpts weaveOpts = do
   when (null weaveOpts.inputs && not (weaveOpts.writeCss || weaveOpts.writeJs)) --
     $ die "Nothing to do: give at least one archive, --write-css, or --write-js."
+  dieUnlessDirectory "weave" weaveOpts.outDir --
   when weaveOpts.writeCss writeCssFile
   when weaveOpts.writeJs writeJsFile
   unless (null weaveOpts.inputs) $ do

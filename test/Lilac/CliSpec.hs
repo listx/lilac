@@ -148,6 +148,15 @@ spec = around withProject $ do
       (exitCode, output) <- runIn dir "lilac" ["tangle", "foo.lobj"]
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "\"foo.lobj\" is an object (from \"lilac compile\"), not an archive"
+    it "says that an --out-dir that is a file is not a directory" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      for_ ["tangle", "weave"] $ \subcommand -> do
+        (exitCode, output) <-
+          runIn dir "lilac" [subcommand, "project.larc", "--out-dir", "Lilac.toml"]
+        exitCode `shouldBe` ExitFailure 1
+        toString output
+          `shouldContain` ("lilac " <> subcommand <> ": cannot write into \"Lilac.toml\": not a directory")
     it "makes a file with a shebang executable" $ \dir -> do
       writeFooOrg dir
         $ helloBlock
