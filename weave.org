@@ -436,6 +436,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:toSafeHtmlId>>
 <<f:weaveDocMeta>>
 <<f:titleProse>>
+<<f:getDocTitle>>
 <<f:weaveHeading>>
 <<f:getLinkAnchor>>
 <<f:encodeHtmlIdPart>>
@@ -1183,10 +1184,29 @@ markup.
 titleProse :: Text -> Prose
 titleProse title = case parseTitle title of
   Right prose -> prose
-  Left _ -> Prose [plainTitle]
-  where
-    plainTitle =
-      PTokenStyledText StyledText {body = title, style = styleMaskFrom []}
+  Left _ -> plainProse title
+#+end_src
+
+We use the title of a document to name it in the ~<title>~ of its page, in the
+site contents, and in a link to it without a description. We name a document
+without a ~#+title:~ by its file name in all three places. [[f:getDocTitle]] gives
+the title of a document, or its file name [[(f:getDocTitle-file-name)]]. The file
+name is relative to where ~lilac archive~ ran, the same as the ~docName~ of
+[[f:getRootRelativeOrgDocLink]].
+
+#+name: f:getDocTitle
+#+begin_src haskell
+getDocTitle :: WeaveConf -> GPath -> Maybe Prose
+getDocTitle weaveConf path
+  | Just obj <- lookup path weaveConf.archive.objects,
+    Just title <- lookup "title" obj.orgDoc.meta =
+      Just $ titleProse title
+  | Just (docName, _) <- getRootRelativeOrgDocLink weaveConf path =
+      Just $ plainProse docName -- (ref:f:getDocTitle-file-name)
+  | otherwise = Nothing
+
+plainProse :: Text -> Prose
+plainProse t = Prose [PTokenStyledText StyledText {body = t, style = styleMaskFrom []}]
 #+end_src
 
 For CSS, the title gets a special black circle ~U+25cf~ symbol to make it stand
@@ -1284,8 +1304,8 @@ head_ $ do
   <<HTML-mobile-avoid-desktop-emulation>>
   title_ -- (ref:HTML head-title)
     . toHtml -- (ref:HTML head-toHtml)
-    . maybe "Untitled" (getProseContents . titleProse) -- (ref:HTML head-getProseContents)
-    $ lookup "title" object.orgDoc.meta
+    . maybe "Untitled" getProseContents -- (ref:HTML head-getProseContents)
+    $ getDocTitle weaveConf weaveConf.originObjectPath
   <<Load CSS>>
   <<load-favicon>>
   let onlyLocalImports'
@@ -1306,7 +1326,9 @@ expects an ~Html ()~ type, so we have to manually convert the ~Text~ we get out 
 
 The ~<title>~ of a page can only have text, so we leave out the markup of the
 title of the document [[(HTML head-getProseContents)]] (see [[f:titleProse]]), and
-keep only its text.
+keep only its text. We name a document without a title by its file name (see
+[[f:getDocTitle]]). So ~Untitled~ is only left for a page whose object is not in
+the archive, which can't happen.
 
 *** CSS styles
 
@@ -2783,11 +2805,10 @@ that [[(f:weaveLinkDisplayName-implicit)]], we show the title of the document
 [[(f:weaveLinkDisplayName-title)]] or the text of the heading
 [[(f:weaveLinkDisplayName-heading)]] instead, as Orgmode does for a heading. The
 name keeps the style of the text around the link, on top of the markup of the
-title (see [[f:titleProse]]). A document without a
-~#+title:~ keeps the ~id:UUID~, because its page has no title either (only
-~Untitled~). We leave the parser alone, because the name of the link is also used
-elsewhere, such as in the ~id~ of a heading that has the link in it, and when we
-turn the link back into Org syntax ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:unparseLink][f:unparseLink]]). See
+title (see [[f:titleProse]]). We name a document without a ~#+title:~ by its file
+name instead (see [[f:getDocTitle]]). We leave the parser alone, because the name
+of the link is also used elsewhere, such as in the ~id~ of a heading that has the
+link in it, and when we turn the link back into Org syntax ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:unparseLink][f:unparseLink]]). See
 [[t:0300-weave-id-link-without-description]].
 
 #+name: f:weaveLinkDisplayName
@@ -2835,10 +2856,7 @@ weaveLinkDisplayName link = do
         if gci.unGCI < 0
           then do
             objPath <- gciToObjPath weaveConf.archive gci
-            obj <- lookup objPath weaveConf.archive.objects
-            extractStyledText
-              . titleProse
-              <$> lookup "title" obj.orgDoc.meta -- (ref:f:weaveLinkDisplayName-title)
+            extractStyledText <$> getDocTitle weaveConf objPath -- (ref:f:weaveLinkDisplayName-title)
           else case gciToObjCell weaveConf.archive gci of
             Just (_, CHeading heading) ->
               Just [StyledText {body = getHeadingText heading, style = styleMaskFrom []}] -- (ref:f:weaveLinkDisplayName-heading)
@@ -2898,6 +2916,25 @@ weaveExpect
   [ "<title>The lilac tool</title>",
     "<h1 id=\"top\">The <span class=\"code\">lilac</span> tool</h1>",
     "id=\"linkNumber-1\">The <span class=\"code\">lilac</span> tool</a>"
+  ]
+#+end_src
+
+[[t:0300-weave-untitled]] checks that a document without a title is named by its
+file name, in the ~<title>~ of its page and in a link to it (see
+[[f:getDocTitle]]).
+
+#+name: ti:0300-weave-untitled
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-untitled
+#+begin_src org
+See [[id:00000000-0000-0000-0000-000000000000]].
+#+end_src
+
+#+name: t:0300-weave-untitled
+#+begin_src haskell
+weaveExpect
+  "0300-weave-untitled"
+  [ "<title>test/Lilac/WeaveSpec/0300-weave-untitled.org</title>",
+    "id=\"linkNumber-1\">test/Lilac/WeaveSpec/0300-weave-untitled.org</a>"
   ]
 #+end_src
 
@@ -7627,13 +7664,7 @@ weaveGtocTree (Node path children) = do
                 "LILAC_ERROR_DOC_LINK_NOT_FOUND"
               )
             Just res -> res
-        docLabel -- (ref:f:weaveGtocTree-docLabel)
-          | Just obj <- lookup path weaveConf.archive.objects,
-            Just title <- lookup "title" obj.orgDoc.meta =
-              titleProse title
-          | otherwise =
-              Prose
-                [PTokenStyledText StyledText {body = docName, style = styleMaskFrom []}]
+        docLabel = fromMaybe (plainProse docName) $ getDocTitle weaveConf path -- (ref:f:weaveGtocTree-docLabel)
         boldAttr =
           if path == weaveConf.originObjectPath
             then [class_ "bold"]
@@ -8802,6 +8833,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-figure-size>>
 <<t:0300-weave-id-link-without-description>>
 <<t:0300-weave-title-markup>>
+<<t:0300-weave-untitled>>
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>
 <<t:0300-weave-glossary-ids>>

@@ -390,8 +390,8 @@ weaveObject object = doctypehtml_ $ do
     meta_ [name_ "viewport", content_ "width=device-width, initial-scale=1.0"]
     title_ --
       . toHtml --
-      . maybe "Untitled" (getProseContents . titleProse) --
-      $ lookup "title" object.orgDoc.meta
+      . maybe "Untitled" getProseContents --
+      $ getDocTitle weaveConf weaveConf.originObjectPath
     cssPath <- getRootRelativePath "css/default.css" --
     link_ [rel_ "stylesheet", href_ cssPath]
 
@@ -539,10 +539,19 @@ weaveDocMeta m = do
 titleProse :: Text -> Prose
 titleProse title = case parseTitle title of
   Right prose -> prose
-  Left _ -> Prose [plainTitle]
-  where
-    plainTitle =
-      PTokenStyledText StyledText {body = title, style = styleMaskFrom []}
+  Left _ -> plainProse title
+
+getDocTitle :: WeaveConf -> GPath -> Maybe Prose
+getDocTitle weaveConf path
+  | Just obj <- lookup path weaveConf.archive.objects,
+    Just title <- lookup "title" obj.orgDoc.meta =
+      Just $ titleProse title
+  | Just (docName, _) <- getRootRelativeOrgDocLink weaveConf path =
+      Just $ plainProse docName --
+  | otherwise = Nothing
+
+plainProse :: Text -> Prose
+plainProse t = Prose [PTokenStyledText StyledText {body = t, style = styleMaskFrom []}]
 
 weaveHeading :: LCI -> Heading -> HtmlWeaver ()
 weaveHeading lci heading = do
@@ -1189,10 +1198,7 @@ weaveLinkDisplayName link = do
         if gci.unGCI < 0
           then do
             objPath <- gciToObjPath weaveConf.archive gci
-            obj <- lookup objPath weaveConf.archive.objects
-            extractStyledText
-              . titleProse
-              <$> lookup "title" obj.orgDoc.meta --
+            extractStyledText <$> getDocTitle weaveConf objPath --
           else case gciToObjCell weaveConf.archive gci of
             Just (_, CHeading heading) ->
               Just [StyledText {body = getHeadingText heading, style = styleMaskFrom []}] --
@@ -2133,13 +2139,7 @@ weaveGtocTree (Node path children) = do
                 "LILAC_ERROR_DOC_LINK_NOT_FOUND"
               )
             Just res -> res
-        docLabel --
-          | Just obj <- lookup path weaveConf.archive.objects,
-            Just title <- lookup "title" obj.orgDoc.meta =
-              titleProse title
-          | otherwise =
-              Prose
-                [PTokenStyledText StyledText {body = docName, style = styleMaskFrom []}]
+        docLabel = fromMaybe (plainProse docName) $ getDocTitle weaveConf path --
         boldAttr =
           if path == weaveConf.originObjectPath
             then [class_ "bold"]

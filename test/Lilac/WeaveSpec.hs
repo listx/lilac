@@ -208,6 +208,12 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-untitled"
+    [ "<title>test/Lilac/WeaveSpec/0300-weave-untitled.org</title>",
+      "id=\"linkNumber-1\">test/Lilac/WeaveSpec/0300-weave-untitled.org</a>"
+    ]
+
+  weaveExpect
     "0300-weave-footnote-anchor"
     [ "href=\"#footnote-a_20b\"",
       "id=\"footnote-a_20b\""
