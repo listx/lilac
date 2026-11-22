@@ -130,7 +130,7 @@ spec = do
           "\n"
           [ "Found broken links:",
             "  id:00000000-0000-0000-0000-00000000d021 (test/Lilac/CompileSpec/0401-broken-links-unknown-id): no document or heading has this ID",
-            "No document or heading in the archive has the ID of a link marked above. If it is the ID of another document, compile that document, and give its object to \"lilac archive\" too (in a project made by \"lilac init\", add the document to org_files in the Makefile)."
+            "No document or heading in the archive has the ID of a link marked above. If it is the ID of another document, compile that document, and give its object to \"lilac archive\" too (the Makefile of \"lilac init\" compiles every Org file of the project, but not those in site, vendor, or hidden directories)."
           ]
     )
 

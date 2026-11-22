@@ -920,7 +920,7 @@ mkArchive projectConf pathObjs = do
             then
               "\nNo document or heading in the archive has the ID of a link marked above."
                 <> " If it is the ID of another document, compile that document, and give its object to \"lilac archive\" too"
-                <> " (in a project made by \"lilac init\", add the document to org_files in the Makefile)."
+                <> " (the Makefile of \"lilac init\" compiles every Org file of the project, but not those in site, vendor, or hidden directories)."
             else ""
     | nowebLinksToNonBlocks /= [] ->
         pure
@@ -1047,10 +1047,10 @@ thing is to see that there are no broken links within this collection of objects
 A link is broken either because its document or heading has no element with
 that name, or because nothing in the archive has its ID at all. The second
 happens to a link to a document that was not compiled, or whose object was not
-given to ~lilac archive~. An example is a new document that is not in
-~org_files~ in the ~Makefile~ of a project made by ~lilac init~. The ID alone doesn't tell the
-user which file that is, so we mark these links, and end the message with what
-to do about them [[(f:mkArchive-unknown-id-hint)]]. See
+given to ~lilac archive~. An example is a document in a directory that the
+~Makefile~ of ~lilac init~ leaves out, or one that is not in the project at all.
+The ID alone doesn't tell the user which file that is. So we mark these links,
+and end the message with what to do about them [[(f:mkArchive-unknown-id-hint)]]. See
 [[t:0401-broken-links-unknown-id]].
 A Noweb link must also lead to a block, and not to some other kind of cell
 [[(f:mkArchive-nowebLinksToNonBlocks)]] (see [[f:findNowebLinksToNonBlocks]]). This
@@ -1398,7 +1398,7 @@ expectArchiveError
         "\n"
         [ "Found broken links:",
           "  id:00000000-0000-0000-0000-00000000d021 (test/Lilac/CompileSpec/0401-broken-links-unknown-id): no document or heading has this ID",
-          "No document or heading in the archive has the ID of a link marked above. If it is the ID of another document, compile that document, and give its object to \"lilac archive\" too (in a project made by \"lilac init\", add the document to org_files in the Makefile)."
+          "No document or heading in the archive has the ID of a link marked above. If it is the ID of another document, compile that document, and give its object to \"lilac archive\" too (the Makefile of \"lilac init\" compiles every Org file of the project, but not those in site, vendor, or hidden directories)."
         ]
   )
 #+end_src

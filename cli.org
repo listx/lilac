@@ -2414,8 +2414,9 @@ the Git repository.
 ,#+begin_src makefile
 LILAC ?= lilac
 
-org_files = \
-	index.org
+org_files := $(shell find . -path ./site -prune -o -path ./vendor -prune \
+	-o -path './.*' -prune -o -type f -name '*.org' -print \
+	| sed 's|^\./||' | LC_ALL=C sort)
 
 obj_files = $(org_files:%.org=%.lobj)
 
@@ -2454,6 +2455,11 @@ clean:
 <<git-orderfile-gitconfig>>
 ,#+end_src
 
+The ~org_files~ are all of the Org files of the project, in this directory and
+below it, except in ~site~, ~vendor~, and hidden directories (such as ~.git~).
+Every one of them is compiled, so each must be a Lilac document with an ~:ID:~ of
+its own. To leave a directory out, add a ~-path~ for it, as for ~site~.
+
 The archive depends on ~Lilac.toml~ as well as on the objects, because ~lilac
 archive~ reads it. The ~weave~ and ~lint~ rules read it too, so they depend on
 ~tangle~, which writes it. If you set ~bibliography~ or ~citationStyle~ in ~Lilac.toml~, add
@@ -2462,11 +2468,9 @@ them and stores what it finds in the archive.
 
 ,** Adding a document
 
-To add a document, such as ~foo.org~, add its path to ~org_files~ above (every
-line but the last ends with a backslash). Only the files listed there are
-compiled, so ~make~ leaves out any other Org file without a word, and a link to
-it fails with ~Found broken links~. Give the new document an ~:ID:~ of its own at
-the top, as this file has.
+To add a document, such as ~foo.org~, create it in this directory or below it,
+and give it an ~:ID:~ of its own at the top, as this file has. The ~Makefile~
+finds it on its own (see ~org_files~ above).
 
 To list the document in the site contents of the sidebar, put a block named
 ~index~ in this file, with one path per line, relative to this file. That is, a

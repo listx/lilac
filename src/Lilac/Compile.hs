@@ -327,7 +327,7 @@ mkArchive projectConf pathObjs = do
             then
               "\nNo document or heading in the archive has the ID of a link marked above."
                 <> " If it is the ID of another document, compile that document, and give its object to \"lilac archive\" too"
-                <> " (in a project made by \"lilac init\", add the document to org_files in the Makefile)."
+                <> " (the Makefile of \"lilac init\" compiles every Org file of the project, but not those in site, vendor, or hidden directories)."
             else ""
     | nowebLinksToNonBlocks /= [] ->
         pure
