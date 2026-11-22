@@ -1519,6 +1519,9 @@ blockMetaEntryParser = do
   when (any (T.isPrefixOf ":") . drop 1 $ T.words rawValue) --
     . fail
     $ "only one header may be given per \"#+header:\" line"
+  when (key == "tangle") . forM_ (orgmodeTanglePathError rawValue) $ \errMsg -> do
+    MP.setOffset o --
+    fail errMsg
   MP.setOffset afterLine
   let value
         | key == "tangle" = T.pack . normaliseTanglePath $ T.unpack rawValue --
@@ -1598,6 +1601,26 @@ normaliseTanglePath =
     collapse (dir : dirs) ".."
       | dir /= "..", not (isAbsolute dir) = dirs --
     collapse dirs part = part : dirs
+
+orgmodeTanglePathError :: Text -> Maybe String
+orgmodeTanglePathError path
+  | path == "no" =
+      Just --
+        "\":tangle no\" would write the block to a file named \"no\", but Orgmode reads it as \"don't tangle this block\"; to not tangle a block, leave out its \":tangle\" header, and for a file named \"no\", write \":tangle ./no\""
+  | path == "yes" =
+      Just --
+        "\":tangle yes\" would write the block to a file named \"yes\", but Orgmode reads it as \"tangle to a file named after the Org file\"; give the path of the file, as in \":tangle foo.sh\", and for a file named \"yes\", write \":tangle ./yes\""
+  | T.isPrefixOf "\"" path =
+      Just --
+        $ "tangle path "
+        <> show path
+        <> " would keep its quotes as part of the name of the file; leave them out, because the path is the rest of the line, and may have spaces in it"
+  | T.isPrefixOf "~" path =
+      Just --
+        $ "tangle path "
+        <> show path
+        <> " starts with \"~\", which Orgmode reads as the home directory, but Lilac would make a directory named \"~\"; a tangle path is always relative to the --out-dir of \"lilac tangle\""
+  | otherwise = Nothing
 
 blockParser :: OrgParser Cell
 blockParser = do

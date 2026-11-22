@@ -1131,6 +1131,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:failIfBlockInsideListItem>>
 <<f:assertUniqueTanglePath>>
 <<f:normaliseTanglePath>>
+<<f:orgmodeTanglePathError>>
 <<f:blockParser>>
 <<f:firstParentOid>>
 <<f:blockStartParser>>
@@ -9929,6 +9930,9 @@ blockMetaEntryParser = do
   when (any (T.isPrefixOf ":") . drop 1 $ T.words rawValue) -- (ref:blockMetaEntryParser-one-per-line)
     . fail
     $ "only one header may be given per \"#+header:\" line"
+  when (key == "tangle") . forM_ (orgmodeTanglePathError rawValue) $ \errMsg -> do
+    MP.setOffset o -- (ref:blockMetaEntryParser-orgmodeTanglePathError)
+    fail errMsg
   MP.setOffset afterLine
   let value
         | key == "tangle" = T.pack . normaliseTanglePath $ T.unpack rawValue -- (ref:blockMetaEntryParser-normalise)
@@ -10234,6 +10238,153 @@ shouldFailWithMessage
   "0007-blocks-tangle-path-trailing-slash"
   "tangle path \"sub/\" does not name a file"
   18
+#+end_src
+
+Orgmode gives some values of ~:tangle~ a meaning other than a path, and someone
+who comes from Orgmode writes them in Lilac too. If we took them as paths, we
+would do something that the author doesn't expect, without a word. So
+[[f:blockMetaEntryParser]] fails for each of them
+[[(blockMetaEntryParser-orgmodeTanglePathError)]], with a message from
+[[f:orgmodeTanglePathError]] that says what to write instead:
+
+  - ~:tangle no~ means "don't tangle this block" in Orgmode, and is often used to
+    turn tangling off for a while [[(f:orgmodeTanglePathError-no)]]. As a path,
+    it would write the block to a file named ~no~. Lilac has no such value, because a block without
+    a ~:tangle~ header is not tangled, so the header can just be left out.
+
+  - ~:tangle yes~ means "tangle to a file named after the Org file"
+    [[(f:orgmodeTanglePathError-yes)]]. As a path, it would write the block to a
+    file named ~yes~.
+    Lilac needs the whole path, because a document can tangle blocks of many
+    languages, into many files.
+
+  - ~:tangle "my file.txt"~ means ~my file.txt~ in Orgmode, which takes the quotes
+    off [[(f:orgmodeTanglePathError-quotes)]]. As a path, it would keep them as
+    part of the name of the file. The value of a header is the rest of its line, so a path with
+    spaces in it needs no quotes.
+
+  - ~:tangle \~/.bashrc~ means the ~.bashrc~ in the home directory in Orgmode
+    [[(f:orgmodeTanglePathError-tilde)]]. As a path, it would make a directory
+    named ~\~~ in the ~--out-dir~ of ~lilac tangle~, and write ~.bashrc~ into it. Such a directory is
+    a trap of its own, because ~rm -r \~~ in a shell removes the home directory
+    instead. A tangle path can't leave the ~--out-dir~ (see above), so there is
+    nothing else that it could mean.
+
+A file that is really named ~no~ or ~yes~ can still be tangled, as ~./no~ or
+~./yes~, because we look at the path as it was written, before it is
+normalized. See [[ti:0007-blocks-tangle-path-no]], [[ti:0007-blocks-tangle-path-yes]],
+[[ti:0007-blocks-tangle-path-quotes]], and [[ti:0007-blocks-tangle-path-tilde]].
+
+#+name: f:orgmodeTanglePathError
+#+begin_src haskell
+orgmodeTanglePathError :: Text -> Maybe String
+orgmodeTanglePathError path
+  | path == "no" =
+      Just -- (ref:f:orgmodeTanglePathError-no)
+        "\":tangle no\" would write the block to a file named \"no\", but Orgmode reads it as \"don't tangle this block\"; to not tangle a block, leave out its \":tangle\" header, and for a file named \"no\", write \":tangle ./no\""
+  | path == "yes" =
+      Just -- (ref:f:orgmodeTanglePathError-yes)
+        "\":tangle yes\" would write the block to a file named \"yes\", but Orgmode reads it as \"tangle to a file named after the Org file\"; give the path of the file, as in \":tangle foo.sh\", and for a file named \"yes\", write \":tangle ./yes\""
+  | T.isPrefixOf "\"" path =
+      Just -- (ref:f:orgmodeTanglePathError-quotes)
+        $ "tangle path "
+        <> show path
+        <> " would keep its quotes as part of the name of the file; leave them out, because the path is the rest of the line, and may have spaces in it"
+  | T.isPrefixOf "~" path =
+      Just -- (ref:f:orgmodeTanglePathError-tilde)
+        $ "tangle path "
+        <> show path
+        <> " starts with \"~\", which Orgmode reads as the home directory, but Lilac would make a directory named \"~\"; a tangle path is always relative to the --out-dir of \"lilac tangle\""
+  | otherwise = Nothing
+#+end_src
+
+#+name: ti:0007-blocks-tangle-path-no
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-no
+#+begin_src org
+,#+header: :tangle no
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-tangle-path-no
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-tangle-path-no"
+  "\":tangle no\" would write the block to a file named \"no\", but Orgmode reads it as \"don't tangle this block\"; to not tangle a block, leave out its \":tangle\" header, and for a file named \"no\", write \":tangle ./no\""
+  18
+#+end_src
+
+#+name: ti:0007-blocks-tangle-path-yes
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-yes
+#+begin_src org
+,#+header: :tangle yes
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-tangle-path-yes
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-tangle-path-yes"
+  "\":tangle yes\" would write the block to a file named \"yes\", but Orgmode reads it as \"tangle to a file named after the Org file\"; give the path of the file, as in \":tangle foo.sh\", and for a file named \"yes\", write \":tangle ./yes\""
+  18
+#+end_src
+
+#+name: ti:0007-blocks-tangle-path-quotes
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-quotes
+#+begin_src org
+,#+header: :tangle "my file.txt"
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-tangle-path-quotes
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-tangle-path-quotes"
+  "tangle path \"\\\"my file.txt\\\"\" would keep its quotes as part of the name of the file; leave them out, because the path is the rest of the line, and may have spaces in it"
+  18
+#+end_src
+
+#+name: ti:0007-blocks-tangle-path-tilde
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-tilde
+#+begin_src org
+,#+header: :tangle ~/.bashrc
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-tangle-path-tilde
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-tangle-path-tilde"
+  "tangle path \"~/.bashrc\" starts with \"~\", which Orgmode reads as the home directory, but Lilac would make a directory named \"~\"; a tangle path is always relative to the --out-dir of \"lilac tangle\""
+  18
+#+end_src
+
+The value ~./no~ is normalized to ~no~, and tangled as such. See
+[[ti:0007-blocks-tangle-path-dot-no]].
+
+#+name: ti:0007-blocks-tangle-path-dot-no
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-dot-no
+#+begin_src org
+,#+header: :tangle ./no
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-tangle-path-dot-no
+#+begin_src haskell
+it "0007-blocks-tangle-path-dot-no" $ do
+  input <- LU.readFrom "test/Lilac/ParseSpec/" "0007-blocks-tangle-path-dot-no"
+  let tanglePaths :: OrgDoc -> [Text]
+      tanglePaths doc = [path | CBlock b <- doc.cells, Just path <- [M.lookup "tangle" b.meta]]
+  fmap tanglePaths (L.parseOrgDoc $ nilOidOrgDocPrefix <> input) `shouldBe` Right ["no"]
 #+end_src
 
 #+name: ti:0007-blocks-duplicate-tangle-paths
@@ -16586,7 +16737,7 @@ import Lilac.Util qualified as LU
 import Network.URI qualified as N
 import Relude
   ( Bool (False, True),
-    Either (Left),
+    Either (Left, Right),
     FilePath,
     IO,
     Identity,
@@ -16595,6 +16746,7 @@ import Relude
     String,
     Text,
     Type,
+    fmap,
     forM_,
     fromList,
     mempty,
@@ -16966,6 +17118,11 @@ Below are all of the individual test cases.
 <<t:0007-blocks-duplicate-tangle-paths-dot-dot>>
 <<t:0007-blocks-tangle-path-no-file>>
 <<t:0007-blocks-tangle-path-trailing-slash>>
+<<t:0007-blocks-tangle-path-no>>
+<<t:0007-blocks-tangle-path-yes>>
+<<t:0007-blocks-tangle-path-quotes>>
+<<t:0007-blocks-tangle-path-tilde>>
+<<t:0007-blocks-tangle-path-dot-no>>
 <<t:0007-blocks-tangle-path-parent>>
 <<t:0007-blocks-tangle-path-absolute>>
 <<t:0007-blocks-special-commas>>

@@ -111,7 +111,7 @@ import Lilac.Util qualified as LU
 import Network.URI qualified as N
 import Relude
   ( Bool (False, True),
-    Either (Left),
+    Either (Left, Right),
     FilePath,
     IO,
     Identity,
@@ -120,6 +120,7 @@ import Relude
     String,
     Text,
     Type,
+    fmap,
     forM_,
     fromList,
     mempty,
@@ -1990,6 +1991,32 @@ spec = do
     "0007-blocks-tangle-path-trailing-slash"
     "tangle path \"sub/\" does not name a file"
     18
+
+  shouldFailWithMessage
+    "0007-blocks-tangle-path-no"
+    "\":tangle no\" would write the block to a file named \"no\", but Orgmode reads it as \"don't tangle this block\"; to not tangle a block, leave out its \":tangle\" header, and for a file named \"no\", write \":tangle ./no\""
+    18
+
+  shouldFailWithMessage
+    "0007-blocks-tangle-path-yes"
+    "\":tangle yes\" would write the block to a file named \"yes\", but Orgmode reads it as \"tangle to a file named after the Org file\"; give the path of the file, as in \":tangle foo.sh\", and for a file named \"yes\", write \":tangle ./yes\""
+    18
+
+  shouldFailWithMessage
+    "0007-blocks-tangle-path-quotes"
+    "tangle path \"\\\"my file.txt\\\"\" would keep its quotes as part of the name of the file; leave them out, because the path is the rest of the line, and may have spaces in it"
+    18
+
+  shouldFailWithMessage
+    "0007-blocks-tangle-path-tilde"
+    "tangle path \"~/.bashrc\" starts with \"~\", which Orgmode reads as the home directory, but Lilac would make a directory named \"~\"; a tangle path is always relative to the --out-dir of \"lilac tangle\""
+    18
+
+  it "0007-blocks-tangle-path-dot-no" $ do
+    input <- LU.readFrom "test/Lilac/ParseSpec/" "0007-blocks-tangle-path-dot-no"
+    let tanglePaths :: OrgDoc -> [Text]
+        tanglePaths doc = [path | CBlock b <- doc.cells, Just path <- [M.lookup "tangle" b.meta]]
+    fmap tanglePaths (L.parseOrgDoc $ nilOidOrgDocPrefix <> input) `shouldBe` Right ["no"]
 
   shouldFailWithMessage
     "0007-blocks-tangle-path-parent"
