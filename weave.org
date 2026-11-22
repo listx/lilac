@@ -1515,7 +1515,9 @@ required to be defined before the script is imported.
 #+begin_src js
 window.MathJax = {
   tex: {
-      tags: 'ams' // (ref:MathJax customization-numbering)
+      tags: 'ams', // (ref:MathJax customization-numbering)
+      inlineMath: [['\\(', '\\)']], // (ref:MathJax customization-delimiters)
+      displayMath: [['\\[', '\\]']]
   },
   options: {
       ignoreHtmlClass: 'verbatim|code' // (ref:MathJax customization-ignoreHtmlClass)
@@ -1535,6 +1537,19 @@ start numbered and unnumbered equations), so the way we number equations and the
 way MathJax numbers equations is the same. In other words, we can let MathJax
 number equations for us and those automatically generated equation numbers
 should line up with what we have.
+
+[[(MathJax customization-delimiters)]] tells MathJax to look only for the
+delimiters of math that Lilac reads: ~\(~ ... ~\)~ for inline math, and ~\[~ ...
+~\]~ for unnumbered standalone math. We weave numbered math with
+~\begin{equation}~, which MathJax reads anyway. MathJax looks for math in all of
+the text of the page, and by default it also takes ~$$~ ... ~$$~ as display math.
+Orgmode reads that as math too, but Lilac doesn't (see
+[[id:d1064535-5c98-4c80-a901-5cdc1fd5297f][Standalone math fragments]]), so we weave it as text. Without this setting,
+MathJax would typeset it anyway. So ~It costs $$10$$ for two.~ would come out as
+a paragraph split in three, with ~10~ as an equation on a line of its own in the
+middle. Lilac fails
+for a ~\[~ or ~\begin{...}~ in the middle of prose, so these are the only
+delimiters that MathJax can find in our text.
 
 [[(MathJax customization-ignoreHtmlClass)]] prohibits MathJax from acting on certain
 HTML element classes, namely verbatim and code styles from [[id:d6abea81-d620-4ede-9c2c-68f7ea07f847::f:weaveStyledText][f:weaveStyledText]].

@@ -1,6 +1,8 @@
 window.MathJax = {
   tex: {
-      tags: 'ams' //
+      tags: 'ams', //
+      inlineMath: [['\\(', '\\)']], //
+      displayMath: [['\\[', '\\]']]
   },
   options: {
       ignoreHtmlClass: 'verbatim|code' //
