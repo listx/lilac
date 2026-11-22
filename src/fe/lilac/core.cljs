@@ -8,8 +8,8 @@
 
 (history/init)
 (tae/init)
+(bc/init) ;
 (lazy-scroll/init)
-(bc/init)
 (hamburger/init)
 (pb/init)
 (js/console.log "Lilac loaded successfully.")

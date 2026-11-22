@@ -1,5 +1,6 @@
 (ns lilac.lazy-scroll
-  (:require [lilac.focus :refer [activate activate-element deactivate-element]]))
+  (:require [lilac.block-controls :refer [expand-collapsed-block!]]
+            [lilac.focus :refer [activate activate-element deactivate-element]]))
 
 (defn- href->id [href]
   (.substring href 1))
@@ -29,6 +30,7 @@
   (let [href (.-hash (.-location js/window))
         id (href->id href)] ;
     (when-let [target-element (-> js/document (.getElementById id))]
+      (expand-collapsed-block! target-element) ;
       (activate target-element) ;
       (maybe-scroll target-element)))) ;
 

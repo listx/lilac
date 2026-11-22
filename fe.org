@@ -327,12 +327,18 @@ behavior.
 
 (history/init)
 (tae/init)
+(bc/init) ; (ref:ns:lilac.core-bc-init)
 (lazy-scroll/init)
-(bc/init)
 (hamburger/init)
 (pb/init)
 (js/console.log "Lilac loaded successfully.")
 #+end_src
+
+The block controls start [[(ns:lilac.core-bc-init)]] before [[ns:lilac.lazy-scroll]],
+because of a page that is opened at the address of a line in a collapsed block.
+Such a page has to expand that block when [[ns:lilac.lazy-scroll]] starts (see
+[[f:expand-collapsed-block!]]). But only a started [[ns:lilac.block-controls]]
+renders the change.
 
 The following can start the REPL but also automatically load the given Clojure
 namespace (in this case ~lilac.core~), so that saving that file automatically
@@ -663,7 +669,8 @@ prevention of unconditional scrolling is handled in [[ns:lilac.lazy-scroll]].
 #+header: :tangle src/fe/lilac/lazy_scroll.cljs
 #+begin_src clojure
 (ns lilac.lazy-scroll
-  (:require [lilac.focus :refer [activate activate-element deactivate-element]]))
+  (:require [lilac.block-controls :refer [expand-collapsed-block!]]
+            [lilac.focus :refer [activate activate-element deactivate-element]]))
 
 <<f:href->id>>
 <<f:get-breadcrumbs-height>>
@@ -739,9 +746,12 @@ Let's finally look at [[f:maybe-scroll-by-hash]], which is the real workhorse. I
 just tries to find the current anchor (aka /fragment identifier/, or the bit that
 starts with a hash like ~#foo~ in ~href=#foo~), and then:
 
-  1) activates it [[(activate)]] by calling into [[f:activate]] from [[ns:lilac.focus]], and
+  1) expands the block that it is in, if that block is collapsed
+     [[(expand-collapsed-block)]],
 
-  2) calls [[f:maybe-scroll]] [[(call-maybe-scroll)]].
+  2) activates it [[(activate)]] by calling into [[f:activate]] from [[ns:lilac.focus]], and
+
+  3) calls [[f:maybe-scroll]] [[(call-maybe-scroll)]].
 
 #+name: f:maybe-scroll-by-hash
 #+begin_src clojure
@@ -749,9 +759,16 @@ starts with a hash like ~#foo~ in ~href=#foo~), and then:
   (let [href (.-hash (.-location js/window))
         id (href->id href)] ; (ref:f:maybe-scroll-by-hash-get-anchor)
     (when-let [target-element (-> js/document (.getElementById id))]
+      (expand-collapsed-block! target-element) ; (ref:expand-collapsed-block)
       (activate target-element) ; (ref:activate)
       (maybe-scroll target-element)))) ; (ref:call-maybe-scroll)
 #+end_src
+
+The target may be a line label in a block with ~:collapsed true~. Its body is
+hidden, so the line has no place on the page to scroll to, and the link would
+do nothing that the reader can see. So we first expand the block around it
+[[(expand-collapsed-block)]] with [[f:expand-collapsed-block!]], which does
+nothing for any other target.
 
 [[f:href->id]] [[(f:maybe-scroll-by-hash-get-anchor)]] just drops the leading ~#~ from
 the anchor. If the anchor is empty, we get the empty string, which doesn't match
@@ -908,6 +925,7 @@ changed block in [[f:render-block!]].
 <<f:calculate-initial-state>>
 <<f:ensure-block-state>>
 <<f:handle-click!>>
+<<f:expand-collapsed-block!>>
 <<f:toggle-class!>>
 <<f:rounding-styles>>
 <<f:set-enum-class!>>
@@ -962,6 +980,24 @@ on the action, it toggles just the ~:meta-visible?~ or ~:body-visible?~ boolean
                               (assoc :updated-block-id block-id))))
 
           (js/console.warn "[WARN] Unrecognized action:" action))))))
+#+end_src
+
+[[f:expand-collapsed-block!]] shows the body of the collapsed block that an
+element is in, as if the reader had clicked on "Expand contents". It is for the
+targets of links (see [[f:maybe-scroll-by-hash]]), such as a line label in a
+collapsed block, which can't be seen until the block is expanded. For an element
+that is not in a collapsed body, it does nothing.
+
+#+name: f:expand-collapsed-block!
+#+begin_src clojure
+(defn expand-collapsed-block! [el]
+  (when-let [body (.closest el ".block-body.collapsed")]
+    (when-let [block (.closest body ".block-container")]
+      (let [block-id (keyword (.-id block))]
+        (swap! state #(-> %
+                          (ensure-block-state block-id block)
+                          (assoc-in [:block-ids block-id :body-visible?] true)
+                          (assoc :updated-block-id block-id)))))))
 #+end_src
 
 [[f:ensure-block-state]] just makes sure that we have an entry for the specific

@@ -38,6 +38,15 @@
 
           (js/console.warn "[WARN] Unrecognized action:" action))))))
 
+(defn expand-collapsed-block! [el]
+  (when-let [body (.closest el ".block-body.collapsed")]
+    (when-let [block (.closest body ".block-container")]
+      (let [block-id (keyword (.-id block))]
+        (swap! state #(-> %
+                          (ensure-block-state block-id block)
+                          (assoc-in [:block-ids block-id :body-visible?] true)
+                          (assoc :updated-block-id block-id)))))))
+
 (defn- toggle-class! [el class-name enable?]
   (when el
     (.toggle (.-classList el) class-name enable?)))
