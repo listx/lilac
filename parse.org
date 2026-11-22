@@ -736,6 +736,7 @@ module Lilac.Parse
     normalizeInput,
     orgDocParser,
     parseOrgDoc,
+    parseTitle,
     styleMaskFrom,
     tableHorizontalLine,
     unparseLink,
@@ -1076,6 +1077,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:orgDocParser>>
 <<f:defaultOrgDoc>>
 <<f:docMetaEntryParser>>
+<<f:parseTitle>>
 <<f:failIfUnsupportedKeyword>>
 <<f:failIfHeaderArgs>>
 <<f:docMetaParser>>
@@ -1445,6 +1447,9 @@ docMetaEntryParser = do
   valueOffset <- MP.getOffset
   value <- MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
   when (key == "property") $ failIfHeaderArgs valueOffset value -- (ref:f:docMetaEntryParser-header-args)
+  when (key == "title") $ case parseTitle value of -- (ref:f:docMetaEntryParser-title)
+    Left (titleOffset, err) -> MP.setOffset (valueOffset + titleOffset) >> fail err
+    Right _ -> pure ()
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '_')]
@@ -1512,6 +1517,104 @@ failIfUnsupportedKeyword offset key =
       $ "#+"
       <> T.unpack key
       <> " is not supported, because Lilac only reads the content of the document itself"
+#+end_src
+
+Orgmode exports the markup in the title of a document, so ~#+title: The \~lilac\~
+tool~ has ~lilac~ in code. We keep the title as text in the metadata, like any
+other key, but read it as prose with [[f:parseTitle]] wherever we weave it (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:titleProse][f:titleProse]]). Here we only check that it can be read
+[[(f:docMetaEntryParser-title)]]. This way, a mistake in it, such as a style that is
+never turned off, fails to compile and points into the title. Otherwise we would
+only find it when we weave the document. [[f:parseTitle]] reads the title with the
+[[f:captionParser]], as for a caption, but only takes text and style markers
+[[(f:parseTitle-styled-text)]]. We would not check a link in a title like the links
+of the rest of the document, because the title is not a cell. So it has no place
+in the [[id:01da95fe-ba23-4481-9833-428423392f5f::data:Object][data:Object]] for a backlink to point at. The title is also the text of
+the ~<title>~ of the page, which can't have a link either. See
+[[ti:0002-doc-metadata-title-markup]] and [[ti:0002-doc-metadata-title-link]].
+
+#+name: f:parseTitle
+#+begin_src haskell
+parseTitle :: Text -> Either (Int, String) Prose
+parseTitle title =
+  case MP.runParser (runStateT titleParser defaultOrgParserState) "" title of
+    Left bundle -> case toList $ MP.bundleErrors bundle of
+      (err : _) ->
+        Left
+          ( MP.errorOffset err,
+            T.unpack . T.stripEnd . T.pack $ MP.parseErrorTextPretty err
+          )
+      [] -> Left (0, "the title could not be read")
+    Right (prose, _) -> Right prose
+  where
+    titleParser :: OrgParser Prose
+    titleParser = do
+      prose <- captionParser
+      MP.eof
+      when (any (not . isStyledText) prose.unProse) $ do
+        MP.setOffset 0
+        fail "a title can only have text and style markers, not links, citations, or math" -- (ref:f:parseTitle-styled-text)
+      pure $ compressProse prose
+    isStyledText = \case
+      PTokenStyledText _ -> True
+      _ -> False
+#+end_src
+
+#+name: ti:0002-doc-metadata-title-markup
+#+header: :tangle test/Lilac/ParseSpec/0002-doc-metadata-title-markup
+#+begin_src org
+,#+title: The ~lilac~ tool, /really/
+
+Hello.
+#+end_src
+
+#+name: t:0002-doc-metadata-title-markup
+#+begin_src haskell
+it "0002-doc-metadata-title-markup" $ do
+  input <- LU.readFrom "test/Lilac/ParseSpec/" "0002-doc-metadata-title-markup"
+  fmap (M.lookup "title" . (.meta)) (L.parseOrgDoc $ nilOidOrgDocPrefix <> input)
+    `shouldBe` Right (Just "The ~lilac~ tool, /really/")
+  L.parseTitle "The ~lilac~ tool, /really/"
+    `shouldBe` Right
+      ( Prose
+          [ ptext "The " [],
+            ptext "lilac" [Code],
+            ptext " tool, " [],
+            ptext "really" [Italic]
+          ]
+      )
+#+end_src
+
+#+name: ti:0002-doc-metadata-title-link
+#+header: :tangle test/Lilac/ParseSpec/0002-doc-metadata-title-link
+#+begin_src org
+,#+title: See [[https://x.y][this]]
+
+Hello.
+#+end_src
+
+#+name: t:0002-doc-metadata-title-link
+#+begin_src haskell
+shouldFailWithMessage
+  "0002-doc-metadata-title-link"
+  "a title can only have text and style markers, not links, citations, or math"
+  9
+#+end_src
+
+#+name: ti:0002-doc-metadata-title-open-style
+#+header: :tangle test/Lilac/ParseSpec/0002-doc-metadata-title-open-style
+#+begin_src org
+,#+title: A /b c
+
+Hello.
+#+end_src
+
+#+name: t:0002-doc-metadata-title-open-style
+#+begin_src haskell
+shouldFailWithMessage
+  "0002-doc-metadata-title-open-style"
+  "this \"/\" turns on a style that is not turned off again; write \"\\/\" for a plain \"/\""
+  11
 #+end_src
 
 Orgmode can also take block headers from properties.
@@ -17193,6 +17296,9 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-properties-drawer-clash>>
 <<t:0002-doc-metadata-include>>
 <<t:0002-doc-metadata-header-args>>
+<<t:0002-doc-metadata-title-markup>>
+<<t:0002-doc-metadata-title-link>>
+<<t:0002-doc-metadata-title-open-style>>
 <<t:0002-meta-include>>
 <<t:0004-headings>>
 <<t:0004-headings-20>>

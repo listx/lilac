@@ -14,6 +14,7 @@ module Lilac.Parse
     normalizeInput,
     orgDocParser,
     parseOrgDoc,
+    parseTitle,
     styleMaskFrom,
     tableHorizontalLine,
     unparseLink,
@@ -469,6 +470,9 @@ docMetaEntryParser = do
   valueOffset <- MP.getOffset
   value <- MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
   when (key == "property") $ failIfHeaderArgs valueOffset value --
+  when (key == "title") $ case parseTitle value of --
+    Left (titleOffset, err) -> MP.setOffset (valueOffset + titleOffset) >> fail err
+    Right _ -> pure ()
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '_')]
@@ -490,6 +494,30 @@ docMetaEntryParser = do
           ]
     avoidParsingLilacExtensions :: OrgParser ()
     avoidParsingLilacExtensions = MP.notFollowedBy $ string "#+lilac_"
+
+parseTitle :: Text -> Either (Int, String) Prose
+parseTitle title =
+  case MP.runParser (runStateT titleParser defaultOrgParserState) "" title of
+    Left bundle -> case toList $ MP.bundleErrors bundle of
+      (err : _) ->
+        Left
+          ( MP.errorOffset err,
+            T.unpack . T.stripEnd . T.pack $ MP.parseErrorTextPretty err
+          )
+      [] -> Left (0, "the title could not be read")
+    Right (prose, _) -> Right prose
+  where
+    titleParser :: OrgParser Prose
+    titleParser = do
+      prose <- captionParser
+      MP.eof
+      when (any (not . isStyledText) prose.unProse) $ do
+        MP.setOffset 0
+        fail "a title can only have text and style markers, not links, citations, or math" --
+      pure $ compressProse prose
+    isStyledText = \case
+      PTokenStyledText _ -> True
+      _ -> False
 
 failIfUnsupportedKeyword :: Int -> Text -> OrgParser ()
 failIfUnsupportedKeyword offset key =

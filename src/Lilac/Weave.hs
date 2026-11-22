@@ -60,6 +60,7 @@ import Lilac.Parse
     isNumericText,
     maskToStyles,
     normaliseTanglePath,
+    parseTitle,
     styleMaskFrom,
     tableHorizontalLine,
     unparseLink,
@@ -173,6 +174,7 @@ import Lilac.Types
         Underline,
         Verbatim
       ),
+    StyleMask,
     StyledText (StyledText, body, style),
     Table (caption, grid, meta, textAlign),
     TextAlign (TextAlignCenter, TextAlignLeft, TextAlignRight),
@@ -388,7 +390,7 @@ weaveObject object = doctypehtml_ $ do
     meta_ [name_ "viewport", content_ "width=device-width, initial-scale=1.0"]
     title_ --
       . toHtml --
-      . fromMaybe "Untitled"
+      . maybe "Untitled" (getProseContents . titleProse) --
       $ lookup "title" object.orgDoc.meta
     cssPath <- getRootRelativePath "css/default.css" --
     link_ [rel_ "stylesheet", href_ cssPath]
@@ -525,7 +527,7 @@ weaveDocMeta m = do
   case lookup "title" m of
     Nothing -> pure ()
     Just title -> do
-      h1_ [id_ "top"] $ toHtml title --
+      h1_ [id_ "top"] . weaveProse $ titleProse title --
       hr_ [class_ "title-underline"]
   f "author" $ p_ [class_ "doc-meta-author"]
   f "date" $ p_ [class_ "doc-meta-date"]
@@ -533,6 +535,14 @@ weaveDocMeta m = do
     f k element = case lookup k m of
       Nothing -> pure ()
       Just x -> element $ toHtml x
+
+titleProse :: Text -> Prose
+titleProse title = case parseTitle title of
+  Right prose -> prose
+  Left _ -> Prose [plainTitle]
+  where
+    plainTitle =
+      PTokenStyledText StyledText {body = title, style = styleMaskFrom []}
 
 weaveHeading :: LCI -> Heading -> HtmlWeaver ()
 weaveHeading lci heading = do
@@ -1171,19 +1181,28 @@ weaveLinkDisplayName link = do
               [implicitName] <- link.name,
               implicitName.body == "id:" <> T.show linkOid.oid, --
               Just title <- getOidTitle linkOid ->
-                [StyledText {body = title, style = implicitName.style}]
+                map (addStyle implicitName.style) title
           _ -> link.name --
-      getOidTitle :: LinkOid -> Maybe Text
+      getOidTitle :: LinkOid -> Maybe [StyledText]
       getOidTitle linkOid = do
         gci <- lookup linkOid weaveConf.archive.symbols
         if gci.unGCI < 0
           then do
             objPath <- gciToObjPath weaveConf.archive gci
             obj <- lookup objPath weaveConf.archive.objects
-            lookup "title" obj.orgDoc.meta --
+            extractStyledText
+              . titleProse
+              <$> lookup "title" obj.orgDoc.meta --
           else case gciToObjCell weaveConf.archive gci of
-            Just (_, CHeading heading) -> Just $ getHeadingText heading --
+            Just (_, CHeading heading) ->
+              Just [StyledText {body = getHeadingText heading, style = styleMaskFrom []}] --
             _ -> Nothing
+      addStyle :: StyleMask -> StyledText -> StyledText
+      addStyle mask styledText =
+        StyledText
+          { body = styledText.body,
+            style = styleMaskFrom $ maskToStyles mask <> maskToStyles styledText.style
+          }
       extractStyledText :: Prose -> [StyledText]
       extractStyledText prose = reverse $ foldl' f [] prose.unProse
         where
@@ -2114,17 +2133,19 @@ weaveGtocTree (Node path children) = do
                 "LILAC_ERROR_DOC_LINK_NOT_FOUND"
               )
             Just res -> res
-        docLabel
+        docLabel --
           | Just obj <- lookup path weaveConf.archive.objects,
             Just title <- lookup "title" obj.orgDoc.meta =
-              title
-          | otherwise = docName
+              titleProse title
+          | otherwise =
+              Prose
+                [PTokenStyledText StyledText {body = docName, style = styleMaskFrom []}]
         boldAttr =
           if path == weaveConf.originObjectPath
             then [class_ "bold"]
             else []
     a_ ([href_ docPath] <> boldAttr) $ do
-      toHtml @Text docLabel
+      weaveProse docLabel
     let isAncestor = path `isGtocAncestor` weaveConf.originObjectPath
     when (isAncestor && (not $ null children)) $ do
       ul_ [] $ weaveGtocForest children --

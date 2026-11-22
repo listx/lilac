@@ -201,6 +201,13 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-title-markup"
+    [ "<title>The lilac tool</title>",
+      "<h1 id=\"top\">The <span class=\"code\">lilac</span> tool</h1>",
+      "id=\"linkNumber-1\">The <span class=\"code\">lilac</span> tool</a>"
+    ]
+
+  weaveExpect
     "0300-weave-footnote-anchor"
     [ "href=\"#footnote-a_20b\"",
       "id=\"footnote-a_20b\""

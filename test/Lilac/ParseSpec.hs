@@ -294,6 +294,30 @@ spec = do
     "header arguments can't be given as a property, because Lilac only reads them from the \"#+header:\" lines above each block"
     27
 
+  it "0002-doc-metadata-title-markup" $ do
+    input <- LU.readFrom "test/Lilac/ParseSpec/" "0002-doc-metadata-title-markup"
+    fmap (M.lookup "title" . (.meta)) (L.parseOrgDoc $ nilOidOrgDocPrefix <> input)
+      `shouldBe` Right (Just "The ~lilac~ tool, /really/")
+    L.parseTitle "The ~lilac~ tool, /really/"
+      `shouldBe` Right
+        ( Prose
+            [ ptext "The " [],
+              ptext "lilac" [Code],
+              ptext " tool, " [],
+              ptext "really" [Italic]
+            ]
+        )
+
+  shouldFailWithMessage
+    "0002-doc-metadata-title-link"
+    "a title can only have text and style markers, not links, citations, or math"
+    9
+
+  shouldFailWithMessage
+    "0002-doc-metadata-title-open-style"
+    "this \"/\" turns on a style that is not turned off again; write \"\\/\" for a plain \"/\""
+    11
+
   shouldFailWithMessage
     "0002-meta-include"
     "#+setupfile is not supported, because Lilac only reads the content of the document itself"

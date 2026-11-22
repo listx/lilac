@@ -109,6 +109,7 @@ import Lilac.Parse
     isNumericText,
     maskToStyles,
     normaliseTanglePath,
+    parseTitle,
     styleMaskFrom,
     tableHorizontalLine,
     unparseLink,
@@ -222,6 +223,7 @@ import Lilac.Types
         Underline,
         Verbatim
       ),
+    StyleMask,
     StyledText (StyledText, body, style),
     Table (caption, grid, meta, textAlign),
     TextAlign (TextAlignCenter, TextAlignLeft, TextAlignRight),
@@ -433,6 +435,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:weaveCell>>
 <<f:toSafeHtmlId>>
 <<f:weaveDocMeta>>
+<<f:titleProse>>
 <<f:weaveHeading>>
 <<f:getLinkAnchor>>
 <<f:encodeHtmlIdPart>>
@@ -1146,6 +1149,7 @@ sortFootnoteCells object =
 ** Document metadata
 
 [[f:weaveDocMeta]] weaves document metadata such as the title, author, and date.
+We weave the title with its markup [[(f:weaveDocMeta-title)]] (see [[f:titleProse]]).
 
 #+name: f:weaveDocMeta
 #+begin_src haskell
@@ -1154,7 +1158,7 @@ weaveDocMeta m = do
   case lookup "title" m of
     Nothing -> pure ()
     Just title -> do
-      h1_ [id_ "top"] $ toHtml title -- (ref:f:weaveDocMeta-title)
+      h1_ [id_ "top"] . weaveProse $ titleProse title -- (ref:f:weaveDocMeta-title)
       hr_ [class_ "title-underline"]
   f "author" $ p_ [class_ "doc-meta-author"]
   f "date" $ p_ [class_ "doc-meta-date"]
@@ -1162,6 +1166,27 @@ weaveDocMeta m = do
     f k element = case lookup k m of
       Nothing -> pure ()
       Just x -> element $ toHtml x
+#+end_src
+
+The title of a document can have markup, as in ~#+title: The \~lilac\~ tool~, as in
+Orgmode. The metadata of a document keeps it as text, so [[f:titleProse]] reads it
+as prose with [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:parseTitle][f:parseTitle]] wherever we weave it: at the top of the page
+[[(f:weaveDocMeta-title)]], in the ~<title>~ of the page [[(HTML head-title)]], in the
+site contents [[(f:weaveGtocTree-docLabel)]], and as the name of a link to the
+document without a description [[(f:weaveLinkDisplayName-title)]]. ~lilac compile~
+already checked that the title can be read, so this can only fail for an object
+that an older Lilac made. In that case, we weave the title as it is, without its
+markup.
+
+#+name: f:titleProse
+#+begin_src haskell
+titleProse :: Text -> Prose
+titleProse title = case parseTitle title of
+  Right prose -> prose
+  Left _ -> Prose [plainTitle]
+  where
+    plainTitle =
+      PTokenStyledText StyledText {body = title, style = styleMaskFrom []}
 #+end_src
 
 For CSS, the title gets a special black circle ~U+25cf~ symbol to make it stand
@@ -1259,7 +1284,7 @@ head_ $ do
   <<HTML-mobile-avoid-desktop-emulation>>
   title_ -- (ref:HTML head-title)
     . toHtml -- (ref:HTML head-toHtml)
-    . fromMaybe "Untitled"
+    . maybe "Untitled" (getProseContents . titleProse) -- (ref:HTML head-getProseContents)
     $ lookup "title" object.orgDoc.meta
   <<Load CSS>>
   <<load-favicon>>
@@ -1278,6 +1303,10 @@ This is because Lucid will think that regular strings are of type ~Html ()~ (thi
 is how Lucid automatically escapes strings to be HTML-safe). The ~title_~ function
 expects an ~Html ()~ type, so we have to manually convert the ~Text~ we get out of
 ~lookup~ with ~toHtml~.
+
+The ~<title>~ of a page can only have text, so we leave out the markup of the
+title of the document [[(HTML head-getProseContents)]] (see [[f:titleProse]]), and
+keep only its text.
 
 *** CSS styles
 
@@ -2753,7 +2782,8 @@ A link to a document or a heading without a description, such as
 that [[(f:weaveLinkDisplayName-implicit)]], we show the title of the document
 [[(f:weaveLinkDisplayName-title)]] or the text of the heading
 [[(f:weaveLinkDisplayName-heading)]] instead, as Orgmode does for a heading. The
-name keeps the style of the text around the link. A document without a
+name keeps the style of the text around the link, on top of the markup of the
+title (see [[f:titleProse]]). A document without a
 ~#+title:~ keeps the ~id:UUID~, because its page has no title either (only
 ~Untitled~). We leave the parser alone, because the name of the link is also used
 elsewhere, such as in the ~id~ of a heading that has the link in it, and when we
@@ -2797,19 +2827,28 @@ weaveLinkDisplayName link = do
               [implicitName] <- link.name,
               implicitName.body == "id:" <> T.show linkOid.oid, -- (ref:f:weaveLinkDisplayName-implicit)
               Just title <- getOidTitle linkOid ->
-                [StyledText {body = title, style = implicitName.style}]
+                map (addStyle implicitName.style) title
           _ -> link.name -- (ref:f:weaveLinkDisplayName-link-name)
-      getOidTitle :: LinkOid -> Maybe Text
+      getOidTitle :: LinkOid -> Maybe [StyledText]
       getOidTitle linkOid = do
         gci <- lookup linkOid weaveConf.archive.symbols
         if gci.unGCI < 0
           then do
             objPath <- gciToObjPath weaveConf.archive gci
             obj <- lookup objPath weaveConf.archive.objects
-            lookup "title" obj.orgDoc.meta -- (ref:f:weaveLinkDisplayName-title)
+            extractStyledText
+              . titleProse
+              <$> lookup "title" obj.orgDoc.meta -- (ref:f:weaveLinkDisplayName-title)
           else case gciToObjCell weaveConf.archive gci of
-            Just (_, CHeading heading) -> Just $ getHeadingText heading -- (ref:f:weaveLinkDisplayName-heading)
+            Just (_, CHeading heading) ->
+              Just [StyledText {body = getHeadingText heading, style = styleMaskFrom []}] -- (ref:f:weaveLinkDisplayName-heading)
             _ -> Nothing
+      addStyle :: StyleMask -> StyledText -> StyledText
+      addStyle mask styledText =
+        StyledText
+          { body = styledText.body,
+            style = styleMaskFrom $ maskToStyles mask <> maskToStyles styledText.style
+          }
       extractStyledText :: Prose -> [StyledText]
       extractStyledText prose = reverse $ foldl' f [] prose.unProse
         where
@@ -2837,6 +2876,28 @@ weaveExpect
   "0300-weave-id-link-without-description"
   [ "<a href=\"#top\" class=\"internal-link\" id=\"linkNumber-1\">The document</a>",
     "<span class=\"bold\">The heading</span></a>"
+  ]
+#+end_src
+
+[[t:0300-weave-title-markup]] checks that we weave the markup of a title at the
+top of the page and in a link to the document, and leave it out of the ~<title>~
+(see [[f:titleProse]]).
+
+#+name: ti:0300-weave-title-markup
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-title-markup
+#+begin_src org
+,#+title: The ~lilac~ tool
+
+See [[id:00000000-0000-0000-0000-000000000000]].
+#+end_src
+
+#+name: t:0300-weave-title-markup
+#+begin_src haskell
+weaveExpect
+  "0300-weave-title-markup"
+  [ "<title>The lilac tool</title>",
+    "<h1 id=\"top\">The <span class=\"code\">lilac</span> tool</h1>",
+    "id=\"linkNumber-1\">The <span class=\"code\">lilac</span> tool</a>"
   ]
 #+end_src
 
@@ -7566,17 +7627,19 @@ weaveGtocTree (Node path children) = do
                 "LILAC_ERROR_DOC_LINK_NOT_FOUND"
               )
             Just res -> res
-        docLabel
+        docLabel -- (ref:f:weaveGtocTree-docLabel)
           | Just obj <- lookup path weaveConf.archive.objects,
             Just title <- lookup "title" obj.orgDoc.meta =
-              title
-          | otherwise = docName
+              titleProse title
+          | otherwise =
+              Prose
+                [PTokenStyledText StyledText {body = docName, style = styleMaskFrom []}]
         boldAttr =
           if path == weaveConf.originObjectPath
             then [class_ "bold"]
             else []
     a_ ([href_ docPath] <> boldAttr) $ do
-      toHtml @Text docLabel
+      weaveProse docLabel
     let isAncestor = path `isGtocAncestor` weaveConf.originObjectPath
     when (isAncestor && (not $ null children)) $ do
       ul_ [] $ weaveGtocForest children -- (ref:f:weaveGtocTree-children)
@@ -8738,6 +8801,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-figure-alt>>
 <<t:0300-weave-figure-size>>
 <<t:0300-weave-id-link-without-description>>
+<<t:0300-weave-title-markup>>
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>
 <<t:0300-weave-glossary-ids>>
