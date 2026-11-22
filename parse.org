@@ -8038,8 +8038,8 @@ unfinished implementation would provide a solid starting point.
 ~CiteprocOutput~ requires the type variable to also be an
 instance of ~Semigroup~ and ~Monoid~. Because a [[newtype:Prose]] is just a wrapper
 around a list of [[data:PToken]] values, our instances just unwrap the lists and
-reuse the operations already defined for the list (~[]~) type
-[fn:semigroup-monoid-for-list].
+reuse the operations already defined for the list (~[]~)
+type [fn:semigroup-monoid-for-list].
 
 #+name: instance:Semigroup Prose
 #+begin_src haskell
@@ -8937,6 +8937,7 @@ newlineAndIndentParser expectedIndentLen = do
     let richBlockEnd = "\n#+end_" <> pState.activeRichBlock
     MP.notFollowedBy $ string' richBlockEnd
   MP.notFollowedBy $ string "\n" >> MP.optional onlySpaces >> commentLineStart -- (ref:newlineAndIndentParser-comment)
+  MP.notFollowedBy $ string "\n" >> footnoteReferenceParser -- (ref:newlineAndIndentParser-footnote)
   _ <- string "\n"
   maybeIndent -- (ref:newlineAndIndentParser-maybeIndent)
   pure " "
@@ -8988,6 +8989,93 @@ comment, and whatever comes after it is a new cell. See
 [[ti:0005-prose-paragraphs-comment]]. We look ahead for the comment before we
 consume the newline. Once this parser has consumed input, its failure would not
 let [[f:proseParser]] try anything else, and the whole paragraph would fail.
+
+A line that starts with a footnote reference, such as ~[fn:b] ...~, also ends the
+paragraph [[(newlineAndIndentParser-footnote)]], because it is the start of a
+footnote definition (see [[f:footnoteDefinitionParser]]). In Orgmode, such a line
+always starts a definition, even right after another definition or a paragraph,
+without an empty line between them. Otherwise, we would read it as more of the
+paragraph above it, and its ~[fn:b]~ as a reference to ~b~. The document would
+then fail at its end with ~broken footnote links: "b"~, far away from the
+mistake. See [[ti:0013-footnotes-definitions-without-empty-line]]. Note that
+this means that a reference to a footnote must not start a line of a
+paragraph. Wrap the line before it instead.
+
+#+name: ti:0013-footnotes-definitions-without-empty-line
+#+header: :tangle test/Lilac/ParseSpec/0013-footnotes-definitions-without-empty-line
+#+begin_src org
+Hello[fn:a] world[fn:b].
+
+[fn:a] Note a,
+over two lines.
+[fn:b] Note b.
+#+end_src
+
+#+name: t:0013-footnotes-definitions-without-empty-line
+#+begin_src haskell
+shouldParseWithState
+  "0013-footnotes-definitions-without-empty-line"
+  OrgDoc
+    { oid = nilOid,
+      headingOids = [],
+      cells =
+        [ CParagraph
+            $ Prose
+              [ ptext "Hello" [],
+                PTokenLink
+                  Link
+                    { target = LinkTargetFootnote "a",
+                      name = [stext "1" []]
+                    }
+                  1,
+                ptext " world" [],
+                PTokenLink
+                  Link
+                    { target = LinkTargetFootnote "b",
+                      name = [stext "2" []]
+                    }
+                  2,
+                ptext "." []
+              ],
+          CFootnote
+            Footnote
+              { name = "a",
+                body = Prose [ptext "Note a, over two lines." []]
+              },
+          CFootnote
+            Footnote
+              { name = "b",
+                body = Prose [ptext "Note b." []]
+              }
+        ],
+      pseudoEdges = [],
+      footnoteRefs =
+        fromList
+          [ ("a", (1, LCI 0)),
+            ("b", (2, LCI 0))
+          ],
+      glossary = M.empty,
+      lineLabels = M.empty,
+      cslPath = Nothing,
+      bibPaths = [],
+      citations = [],
+      meta = fromList [("ID", "00000000-0000-0000-0000-000000000000")]
+    }
+  defaultOrgParserState
+    { footnoteNumber = 2,
+      footnoteRefs =
+        fromList
+          [ ("a", (1, LCI 0)),
+            ("b", (2, LCI 0))
+          ],
+      footnoteDefinitions =
+        fromList
+          [ ("a", Prose [ptext "Note a, over two lines." []]),
+            ("b", Prose [ptext "Note b." []])
+          ],
+      prevCellIsFootnote = True
+    }
+#+end_src
 
 #+name: t:0005-notFollowedBy-behavior-for-empty-input
 #+begin_src haskell
@@ -17765,6 +17853,7 @@ Below are all of the individual test cases.
 <<t:0013-footnotes-broken-link>>
 <<t:0013-footnotes-inline>>
 <<t:0013-footnotes-inline-named-definition>>
+<<t:0013-footnotes-definitions-without-empty-line>>
 <<t:0013-footnotes-unused-def>>
 <<t:0013-footnotes-simple>>
 <<t:0013-footnotes-after-word>>

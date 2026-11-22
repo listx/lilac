@@ -3290,6 +3290,69 @@ spec = do
     "inline footnotes (with the definition inside the brackets) are not supported; write a reference such as \"[fn:name]\" here, and define it on its own line as \"[fn:name] ...\""
     4
 
+  shouldParseWithState
+    "0013-footnotes-definitions-without-empty-line"
+    OrgDoc
+      { oid = nilOid,
+        headingOids = [],
+        cells =
+          [ CParagraph
+              $ Prose
+                [ ptext "Hello" [],
+                  PTokenLink
+                    Link
+                      { target = LinkTargetFootnote "a",
+                        name = [stext "1" []]
+                      }
+                    1,
+                  ptext " world" [],
+                  PTokenLink
+                    Link
+                      { target = LinkTargetFootnote "b",
+                        name = [stext "2" []]
+                      }
+                    2,
+                  ptext "." []
+                ],
+            CFootnote
+              Footnote
+                { name = "a",
+                  body = Prose [ptext "Note a, over two lines." []]
+                },
+            CFootnote
+              Footnote
+                { name = "b",
+                  body = Prose [ptext "Note b." []]
+                }
+          ],
+        pseudoEdges = [],
+        footnoteRefs =
+          fromList
+            [ ("a", (1, LCI 0)),
+              ("b", (2, LCI 0))
+            ],
+        glossary = M.empty,
+        lineLabels = M.empty,
+        cslPath = Nothing,
+        bibPaths = [],
+        citations = [],
+        meta = fromList [("ID", "00000000-0000-0000-0000-000000000000")]
+      }
+    defaultOrgParserState
+      { footnoteNumber = 2,
+        footnoteRefs =
+          fromList
+            [ ("a", (1, LCI 0)),
+              ("b", (2, LCI 0))
+            ],
+        footnoteDefinitions =
+          fromList
+            [ ("a", Prose [ptext "Note a, over two lines." []]),
+              ("b", Prose [ptext "Note b." []])
+            ],
+        prevCellIsFootnote = True
+      }
+
   shouldFailWithMessage
     "0013-footnotes-unused-def"
     "unused footnote definitions: \"hello\""

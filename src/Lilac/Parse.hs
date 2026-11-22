@@ -1545,6 +1545,7 @@ newlineAndIndentParser expectedIndentLen = do
     let richBlockEnd = "\n#+end_" <> pState.activeRichBlock
     MP.notFollowedBy $ string' richBlockEnd
   MP.notFollowedBy $ string "\n" >> MP.optional onlySpaces >> commentLineStart --
+  MP.notFollowedBy $ string "\n" >> footnoteReferenceParser --
   _ <- string "\n"
   maybeIndent --
   pure " "
