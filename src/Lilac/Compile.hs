@@ -99,7 +99,7 @@ import Lilac.Types
   )
 import Lilac.Util qualified as LU
 import Relude
-  ( Bool,
+  ( Bool (False),
     Either (Left, Right),
     FilePath,
     IO,
@@ -122,7 +122,6 @@ import Relude
     foldl',
     foldlM,
     fromList,
-    fromMaybe,
     fst,
     get,
     hashNub,
@@ -308,7 +307,7 @@ mkArchive projectConf pathObjs = do
           $ "Found Noweb references to blocks that don't exist:\n"
           <> intercalate
             "\n"
-            (map showNowebLink brokenNowebLinks)
+            (map showBrokenNowebLink brokenNowebLinks) --
           <> "\nIf one of them is code that only looks like a Noweb reference, write \"@<<\" for its \"<<\", or turn off the Noweb references of its block with \"#+header: :noweb off\"."
     | brokenLinks /= [] ->
         pure
@@ -395,14 +394,25 @@ mkArchive projectConf pathObjs = do
     hasUnknownId symbols link =
       isNothing $ lookup (LinkOid {oid = link.oid, name = ""}) symbols
     showNowebLink :: (GPath, Text, LinkOid) -> String
-    showNowebLink (gPath, blockName, link) =
+    showNowebLink (gPath, blockDescription, link) =
       "  "
         <> (T.unpack $ show link)
-        <> " in block "
-        <> show blockName
+        <> " in "
+        <> T.unpack blockDescription
         <> " ("
         <> (decodeGPath gPath)
         <> ")"
+    showBrokenNowebLink :: (GPath, Text, LinkOid) -> String
+    showBrokenNowebLink brokenLink@(_, _, link) =
+      showNowebLink brokenLink
+        <> concatMap showBlockElsewhere (findBlocksNamedElsewhere pathObjs link)
+    showBlockElsewhere :: (GPath, LinkOid) -> String
+    showBlockElsewhere (gPath, link) =
+      "\n    a block of that name is in "
+        <> decodeGPath gPath
+        <> "; refer to it as <<"
+        <> T.unpack (show link)
+        <> ">>"
     showBrokenFileLink :: (GPath, FilePath) -> String
     showBrokenFileLink (gPath, filePath) =
       "  " <> (filePath) <> " (" <> (decodeGPath gPath) <> ")"
@@ -486,7 +496,7 @@ findNowebLinksToNonBlocks ::
   [(GPath, Text, LinkOid)]
 findNowebLinksToNonBlocks pathObjs symbols =
   sort
-    [ (gPath, fromMaybe "(anonymous)" $ lookup "name" block.meta, linkOid)
+    [ (gPath, describeBlock block, linkOid)
     | (gPath, obj) <- pathObjs,
       CBlock block <- obj.orgDoc.cells,
       BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
@@ -508,12 +518,31 @@ findBrokenNowebLinks ::
   [(GPath, Text, LinkOid)]
 findBrokenNowebLinks pathObjs symbols =
   sort
-    [ (gPath, fromMaybe "(anonymous)" $ lookup "name" block.meta, linkOid)
+    [ (gPath, describeBlock block, linkOid)
     | (gPath, obj) <- pathObjs,
       CBlock block <- obj.orgDoc.cells,
       BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
       not $ member linkOid symbols
     ]
+
+describeBlock :: Block -> Text
+describeBlock block
+  | Just name <- lookup "name" block.meta = "block " <> show name
+  | Just tanglePath <- lookup "tangle" block.meta = "the block tangled to " <> show tanglePath
+  | otherwise = "a block without a name"
+
+findBlocksNamedElsewhere :: [(GPath, Object)] -> LinkOid -> [(GPath, LinkOid)]
+findBlocksNamedElsewhere pathObjs link =
+  [ (gPath, LinkOid {oid = obj.orgDoc.oid, name = link.name})
+  | (gPath, obj) <- pathObjs,
+    obj.orgDoc.oid /= link.oid,
+    any isBlockWithLinkName obj.orgDoc.cells
+  ]
+  where
+    isBlockWithLinkName :: Cell -> Bool
+    isBlockWithLinkName = \case
+      CBlock block -> lookup "name" block.meta == Just link.name
+      _ -> False
 
 findDuplicateTanglePaths :: [(GPath, Object)] -> [(Text, [GPath])]
 findDuplicateTanglePaths pathObjs =
