@@ -2688,6 +2688,33 @@ spec = do
     )
     defaultOrgParserState
 
+  shouldFailWithMessage
+    "0010-inline-math-never-closed"
+    "this \"\\(\" starts inline math that is not closed by a \"\\)\" in the same paragraph, heading, or table cell"
+    6
+
+  shouldFailWithMessage
+    "0010-inline-math-heading"
+    "this \"\\(\" starts inline math that is not closed by a \"\\)\" in the same paragraph, heading, or table cell"
+    10
+
+  shouldParseWith
+    "0010-inline-math-lines"
+    $ nilOrgDoc
+      [ CParagraph
+          $ Prose
+            [ ptext "One " [],
+              PTokenMathFragment
+                MathFragment
+                  { parentOid = nilOid,
+                    meta = fromList [],
+                    body = "1 + 1"
+                  },
+              ptext " two." []
+            ]
+      ]
+      []
+
   shouldParseWithState
     "0011-figures-and-blocks"
     ( nilOrgDoc

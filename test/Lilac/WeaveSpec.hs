@@ -772,7 +772,7 @@ spec = do
                         MathFragment
                           { parentOid = nilOid,
                             meta = fromList [],
-                            body = "1 + 1\n    = 2"
+                            body = "1 + 1 = 2"
                           },
                       ptext " " [],
                       ptext "bold" [Bold],

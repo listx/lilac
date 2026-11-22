@@ -7880,14 +7880,14 @@ proseParser spaceConsumer = do
     baseParsers avoidCitations
       | avoidCitations =
           [ parseLink,
-            PTokenMathFragment <$> mathFragmentInlineParser,
+            PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
             PTokenStyledText <$> styledTextParser
           ]
       | otherwise =
           [ PTokenCitation <$> citationParser,
             parseLink,
-            PTokenMathFragment <$> mathFragmentInlineParser,
+            PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
             PTokenStyledText <$> styledTextParser
           ]
@@ -17000,24 +17000,127 @@ can be placed inside prose text (and displayed inside the paragraph) as in \(1 -
 
 #+name: f:mathFragmentInlineParser
 #+begin_src haskell
-mathFragmentInlineParser :: OrgParser MathFragment
-mathFragmentInlineParser = do
+mathFragmentInlineParser :: OrgParser Text -> OrgParser MathFragment
+mathFragmentInlineParser spaceConsumer = do
   failIfVerbatimOrCode
 
   pState <- get
+  o <- MP.getOffset
   _ <- string "\\("
-  latex <- MP.someTill (MP.label "LaTeX math input" MP.anySingle) (string "\\)")
-  pure
-    MathFragment
-      { parentOid =
-          firstParentOid pState.docOid pState.headingOidStack,
-        meta = fromList [], -- (ref:f:mathFragmentInlineParser-meta)
-        body = T.pack latex
-      }
+  latex <-
+    MP.observing
+      $ MP.manyTill (latexPiece pState.insideTableCell) (string "\\)")
+  case latex of
+    Left _ -> do
+      MP.setOffset o -- (ref:f:mathFragmentInlineParser-offset)
+      fail
+        $ "this \"\\(\" starts inline math that is not closed by a \"\\)\""
+        <> " in the same paragraph, heading, or table cell"
+    Right pieces ->
+      pure
+        MathFragment
+          { parentOid =
+              firstParentOid pState.docOid pState.headingOidStack,
+            meta = fromList [], -- (ref:f:mathFragmentInlineParser-meta)
+            body = T.concat pieces
+          }
+  where
+    latexPiece :: Bool -> OrgParser Text
+    latexPiece insideTableCell =
+      MP.choice
+        [ T.singleton <$> MP.satisfy (isLatexChar insideTableCell),
+          spaceConsumer
+        ]
+    isLatexChar :: Bool -> Char -> Bool
+    isLatexChar insideTableCell c
+      | c == '\n' = False -- (ref:f:mathFragmentInlineParser-newline)
+      | otherwise = not (insideTableCell && c == '|') -- (ref:f:mathFragmentInlineParser-pipe)
 #+end_src
 
 Just like [[f:linkParser]], we fail the parser if we detect that verbatim or code
 styles are active.
+
+The math ends at the first ~\)~, but it may not go past the end of the prose that
+it is in. So at a newline [[(f:mathFragmentInlineParser-newline)]], we leave it to
+the same space consumer that the [[f:proseParser]] uses for the rest of the prose,
+just as code and verbatim text do (see [[f:verbatimCodeParser]]). In a paragraph,
+the [[f:proseSpaceConsumer]] reads the newline and the indentation of the next
+line as a single space, so math can be wrapped like any other text. But it
+stops at the end of the paragraph, and the space consumers of a heading or a
+table cell don't read newlines at all. In a table cell, a ~|~ ends the cell
+[[(f:mathFragmentInlineParser-pipe)]], as it does in Orgmode. So math there has to
+use ~\vert~ instead, which LaTeX already has.
+
+You may think that the math could go on until the next ~\)~, however far away it
+is. But then a ~\(~ that is left open would take in other paragraphs, headings,
+and blocks. We would weave them as math, and not tangle a root block among
+them, without an error. Instead, such a ~\(~ fails, and the error points at it
+[[(f:mathFragmentInlineParser-offset)]]. See [[ti:0010-inline-math-never-closed]],
+[[ti:0010-inline-math-heading]], and [[ti:0010-inline-math-lines]].
+
+#+name: ti:0010-inline-math-never-closed
+#+header: :tangle test/Lilac/ParseSpec/0010-inline-math-never-closed
+#+begin_src org
+Write \( for an open paren.
+
+,#+header: :tangle out.txt
+,#+begin_src txt
+hi
+,#+end_src
+
+Then \(x\) here.
+#+end_src
+
+#+name: t:0010-inline-math-never-closed
+#+begin_src haskell
+shouldFailWithMessage
+  "0010-inline-math-never-closed"
+  "this \"\\(\" starts inline math that is not closed by a \"\\)\" in the same paragraph, heading, or table cell"
+  6
+#+end_src
+
+#+name: ti:0010-inline-math-heading
+#+header: :tangle test/Lilac/ParseSpec/0010-inline-math-heading
+#+begin_src org
+,* Heading \(x
+
+Body \(y\).
+#+end_src
+
+#+name: t:0010-inline-math-heading
+#+begin_src haskell
+shouldFailWithMessage
+  "0010-inline-math-heading"
+  "this \"\\(\" starts inline math that is not closed by a \"\\)\" in the same paragraph, heading, or table cell"
+  10
+#+end_src
+
+#+name: ti:0010-inline-math-lines
+#+header: :tangle test/Lilac/ParseSpec/0010-inline-math-lines
+#+begin_src org
+One \(1 +
+1\) two.
+#+end_src
+
+#+name: t:0010-inline-math-lines
+#+begin_src haskell
+shouldParseWith
+  "0010-inline-math-lines"
+  $ nilOrgDoc
+    [ CParagraph
+        $ Prose
+          [ ptext "One " [],
+            PTokenMathFragment
+              MathFragment
+                { parentOid = nilOid,
+                  meta = fromList [],
+                  body = "1 + 1"
+                },
+            ptext " two." []
+          ]
+    ]
+    []
+#+end_src
 
 We delegate the typesetting of the math to [[id:8cce5e4b-93b0-4b7c-9cd7-c6d6c1cf8bd4][MathJax]], which expects math input
 based on [[https://en.wikipedia.org/wiki/LaTeX][LaTeX]] syntax. So there's no additional work required here during the
@@ -17647,6 +17750,9 @@ Below are all of the individual test cases.
 <<t:0010-standalone-math-fragments>>
 <<t:0010-standalone-math-inside-lists>>
 <<t:0010-inline-math>>
+<<t:0010-inline-math-never-closed>>
+<<t:0010-inline-math-heading>>
+<<t:0010-inline-math-lines>>
 <<t:0011-figures-and-blocks>>
 <<t:0012-tables-and-prose>>
 <<t:0012-table-on-list-head-line>>

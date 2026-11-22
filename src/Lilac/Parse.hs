@@ -820,14 +820,14 @@ proseParser spaceConsumer = do
     baseParsers avoidCitations
       | avoidCitations =
           [ parseLink,
-            PTokenMathFragment <$> mathFragmentInlineParser,
+            PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
             PTokenStyledText <$> styledTextParser
           ]
       | otherwise =
           [ PTokenCitation <$> citationParser,
             parseLink,
-            PTokenMathFragment <$> mathFragmentInlineParser,
+            PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
             PTokenStyledText <$> styledTextParser
           ]
@@ -1457,20 +1457,41 @@ rawLinkParser = do
         MP.notFollowedBy (char '\n')
       pure c
 
-mathFragmentInlineParser :: OrgParser MathFragment
-mathFragmentInlineParser = do
+mathFragmentInlineParser :: OrgParser Text -> OrgParser MathFragment
+mathFragmentInlineParser spaceConsumer = do
   failIfVerbatimOrCode
 
   pState <- get
+  o <- MP.getOffset
   _ <- string "\\("
-  latex <- MP.someTill (MP.label "LaTeX math input" MP.anySingle) (string "\\)")
-  pure
-    MathFragment
-      { parentOid =
-          firstParentOid pState.docOid pState.headingOidStack,
-        meta = fromList [], --
-        body = T.pack latex
-      }
+  latex <-
+    MP.observing
+      $ MP.manyTill (latexPiece pState.insideTableCell) (string "\\)")
+  case latex of
+    Left _ -> do
+      MP.setOffset o --
+      fail
+        $ "this \"\\(\" starts inline math that is not closed by a \"\\)\""
+        <> " in the same paragraph, heading, or table cell"
+    Right pieces ->
+      pure
+        MathFragment
+          { parentOid =
+              firstParentOid pState.docOid pState.headingOidStack,
+            meta = fromList [], --
+            body = T.concat pieces
+          }
+  where
+    latexPiece :: Bool -> OrgParser Text
+    latexPiece insideTableCell =
+      MP.choice
+        [ T.singleton <$> MP.satisfy (isLatexChar insideTableCell),
+          spaceConsumer
+        ]
+    isLatexChar :: Bool -> Char -> Bool
+    isLatexChar insideTableCell c
+      | c == '\n' = False --
+      | otherwise = not (insideTableCell && c == '|') --
 
 paragraphParser :: OrgParser Cell
 paragraphParser = do
