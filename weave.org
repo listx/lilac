@@ -464,6 +464,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:weaveLink>>
 <<f:weaveLinkTarget>>
 <<f:weaveFileLinkTarget>>
+<<f:escapeUrlPath>>
 <<f:weaveLinkTargetLinkOid>>
 <<f:weaveLinkDisplayName>>
 <<f:getExternalRelPath>>
@@ -2865,8 +2866,7 @@ weaveLinkTarget insideBlock linkTarget = do
         internalLineLabelTarget =
           "#" <> getLineLabelAnchor linkOid.name -- (ref:f:weaveLinkTarget-line-label-prefix)
     LinkTargetFootnote name -> pure $ "#" <> getFootnoteAnchor name -- (ref:f:weaveLinkTarget-footnote)
-    LinkTargetFilePath path ->
-      pure . T.pack $ N.escapeURIString N.isUnescapedInURI path
+    LinkTargetFilePath path -> pure $ escapeUrlPath path -- (ref:f:weaveLinkTarget-file)
     LinkTargetURI uri -> pure . T.pack $ N.uriToString id uri ""
 #+end_src
 
@@ -3007,6 +3007,68 @@ describe "0306-root-relative-prefix" $ do
     _ -> it "programmer error" $ expectationFailure "object a not found"
 #+end_src
 
+[[t:0307-path-encoding]] links from [[ti:0307-path-encoding-a]] to
+[[ti:0307-path-encoding-b]], a document whose file name has a space and a ~#~ in
+it. It links to it both with an ID link and with a ~file:~ link to the Org file,
+which is not woven as a page in this test. It then checks that
+[[f:escapeUrlPath]] percent-encodes both.
+
+#+name: ti:0307-path-encoding-a
+#+header: :tangle test/Lilac/WeaveSpec/0307-path-encoding-a
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000a307
+:END:
+
+[[id:00000000-0000-0000-0000-00000000b307][doc]] [[file:0307-path-encoding b#][file]]
+#+end_src
+
+#+name: ti:0307-path-encoding-b
+#+header: :tangle test/Lilac/WeaveSpec/0307-path-encoding b#
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000b307
+:END:
+
+Hello.
+#+end_src
+
+#+name: t:0307-path-encoding
+#+begin_src haskell
+describe "0307-path-encoding" $ do
+  pathObjs <-
+    runIO
+      $ LC.readObjectsFrom
+        "test/Lilac/WeaveSpec/"
+        [ "0307-path-encoding-a",
+          "0307-path-encoding b#"
+        ]
+  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let objA =
+        filter
+          (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
+          pathObjs
+  case (maybeArchive, objA) of
+    (Right archive, [(path, obj)]) -> do
+      let weaveConf =
+            WeaveConf
+              { projectConf = emptyProjectConf,
+                archive = archive,
+                originObjectPath = path,
+                rootRelativePrefix = GPath "/",
+                citeprocResult = CP.Result [] [] [],
+                citeprocResults = mempty,
+                hasFavicon = False
+              }
+          woven = LW.renderAsText weaveConf $ LW.weaveObject obj
+      it "percent-encodes the paths of documents and files" $ do
+        T.unpack woven
+          `shouldContain` "href=\"/test/Lilac/WeaveSpec/0307-path-encoding%20b%23.html\""
+        T.unpack woven `shouldContain` "href=\"0307-path-encoding%20b%23\""
+    (Left errMsg, _) -> it "programmer error" $ expectationFailure errMsg
+    _ -> it "programmer error" $ expectationFailure "object a not found"
+#+end_src
+
 A ~file:~ link to something that isn't a Lilac document goes to a path next to the
 page [[(f:weaveLink-file)]]. ~lilac archive~ checks that the file exists in the
 source tree (see [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenFileLinks][f:findBrokenFileLinks]]). But nothing copies it into the
@@ -3035,8 +3097,33 @@ weaveFileLinkTarget path = do
       | not $ T.isSuffixOf ".html" (T.pack path) -> -- (ref:f:weaveFileLinkTarget-html)
           pure
             $ prefix
-            <> T.pack (N.escapeURIString N.isUnescapedInURI repoPath) -- (ref:f:weaveFileLinkTarget-repo)
+            <> escapeUrlPath repoPath -- (ref:f:weaveFileLinkTarget-repo)
     _ -> weaveLinkTarget False (LinkTargetFilePath path)
+#+end_src
+
+A path from the filesystem can have characters that mean something else in a
+URL, or that a URL doesn't allow at all. A ~#~ starts the fragment and a ~?~ the
+query, so a link to ~c#.txt~ would go to ~c~, and a space or a letter outside of
+ASCII makes the ~href~ invalid HTML. Browsers forgive this, but the Nu HTML
+Checker doesn't. So [[f:escapeUrlPath]] percent-encodes every character of a path
+that is not allowed as it is in a segment of a URL path, except the ~/~ between
+the segments. It also encodes ~:~, because a relative URL whose first segment has
+a colon looks like one with a scheme, as ~c:d.txt~ would. ~escapeURIString~
+encodes a character outside of ASCII as the bytes of its UTF-8 encoding, which is
+how browsers and servers (including ~lilac serve~) read it back. We use it for
+the path of a file in a ~file:~ link or a figure [[(f:weaveLinkTarget-file)]], for
+the path of a file in the repository [[(f:weaveFileLinkTarget-repo)]], and for the
+pages of documents [[(f:getRootRelativeOrgDocLink-escape)]], which are named after
+their Org files. Without this, a document named ~c#.org~ could not be linked to.
+See
+[[t:0307-path-encoding]].
+
+#+name: f:escapeUrlPath
+#+begin_src haskell
+escapeUrlPath :: FilePath -> Text
+escapeUrlPath = T.pack . N.escapeURIString isPathChar
+  where
+    isPathChar c = N.isUnreserved c || c `elem` ("/!$&'()*+,;=@" :: String)
 #+end_src
 
 [[f:isExternalLink]] checks if a given link target is external to the
@@ -5571,7 +5658,7 @@ getRootRelativeOrgDocLink weaveConf objPath
         $ P.replaceExtension
           toObjPath
           (P.unsafeEncodeUtf "html") =
-      Just (T.pack externalOrgDocName, T.pack externalOrgDocPath)
+      Just (T.pack externalOrgDocName, escapeUrlPath externalOrgDocPath) -- (ref:f:getRootRelativeOrgDocLink-escape)
   | otherwise = Nothing
 #+end_src
 
@@ -8660,6 +8747,7 @@ expectCiteprocResult path expected = do
 <<t:0305-gtoc-ancestor>>
 <<t:0305-gtoc-no-root-index>>
 <<t:0306-root-relative-prefix>>
+<<t:0307-path-encoding>>
 <<t:0400-citeproc-basic>>
 <<t:0400-citeproc-no-style>>
 <<t:0400-citeproc-unknown-key>>

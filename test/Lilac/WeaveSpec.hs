@@ -294,6 +294,39 @@ spec = do
       (Left errMsg, _) -> it "programmer error" $ expectationFailure errMsg
       _ -> it "programmer error" $ expectationFailure "object a not found"
 
+  describe "0307-path-encoding" $ do
+    pathObjs <-
+      runIO
+        $ LC.readObjectsFrom
+          "test/Lilac/WeaveSpec/"
+          [ "0307-path-encoding-a",
+            "0307-path-encoding b#"
+          ]
+    maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+    let objA =
+          filter
+            (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
+            pathObjs
+    case (maybeArchive, objA) of
+      (Right archive, [(path, obj)]) -> do
+        let weaveConf =
+              WeaveConf
+                { projectConf = emptyProjectConf,
+                  archive = archive,
+                  originObjectPath = path,
+                  rootRelativePrefix = GPath "/",
+                  citeprocResult = CP.Result [] [] [],
+                  citeprocResults = mempty,
+                  hasFavicon = False
+                }
+            woven = LW.renderAsText weaveConf $ LW.weaveObject obj
+        it "percent-encodes the paths of documents and files" $ do
+          T.unpack woven
+            `shouldContain` "href=\"/test/Lilac/WeaveSpec/0307-path-encoding%20b%23.html\""
+          T.unpack woven `shouldContain` "href=\"0307-path-encoding%20b%23\""
+      (Left errMsg, _) -> it "programmer error" $ expectationFailure errMsg
+      _ -> it "programmer error" $ expectationFailure "object a not found"
+
   expectCiteprocResult
     "0400-citeproc-basic"
     $ Right

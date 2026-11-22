@@ -1097,8 +1097,7 @@ weaveLinkTarget insideBlock linkTarget = do
         internalLineLabelTarget =
           "#" <> getLineLabelAnchor linkOid.name --
     LinkTargetFootnote name -> pure $ "#" <> getFootnoteAnchor name --
-    LinkTargetFilePath path ->
-      pure . T.pack $ N.escapeURIString N.isUnescapedInURI path
+    LinkTargetFilePath path -> pure $ escapeUrlPath path --
     LinkTargetURI uri -> pure . T.pack $ N.uriToString id uri ""
 
 weaveFileLinkTarget :: FilePath -> HtmlWeaver T.Text
@@ -1111,8 +1110,13 @@ weaveFileLinkTarget path = do
       | not $ T.isSuffixOf ".html" (T.pack path) -> --
           pure
             $ prefix
-            <> T.pack (N.escapeURIString N.isUnescapedInURI repoPath) --
+            <> escapeUrlPath repoPath --
     _ -> weaveLinkTarget False (LinkTargetFilePath path)
+
+escapeUrlPath :: FilePath -> Text
+escapeUrlPath = T.pack . N.escapeURIString isPathChar
+  where
+    isPathChar c = N.isUnreserved c || c `elem` ("/!$&'()*+,;=@" :: String)
 
 weaveLinkTargetLinkOid :: LinkOid -> HtmlWeaver T.Text
 weaveLinkTargetLinkOid linkOid = do
@@ -1968,7 +1972,7 @@ getRootRelativeOrgDocLink weaveConf objPath
         $ P.replaceExtension
           toObjPath
           (P.unsafeEncodeUtf "html") =
-      Just (T.pack externalOrgDocName, T.pack externalOrgDocPath)
+      Just (T.pack externalOrgDocName, escapeUrlPath externalOrgDocPath) --
   | otherwise = Nothing
 
 toNormalizedText :: Prose -> Text
