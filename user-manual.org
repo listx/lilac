@@ -490,6 +490,38 @@ add~ on the generated files, and then run ~make~ to do all three steps.
 At this point your ~index.org~ is your source of truth, so have a read through it,
 and adjust as needed.
 
+*** Adding a document
+:PROPERTIES:
+:ID:       299585e0-9405-4123-ae7d-c828dec3f5cd
+:END:
+
+A project made by ~lilac init~ has a single document, ~index.org~. To add another
+one, such as ~foo.org~:
+
+  1) Give it an ~:ID:~ of its own at the top, in a ~:PROPERTIES:~ drawer, as
+     ~index.org~ has. In Emacs, ~M-x org-id-get-create~ makes one.
+
+  2) Add its path to ~org_files~ in the ~Makefile~ block of ~index.org~. Only the
+     files listed there are compiled. Any other Org file is left out without a
+     word, and a link to it fails with ~Found broken links~.
+
+  3) List it in a block named ~index~ in ~index.org~, so that it is in the site
+     contents of the sidebar, as below.
+
+#+begin_src org
+,#+name: index
+,#+begin_src txt
+foo.org
+,#+end_src
+#+end_src
+
+Each line of an ~index~ block is a path relative to the ~index.org~ that has the
+block, and the order of the lines is the order of the site contents. A path
+without ~.org~, such as ~notes~, stands for ~notes/index.org~, which lists the
+documents of the ~notes~ directory in an ~index~ block of its own. The block is
+not shown on the page. A document that is in no ~index~ block is still woven, and
+links to it work, but the sidebar doesn't list it.
+
 * Using Lilac as a static site generator
 
 Because Lilac weaves output to HTML, it makes it suitable for use as a static
