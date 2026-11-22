@@ -3604,6 +3604,15 @@ spec = do
       }
     defaultOrgParserState
 
+  shouldFailWithMessage
+    "0014-citations-bibliography-location-options"
+    "Lilac doesn't support options for \"#+print_bibliography:\"; leave them out"
+    22
+
+  it "0014-citations-bibliography-location-trailing-spaces" $ do
+    let parse line = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines [line]
+    parse "#+print_bibliography: \t" `shouldBe` parse "#+print_bibliography:"
+
   shouldParseWithState
     "0014-citations-single-cite"
     OrgDoc
@@ -4577,6 +4586,15 @@ spec = do
             ]
       }
     defaultOrgParserState
+
+  shouldFailWithMessage
+    "0015-glossary-location-trailing-text"
+    "only \"local\" or \"global\" can come after \"#+print_glossary:\""
+    23
+
+  it "0015-glossary-location-trailing-spaces" $ do
+    let parse line = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines [line]
+    parse "#+print_glossary: global  " `shouldBe` parse "#+print_glossary: global"
 
   shouldFailWithMessage
     "0016-metadata-reserved-underscores"

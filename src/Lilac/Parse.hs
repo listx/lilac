@@ -3045,12 +3045,15 @@ isGlossaryTermDelimiter = \case
 
 glossaryLocationParser :: OrgParser Cell
 glossaryLocationParser = do
-  _ <- string' "#+print_glossary: "
+  _ <- string' "#+print_glossary:"
+  _ <- MP.takeWhileP (Just "space") (== ' ')
   isGlobal <-
     MP.choice
       [ string "local" >> pure False,
         string "global" >> pure True
       ]
+  endOfCommandLine
+    "only \"local\" or \"global\" can come after \"#+print_glossary:\""
   pure . CCommand $ PrintGlossary isGlobal
 
 validateOidText :: (MonadFail m) => Text -> m OID
@@ -3084,7 +3087,15 @@ collectValsFor key kvs =
 bibliographyLocationParser :: OrgParser Cell
 bibliographyLocationParser = do
   _ <- string' "#+print_bibliography:"
+  endOfCommandLine
+    "Lilac doesn't support options for \"#+print_bibliography:\"; leave them out"
   pure $ CCommand PrintBibliography
+
+endOfCommandLine :: String -> OrgParser ()
+endOfCommandLine message = do
+  _ <- MP.takeWhileP (Just "space") (\c -> c == ' ' || c == '\t')
+  rest <- MP.lookAhead $ MP.takeWhileP Nothing (/= '\n')
+  when (not $ T.null rest) $ fail message --
 
 instance CiteprocOutput Prose where
   toText prose = foldl' f T.empty prose.unProse

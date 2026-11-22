@@ -1208,6 +1208,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:validateCslPath>>
 <<f:collectValsFor>>
 <<f:bibliographyLocationParser>>
+<<f:endOfCommandLine>>
 <<instance:CiteprocOutput Prose>>
 <<f:unparseStyledText>>
 <<f:unparseLink>>
@@ -6568,13 +6569,59 @@ somewhat meaningless). This is done by having a line that just says
 
 Orgmode supports passing in additional options here to the CSL citation export
 processor, but for simplicity Lilac doesn't support any additional options here.
+So [[f:endOfCommandLine]] fails for any text after the colon, other than spaces.
 
 #+name: f:bibliographyLocationParser
 #+begin_src haskell
 bibliographyLocationParser :: OrgParser Cell
 bibliographyLocationParser = do
   _ <- string' "#+print_bibliography:"
+  endOfCommandLine
+    "Lilac doesn't support options for \"#+print_bibliography:\"; leave them out"
   pure $ CCommand PrintBibliography
+#+end_src
+
+[[f:endOfCommandLine]] reads the spaces and tabs at the end of a line that holds a
+command, such as ~#+print_bibliography:~ or ~#+print_glossary: local~, and fails
+with the given message if anything else comes before the end of the line. The
+spaces are not part of the command, as for other keywords (see
+[[f:metaEntryParser]]). Otherwise we would leave them for the parser of the next
+cell, which would fail at them with ~invalid indentation~. Other text after the
+command fails at the start of that text [[(f:endOfCommandLine-fail)]], so that the
+error says what is wrong. Otherwise it would also fail with
+~invalid indentation~, or, after ~#+print_glossary: local~, be dropped without a
+word. See
+[[t:0014-citations-bibliography-location-options]] and
+[[t:0015-glossary-location-trailing-text]].
+
+#+name: f:endOfCommandLine
+#+begin_src haskell
+endOfCommandLine :: String -> OrgParser ()
+endOfCommandLine message = do
+  _ <- MP.takeWhileP (Just "space") (\c -> c == ' ' || c == '\t')
+  rest <- MP.lookAhead $ MP.takeWhileP Nothing (/= '\n')
+  when (not $ T.null rest) $ fail message -- (ref:f:endOfCommandLine-fail)
+#+end_src
+
+#+name: ti:0014-citations-bibliography-location-options
+#+header: :tangle test/Lilac/ParseSpec/0014-citations-bibliography-location-options
+#+begin_src org
+,#+print_bibliography: :style numeric
+#+end_src
+
+#+name: t:0014-citations-bibliography-location-options
+#+begin_src haskell
+shouldFailWithMessage
+  "0014-citations-bibliography-location-options"
+  "Lilac doesn't support options for \"#+print_bibliography:\"; leave them out"
+  22
+#+end_src
+
+#+name: t:0014-citations-bibliography-location-trailing-spaces
+#+begin_src haskell
+it "0014-citations-bibliography-location-trailing-spaces" $ do
+  let parse line = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines [line]
+  parse "#+print_bibliography: \t" `shouldBe` parse "#+print_bibliography:"
 #+end_src
 
 #+name: ti:0014-citations-bibliography-location
@@ -15361,13 +15408,40 @@ all glossary terms found in the entire [[id:25827c17-2015-434b-b686-db3d72b2ee4d
 #+begin_src haskell
 glossaryLocationParser :: OrgParser Cell
 glossaryLocationParser = do
-  _ <- string' "#+print_glossary: "
+  _ <- string' "#+print_glossary:"
+  _ <- MP.takeWhileP (Just "space") (== ' ')
   isGlobal <-
     MP.choice
       [ string "local" >> pure False,
         string "global" >> pure True
       ]
+  endOfCommandLine
+    "only \"local\" or \"global\" can come after \"#+print_glossary:\""
   pure . CCommand $ PrintGlossary isGlobal
+#+end_src
+
+The line ends after ~local~ or ~global~, except for spaces (see
+[[f:endOfCommandLine]]).
+
+#+name: ti:0015-glossary-location-trailing-text
+#+header: :tangle test/Lilac/ParseSpec/0015-glossary-location-trailing-text
+#+begin_src org
+,#+print_glossary: localx
+#+end_src
+
+#+name: t:0015-glossary-location-trailing-text
+#+begin_src haskell
+shouldFailWithMessage
+  "0015-glossary-location-trailing-text"
+  "only \"local\" or \"global\" can come after \"#+print_glossary:\""
+  23
+#+end_src
+
+#+name: t:0015-glossary-location-trailing-spaces
+#+begin_src haskell
+it "0015-glossary-location-trailing-spaces" $ do
+  let parse line = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines [line]
+  parse "#+print_glossary: global  " `shouldBe` parse "#+print_glossary: global"
 #+end_src
 
 #+name: ti:0015-glossary-location
@@ -17925,6 +17999,8 @@ Below are all of the individual test cases.
 <<t:0014-citations-csl-path>>
 <<t:0014-citations-csl-json-paths>>
 <<t:0014-citations-bibliography-location>>
+<<t:0014-citations-bibliography-location-options>>
+<<t:0014-citations-bibliography-location-trailing-spaces>>
 <<t:0014-citations-single-cite>>
 <<t:0014-citations-locators>>
 <<t:0014-citations-locators-affixes>>
@@ -17954,6 +18030,8 @@ Below are all of the individual test cases.
 <<t:0015-glossary-uniform-nonglossary-multicell-math>>
 <<t:0015-glossary-location>>
 <<t:0015-glossary-location-global>>
+<<t:0015-glossary-location-trailing-text>>
+<<t:0015-glossary-location-trailing-spaces>>
 <<t:0016-metadata-reserved-underscores>>
 <<t:0017-rich-blocks-basic>>
 <<t:0017-rich-blocks-complex>>
