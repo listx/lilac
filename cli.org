@@ -286,6 +286,8 @@ import Toml.Schema
 <<f:mkIndexOrg>>
 <<f:bootstrapLilac>>
 <<f:lilacLint>>
+<<f:failIfNotExcluding>>
+<<f:isExcludingPathspec>>
 <<f:gitLsFiles>>
 <<f:diffSorted>>
 <<f:putStrColor>>
@@ -476,7 +478,9 @@ The fields are:
 
   - ~nonTangledPathspecs~ :: [[(data:ProjectConf-nonTangledPathspecs)]] A list of
     pathspecs to be sent to the ~git-ls-files~ command. This output is compared
-    against all tangle paths in the Archive, and is used for linting.
+    against all tangle paths in the Archive, and is used for linting. Each
+    pathspec must have the ~exclude~ magic word, as in ~:(exclude,top)LICENSE~,
+    because it leaves files out of the list (see [[f:failIfNotExcluding]]).
 
   - ~bibliography~ :: [[(data:ProjectConf-bibliography)]] The paths (relative to
     where the ~lilac~ binary will be invoked) of default bibliography files to
@@ -1362,6 +1366,7 @@ this to the list of tracked files, which are obtained by asking Git via
 lilacLint :: GlobalOpts -> LintOpts -> IO ()
 lilacLint globalOpts lintOpts = do
   projectConf <- readProjectConf globalOpts.projectConf
+  failIfNotExcluding globalOpts.projectConf projectConf.nonTangledPathspecs -- (ref:f:lilacLint-failIfNotExcluding)
   rawOutput <- gitLsFiles lintOpts.outDir projectConf.nonTangledPathspecs
   let trackedFiles =
         sort
@@ -1416,6 +1421,63 @@ readProjectConf path = do
 
 The message names the path, because the path can come from ~--project-conf~. So
 it need not be ~Lilac.toml~.
+
+[[f:gitLsFiles]] gives the ~nonTangledPathspecs~ to Git after the pathspec ~.~,
+which already lists every file. So a pathspec only leaves a file out if it has
+the ~exclude~ magic word, as in ~:(exclude)LICENSE~, or one of its short forms, as
+in ~:!LICENSE~ or ~:^LICENSE~. A plain path such as ~LICENSE~ does nothing, though
+that is what the name of the setting suggests. Without a check, ~lilac lint~ would
+then report ~tracked but not tangled: LICENSE~, as if the setting were ignored. So
+[[f:lilacLint]] first fails for every pathspec without ~exclude~
+[[(f:lilacLint-failIfNotExcluding)]], and shows how to write it.
+
+[[f:isExcludingPathspec]] reads the magic words of the long form, which are between
+~:(~ and ~)~ and separated by commas [[(f:isExcludingPathspec-long)]]. It also reads
+the signs of the short form, which come right after the ~:~
+[[(f:isExcludingPathspec-short)]]. Here ~!~ and ~^~ mean ~exclude~, and ~/~ means ~top~. A pathspec without a ~:~ at its start has
+no magic. The suggested pathspec keeps the other magic words, if any, and
+adds no ~top~ to a plain path, so that it still names the same files. Git reads
+it relative to the ~--out-dir~ of ~lilac lint~, like the tangle paths.
+
+#+name: f:failIfNotExcluding
+#+begin_src haskell
+failIfNotExcluding :: OsPath -> [Text] -> IO ()
+failIfNotExcluding projectConfPath pathspecs = do
+  confPath <- P.decodeUtf projectConfPath
+  let notExcluding = filter (not . isExcludingPathspec) pathspecs
+  unless (null notExcluding)
+    . die
+    . intercalate "\n"
+    $ ( "lilac lint: these nonTangledPathspecs of "
+          <> show confPath
+          <> " leave nothing out, because they don't have the \"exclude\" magic word:"
+      )
+    : map showPathspec notExcluding
+  where
+    showPathspec :: Text -> String
+    showPathspec pathspec =
+      "  "
+        <> show pathspec
+        <> " (write it as "
+        <> show (withExclude pathspec)
+        <> ")"
+    withExclude :: Text -> Text
+    withExclude pathspec
+      | Just rest <- T.stripPrefix ":(" pathspec = ":(exclude," <> rest
+      | Just rest <- T.stripPrefix ":" pathspec = ":!" <> rest
+      | otherwise = ":(exclude)" <> pathspec
+#+end_src
+
+#+name: f:isExcludingPathspec
+#+begin_src haskell
+isExcludingPathspec :: Text -> Bool
+isExcludingPathspec pathspec
+  | Just rest <- T.stripPrefix ":(" pathspec =
+      elem "exclude" . T.splitOn "," $ T.takeWhile (/= ')') rest -- (ref:f:isExcludingPathspec-long)
+  | Just rest <- T.stripPrefix ":" pathspec =
+      T.any (`elem` ['!', '^']) $ T.takeWhile (`elem` ['!', '^', '/']) rest -- (ref:f:isExcludingPathspec-short)
+  | otherwise = False
+#+end_src
 
 [[f:gitLsFiles]] passes the pathspec arguments from
 [[id:4375ba0d-b917-4d32-92f4-884be63659fe::(toml:RawProjectConfig-nonTangledPathspecs)]].
@@ -2317,7 +2379,9 @@ subcommand, which checks for any differences between what is tangled and what is
 tracked by Git. These two sets of files should mostly overlap. Any files that
 are intentionally *not* tangled by Lilac should be listed in ~nonTangledPathspecs~.
 These are fed to ~git-ls-files~ to ignore tracked files that are not tangled by
-Lilac.
+Lilac. So each one needs the ~exclude~ magic word, as in ~:(exclude,top)LICENSE~,
+or ~lilac lint~ fails. The ~top~ magic word makes the path relative to the top of
+the Git repository.
 
 ,* Makefile
 
@@ -3461,6 +3525,15 @@ describe "lilac lint" $ do
     (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "tangled but not tracked: .git-orderfile"
+  it "fails for a pathspec that doesn't exclude anything" $ \dir -> do
+    runInOk dir "git" ["init", "--quiet"]
+    writeFileText
+      (dir </> "plain.toml")
+      "name = \"x\"\nhomepage = \"\"\nversion = \"\"\nnonTangledPathspecs = [\":(exclude)*.org\", \":!a\", \"LICENSE\", \":(top)b\", \":/c\"]\n"
+    (exitCode, output) <- runIn dir "lilac" ["--project-conf", "plain.toml", "lint", "hello-world.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output
+      `shouldContain` "lilac lint: these nonTangledPathspecs of \"plain.toml\" leave nothing out, because they don't have the \"exclude\" magic word:\n  \"LICENSE\" (write it as \":(exclude)LICENSE\")\n  \":(top)b\" (write it as \":(exclude,top)b\")\n  \":/c\" (write it as \":!/c\")\n"
   it "explains why it fails outside of a Git repository" $ \dir -> do
     (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
     exitCode `shouldBe` ExitFailure 1

@@ -252,6 +252,15 @@ spec = around withProject $ do
       (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "tangled but not tracked: .git-orderfile"
+    it "fails for a pathspec that doesn't exclude anything" $ \dir -> do
+      runInOk dir "git" ["init", "--quiet"]
+      writeFileText
+        (dir </> "plain.toml")
+        "name = \"x\"\nhomepage = \"\"\nversion = \"\"\nnonTangledPathspecs = [\":(exclude)*.org\", \":!a\", \"LICENSE\", \":(top)b\", \":/c\"]\n"
+      (exitCode, output) <- runIn dir "lilac" ["--project-conf", "plain.toml", "lint", "hello-world.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output
+        `shouldContain` "lilac lint: these nonTangledPathspecs of \"plain.toml\" leave nothing out, because they don't have the \"exclude\" magic word:\n  \"LICENSE\" (write it as \":(exclude)LICENSE\")\n  \":(top)b\" (write it as \":(exclude,top)b\")\n  \":/c\" (write it as \":!/c\")\n"
     it "explains why it fails outside of a Git repository" $ \dir -> do
       (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
       exitCode `shouldBe` ExitFailure 1

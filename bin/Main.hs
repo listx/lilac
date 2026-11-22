@@ -1086,6 +1086,7 @@ bootstrapLilac initOpts = do
 lilacLint :: GlobalOpts -> LintOpts -> IO ()
 lilacLint globalOpts lintOpts = do
   projectConf <- readProjectConf globalOpts.projectConf
+  failIfNotExcluding globalOpts.projectConf projectConf.nonTangledPathspecs --
   rawOutput <- gitLsFiles lintOpts.outDir projectConf.nonTangledPathspecs
   let trackedFiles =
         sort
@@ -1120,6 +1121,40 @@ lilacLint globalOpts lintOpts = do
     getTangledPath = \case
       CBlock b -> lookup "tangle" b.meta
       _ -> Nothing
+
+failIfNotExcluding :: OsPath -> [Text] -> IO ()
+failIfNotExcluding projectConfPath pathspecs = do
+  confPath <- P.decodeUtf projectConfPath
+  let notExcluding = filter (not . isExcludingPathspec) pathspecs
+  unless (null notExcluding)
+    . die
+    . intercalate "\n"
+    $ ( "lilac lint: these nonTangledPathspecs of "
+          <> show confPath
+          <> " leave nothing out, because they don't have the \"exclude\" magic word:"
+      )
+    : map showPathspec notExcluding
+  where
+    showPathspec :: Text -> String
+    showPathspec pathspec =
+      "  "
+        <> show pathspec
+        <> " (write it as "
+        <> show (withExclude pathspec)
+        <> ")"
+    withExclude :: Text -> Text
+    withExclude pathspec
+      | Just rest <- T.stripPrefix ":(" pathspec = ":(exclude," <> rest
+      | Just rest <- T.stripPrefix ":" pathspec = ":!" <> rest
+      | otherwise = ":(exclude)" <> pathspec
+
+isExcludingPathspec :: Text -> Bool
+isExcludingPathspec pathspec
+  | Just rest <- T.stripPrefix ":(" pathspec =
+      elem "exclude" . T.splitOn "," $ T.takeWhile (/= ')') rest --
+  | Just rest <- T.stripPrefix ":" pathspec =
+      T.any (`elem` ['!', '^']) $ T.takeWhile (`elem` ['!', '^', '/']) rest --
+  | otherwise = False
 
 gitLsFiles :: OsPath -> [Text] -> IO LByteString
 gitLsFiles outDir pathspecs = do
