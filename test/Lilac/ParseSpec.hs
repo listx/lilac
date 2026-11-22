@@ -2843,6 +2843,11 @@ spec = do
         figureNumber = 3
       }
 
+  shouldFailWithMessage
+    "0011-figures-no-type"
+    "a figure needs a \"#+type: figure\" line above its image, along with its other lines such as \"#+caption:\""
+    22
+
   shouldParseWithState
     "0012-tables-and-prose"
     ( nilOrgDoc

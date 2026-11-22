@@ -15590,8 +15590,13 @@ figureParser = do
         )
   metaKVs <- metaParser -- (ref:f:figureParser-metadata)
   pState' <- get
-  when (lookup "type" metaKVs /= Just "figure")
-    $ fail "type must be 'figure'"
+  case lookup "type" metaKVs of -- (ref:f:figureParser-type)
+    Just "figure" -> pure ()
+    Nothing ->
+      fail
+        $ "a figure needs a \"#+type: figure\" line above its image,"
+        <> " along with its other lines such as \"#+caption:\""
+    Just _ -> fail "type must be 'figure'"
   (caption, pStateNew) <- case lookup "caption" metaKVs of -- (ref:f:figureParser-caption)
     Nothing -> pure (Prose [], pState')
     Just s -> case MP.runParser (runStateT captionParser pState') "" s of
@@ -15639,6 +15644,28 @@ optional caption [[(f:figureParser-caption)]], and then the link to the image
 [[(f:figureParser-link)]]. For simplicity, we don't allow figures inside list items.
 For the link target itself, we check that it's pointing to a file (instead of
 accepting just any link) [[(f:figureParser-file-link-requirement)]].
+
+The metadata must have a ~#+type: figure~ line [[(f:figureParser-type)]], as
+described for the ~type~ key above. In Orgmode, an image with a ~#+caption:~
+before it is a figure, without any other line. So someone who comes from Orgmode
+leaves out ~#+type: figure~. An error like ~type must be 'figure'~ would not say
+that the line is missing, so our error says what to add. See
+[[ti:0011-figures-no-type]].
+
+#+name: ti:0011-figures-no-type
+#+header: :tangle test/Lilac/ParseSpec/0011-figures-no-type
+#+begin_src org
+,#+caption: A caption.
+[[file:a.png]]
+#+end_src
+
+#+name: t:0011-figures-no-type
+#+begin_src haskell
+shouldFailWithMessage
+  "0011-figures-no-type"
+  "a figure needs a \"#+type: figure\" line above its image, along with its other lines such as \"#+caption:\""
+  22
+#+end_src
 
 It's important that we expect the end of the cell [[(f:figureParser-endOfCell)]]
 [[(f:figureParser-endOfCell-definition)]], because otherwise we'll end up parsing
@@ -17977,6 +18004,7 @@ Below are all of the individual test cases.
 <<t:0010-inline-math-heading>>
 <<t:0010-inline-math-lines>>
 <<t:0011-figures-and-blocks>>
+<<t:0011-figures-no-type>>
 <<t:0012-tables-and-prose>>
 <<t:0012-table-on-list-head-line>>
 <<t:0012-tables-inside-lists>>

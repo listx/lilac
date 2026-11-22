@@ -2594,8 +2594,13 @@ figureParser = do
         )
   metaKVs <- metaParser --
   pState' <- get
-  when (lookup "type" metaKVs /= Just "figure")
-    $ fail "type must be 'figure'"
+  case lookup "type" metaKVs of --
+    Just "figure" -> pure ()
+    Nothing ->
+      fail
+        $ "a figure needs a \"#+type: figure\" line above its image,"
+        <> " along with its other lines such as \"#+caption:\""
+    Just _ -> fail "type must be 'figure'"
   (caption, pStateNew) <- case lookup "caption" metaKVs of --
     Nothing -> pure (Prose [], pState')
     Just s -> case MP.runParser (runStateT captionParser pState') "" s of
