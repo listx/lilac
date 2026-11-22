@@ -264,9 +264,11 @@ A fifth audit, of whole projects, came next. Its findings are under
 findings are under [[id:0dd3bf82-bdff-42a2-8127-2b33c6a5c10d][Audit of the pages in a browser]]. A seventh audit, of the
 command line, the first steps of a new user, and printing, came next. Its
 findings are under [[id:134e68a1-bc5c-41b3-bd34-17e5ab079193][Audit of the command line, first steps, and printing]]. An
-eighth audit, of tangling, linting, and project configuration, came last. Its
-findings are under [[id:1f377fe5-3939-4ac1-be1d-48bc3871386e][Audit of tangling, linting, and project configuration]], at
-the end of this section.
+eighth audit, of tangling, linting, and project configuration, came next. Its
+findings are under [[id:1f377fe5-3939-4ac1-be1d-48bc3871386e][Audit of tangling, linting, and project configuration]]. A
+ninth audit, of names, paths, and links in the woven pages, came last. Its
+findings are under [[id:88b3aa26-acb6-450f-afec-4e46d52197f6][Audit of names, paths, and links in the woven pages]], at the
+end of this section.
 
 ** Wrong output
 
@@ -987,3 +989,89 @@ type, where ~homepage~ is a ~Maybe N.URI~. But ~homepage~, ~version~, and
 with ~missing key: version in <top-level>~, which is clear, but nothing tells an
 author beforehand. Point at the settings from the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]], and say there
 which ones are required.
+
+** Audit of names, paths, and links in the woven pages
+:PROPERTIES:
+:ID:       88b3aa26-acb6-450f-afec-4e46d52197f6
+:END:
+
+We did this audit on 2026-11-22, after we fixed all of the items above.
+~make tangle~, ~make test~ (364 examples), and ~make lint~ all pass.
+
+The earlier audits wove documents with ordinary names and text. This one wove
+documents with text that HTML gives a meaning to (~<script>~, quotes, ~&~) in
+every place where text can go: the title, the author, prose, headings, the
+names of blocks, footnotes, and tables, captions, glossary terms, code, and
+equations. It also wove documents and files whose names have spaces, ~#~, ~?~,
+~%~, or letters outside of ASCII, and links to web pages whose addresses have
+such characters. We checked the pages with the Nu HTML Checker (~vnu~), and read
+~lilac serve~ for how it finds the file of a request. Much of it already works.
+All of this text is escaped, and the ~id~ of every element is made of safe
+characters. ~lilac serve~ decodes the path of a request and keeps it inside the
+site. An Org file that is not UTF-8 fails with a message that says so. We
+reproduced every item below with a ~lilac~ built from the commit that fixed the
+last of the items above. The items come
+roughly in order of severity.
+
+*** TODO parse: end code and verbatim text at the end of a paragraph
+
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that every style must be turned off by the end of the
+paragraph, heading, or table cell. That holds for bold, italic, and underline,
+but code (~\~~) and verbatim text (~=~) go on until the next marker of the same
+kind, however far away it is. So a stray marker takes in everything up to the
+next one: other paragraphs, headings, and blocks, which are then woven as code
+inside one paragraph. Two equals signs are enough, as in ~Set x=1 first.~ and,
+further down, ~Then y=2.~. A root block between them is not tangled, and nothing
+says so. When this leaves the markers after it with one too many, the error
+points at a marker further down in the document that is written correctly, and
+not at the stray one. Also, a stray marker in a heading takes in the paragraph
+after the heading too. Stop
+code and verbatim text where the other styles stop.
+
+*** TODO weave: percent-encode the paths of files and documents in links
+
+We put the path of a file in a link, or of the image of a figure, into the
+~href~ or ~src~ with only some characters percent-encoded. We put the paths of
+the pages of documents (in links, backlinks, and the site contents) there with
+none. So a ~#~ or a ~?~ in the name of a file ends the path. A link to the
+document ~c#.org~ goes to ~/c#.html~, which the browser takes as the page ~/c~.
+The link ~[[file:c#.txt]]~ and the figure ~[[file:c#.png]]~ are broken in the
+same way. A
+space, as in ~my notes.org~, works in browsers, but ~vnu~ reports every such link
+as an error. Percent-encode every character of a path that a URL doesn't allow
+as it is.
+
+*** TODO parse: percent-encode the characters of a web link that a URL doesn't allow
+
+A web link in brackets, such as ~[[https://de.wikipedia.org/wiki/Bücher][Bücher]]~,
+fails to compile when its target has a character that a URL doesn't allow as it
+is: a letter outside of ASCII, or ~{~, ~}~, ~|~, ~^~, ~`~, ~"~, ~<~, ~>~, or ~\\~.
+So does a ~%~ that doesn't start a percent-encoded byte. The error is ~unexpected
+'['~ at the start of the link, which doesn't say what is wrong. Orgmode and
+browsers accept these links, and Lilac already percent-encodes a space in a
+link. Percent-encode the other characters in the same way, and give a clear error
+for a target that is still not a URL after that.
+
+*** TODO weave: weave the markup in the title of a document
+
+We weave the title as it was written, so ~#+title: The \~lilac\~ tool~ shows its
+tildes at the top of the page, in the tab of the browser, in the site contents,
+and in every link to the document without a description. Orgmode exports the
+markup of a title. Weave it too, and use the text without markup where HTML
+allows no markup, as in the ~<title>~ of the page.
+
+*** TODO weave: name a document without a title by its file name
+
+A document without a ~#+title~ is named ~n.org~ (its file name) in the site
+contents, but ~Untitled~ in the tab of the browser, and a link to it without a
+description shows its ID, such as ~id:2e1f3a52-7d7e-4d8e-9c55-2f0c7f5d1a02~. Name
+it by its file name in all three places.
+
+*** TODO weave: say what language a page is in
+
+The ~<html>~ element of a page has no ~lang~ attribute, so ~vnu~ warns about every
+page, and a screen reader has to guess which language to read the page in. The
+Web Content Accessibility Guidelines require a page to give its language, even
+at their lowest level. Orgmode takes the language from ~#+language:~, and uses
+English when there is none. Do
+the same.
