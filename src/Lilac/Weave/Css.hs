@@ -485,9 +485,12 @@ defaultCss = do
         height (rem 1)
         margin 0 (rem (-0.2)) 0 0
 
-  a ? do
+  button ? do
     ".button-popup-backlinks" & do
+      "font" -: "inherit"
       fontSize (em 0.9)
+      "color" -: "inherit"
+      "padding" -: "0"
       borderStyle none
       background (none :: Color)
       "cursor" -: "pointer"

@@ -61,7 +61,13 @@
 
 (defn- close-popup! [popup active-trigger-atom]
   (.remove (.-classList popup) "active")
+  (when-let [trigger @active-trigger-atom]
+    (.setAttribute trigger "aria-expanded" "false"))
   (reset! active-trigger-atom nil))
+
+(defn- focus-first-link! [popup]
+  (when-let [a (.querySelector popup "a")]
+    (.focus a #js {:preventScroll true})))
 
 (defn- extract-id [href]
   (when href
@@ -87,6 +93,7 @@
 
     (position-popup! popup x y)
 
+    (.setAttribute trigger "aria-expanded" "true")
     (reset! active-trigger-atom trigger)))
 
 (defn init []
@@ -95,6 +102,12 @@
         close! #(close-popup! popup active-trigger)]
 
     (.addEventListener js/window "scroll" close! #js {:passive true})
+
+    (.addEventListener js/document "keydown" ;
+      (fn [e]
+        (when-let [trigger (and (= (.-key e) "Escape") @active-trigger)]
+          (close!)
+          (.focus trigger #js {:preventScroll true}))))
 
     (.addEventListener js/document "click"
       (fn [e]
@@ -120,9 +133,17 @@
 
             ;; Open popup if clicking on an inactive trigger.
             trigger
-            (do (.preventDefault e)
-                (.stopPropagation e)
-                (open-popup! popup trigger (.-clientX e) (.-clientY e) active-trigger))
+            (let [by-keyboard? (zero? (.-detail e)) ;
+                  rect (.getBoundingClientRect trigger)]
+              (.preventDefault e)
+              (.stopPropagation e)
+              (open-popup! popup
+                           trigger
+                           (if by-keyboard? (.-left rect) (.-clientX e))
+                           (if by-keyboard? (.-bottom rect) (.-clientY e))
+                           active-trigger)
+              (when by-keyboard?
+                (focus-first-link! popup)))
 
             ;; Close popup if clicking anywhere outside.
             (and (.-parentNode popup) (not is-inside-popup?))

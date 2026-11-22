@@ -1203,7 +1203,13 @@ that clicking on one of these generates a popup based on the ~data-backlinks~
 
 (defn- close-popup! [popup active-trigger-atom]
   (.remove (.-classList popup) "active")
+  (when-let [trigger @active-trigger-atom]
+    (.setAttribute trigger "aria-expanded" "false"))
   (reset! active-trigger-atom nil))
+
+(defn- focus-first-link! [popup]
+  (when-let [a (.querySelector popup "a")]
+    (.focus a #js {:preventScroll true})))
 
 (defn- extract-id [href]
   (when href
@@ -1229,6 +1235,7 @@ that clicking on one of these generates a popup based on the ~data-backlinks~
 
     (position-popup! popup x y)
 
+    (.setAttribute trigger "aria-expanded" "true")
     (reset! active-trigger-atom trigger)))
 
 (defn init []
@@ -1237,6 +1244,12 @@ that clicking on one of these generates a popup based on the ~data-backlinks~
         close! #(close-popup! popup active-trigger)]
 
     (.addEventListener js/window "scroll" close! #js {:passive true})
+
+    (.addEventListener js/document "keydown" ; (ref:ns:lilac.precise-backlinks-escape)
+      (fn [e]
+        (when-let [trigger (and (= (.-key e) "Escape") @active-trigger)]
+          (close!)
+          (.focus trigger #js {:preventScroll true}))))
 
     (.addEventListener js/document "click"
       (fn [e]
@@ -1262,14 +1275,33 @@ that clicking on one of these generates a popup based on the ~data-backlinks~
 
             ;; Open popup if clicking on an inactive trigger.
             trigger
-            (do (.preventDefault e)
-                (.stopPropagation e)
-                (open-popup! popup trigger (.-clientX e) (.-clientY e) active-trigger))
+            (let [by-keyboard? (zero? (.-detail e)) ; (ref:ns:lilac.precise-backlinks-by-keyboard)
+                  rect (.getBoundingClientRect trigger)]
+              (.preventDefault e)
+              (.stopPropagation e)
+              (open-popup! popup
+                           trigger
+                           (if by-keyboard? (.-left rect) (.-clientX e))
+                           (if by-keyboard? (.-bottom rect) (.-clientY e))
+                           active-trigger)
+              (when by-keyboard?
+                (focus-first-link! popup)))
 
             ;; Close popup if clicking anywhere outside.
             (and (.-parentNode popup) (not is-inside-popup?))
             (close!)))))))
 #+end_src
+
+The trigger is a ~<button>~ (see
+[[id:36a3a700-a7f7-4770-a99c-2de26f43eb5c::f:embedPreciseBacklinks][f:embedPreciseBacklinks]]), so the keyboard can reach it, and Enter or Space
+on it gives the same ~click~ event as the mouse. Such a click has no position
+of the mouse [[(ns:lilac.precise-backlinks-by-keyboard)]]. We can tell by its
+~detail~, the number of clicks, which is 0. So we put the popup below the
+trigger instead. We also move the focus to the first link in it. The popup comes
+last in the page, so otherwise Tab would have to go through the whole rest of
+the page to get there. Escape closes the popup, and gives the focus back to
+the trigger [[(ns:lilac.precise-backlinks-escape)]]. The trigger says whether
+the popup is open with ~aria-expanded~, for screen readers.
 
 [[(ns:lilac.precise-backlinks-popup-backlinks-active)]] sets a single
 ~popup-backlinks-active~ ID for the currently activated popup (there can be only 1

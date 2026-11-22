@@ -2457,7 +2457,10 @@ weaveBacklink archive (externalGCIs@(externalGCI : _), internalGCI) = do
 embedPreciseBacklinks :: WeaveConf -> LinkTarget -> HtmlWeaver ()
 embedPreciseBacklinks weaveConf linkTarget = do
   let attrsBacklinkPopup =
-        [ class_ "button-popup-backlinks",
+        [ type_ "button",
+          class_ "button-popup-backlinks",
+          makeAttributes "aria-label" "Links to this line", --
+          makeAttributes "aria-expanded" "false",
           data_ "backlinks" backlinksJSON
         ]
       backlinksJSON = TE.decodeUtf8 . LBS.toStrict $ encode backlinks
@@ -2465,7 +2468,7 @@ embedPreciseBacklinks weaveConf linkTarget = do
       backlinks =
         map (renderPreciseBacklink weaveConf)
           $ lookupDefault [] linkTarget weaveConf.archive.preciseBacklinks
-  a_ attrsBacklinkPopup "←" --
+  button_ attrsBacklinkPopup "←" --
 
 renderPreciseBacklink :: WeaveConf -> (Maybe GCI, GCI, Int) -> (Text, Text)
 renderPreciseBacklink weaveConf (maybeHeadingGci, cellGci, linkNumber) =

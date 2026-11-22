@@ -3176,9 +3176,12 @@ that they could be used for the contents of a popup when clicked on
 
 #+name: css:precise-backlinks
 #+begin_src haskell
-a ? do
+button ? do
   ".button-popup-backlinks" & do
+    "font" -: "inherit"
     fontSize (em 0.9)
+    "color" -: "inherit"
+    "padding" -: "0"
     borderStyle none
     background (none :: Color)
     "cursor" -: "pointer"
@@ -8242,7 +8245,10 @@ interpreted by the frontend.
 embedPreciseBacklinks :: WeaveConf -> LinkTarget -> HtmlWeaver ()
 embedPreciseBacklinks weaveConf linkTarget = do
   let attrsBacklinkPopup =
-        [ class_ "button-popup-backlinks",
+        [ type_ "button",
+          class_ "button-popup-backlinks",
+          makeAttributes "aria-label" "Links to this line", -- (ref:f:embedPreciseBacklinks-aria-label)
+          makeAttributes "aria-expanded" "false",
           data_ "backlinks" backlinksJSON
         ]
       backlinksJSON = TE.decodeUtf8 . LBS.toStrict $ encode backlinks
@@ -8250,8 +8256,15 @@ embedPreciseBacklinks weaveConf linkTarget = do
       backlinks =
         map (renderPreciseBacklink weaveConf)
           $ lookupDefault [] linkTarget weaveConf.archive.preciseBacklinks
-  a_ attrsBacklinkPopup "←" -- (ref:f:weaveLink-precise-backlinks-popup)
+  button_ attrsBacklinkPopup "←" -- (ref:f:weaveLink-precise-backlinks-popup)
 #+end_src
+
+The ~←~ opens a popup with the links to the line (see
+[[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::ns:lilac.precise-backlinks][ns:lilac.precise-backlinks]]), so it is a ~<button>~, which the keyboard can
+reach. An ~<a>~ without an ~href~ would not do, because it can't get the focus. An
+arrow means nothing to a screen reader, so the button gets a name
+[[(f:embedPreciseBacklinks-aria-label)]], and it starts out closed
+(~aria-expanded~ is ~false~).
 
 [[f:renderPreciseBacklink]] is the main workhorse. Its main job is to figure out the
 exact link anchor and link display name of the precise backlink. It knows how to
