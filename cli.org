@@ -2420,6 +2420,11 @@ org_files := $(shell find . -path ./site -prune -o -path ./vendor -prune \
 
 obj_files = $(org_files:%.org=%.lobj)
 
+image_files := $(shell find . -path ./site -prune -o -path ./vendor -prune \
+	-o -path './.*' -prune -o -type f \( -name '*.png' -o -name '*.jpg' \
+	-o -name '*.jpeg' -o -name '*.gif' -o -name '*.svg' -o -name '*.webp' \) \
+	-print)
+
 archive_file = hello-world.larc
 
 all: tangle weave lint
@@ -2436,7 +2441,7 @@ tangle: $(archive_file)
 	$(LILAC) tangle $< --out-dir .
 	touch tangle
 
-weave: $(archive_file) tangle
+weave: $(archive_file) tangle $(image_files)
 	$(LILAC) weave $< --out-dir site --write-css --write-js
 	rm -rf site/vendor
 	if [ -d vendor ]; then cp -r vendor site; fi
@@ -2465,6 +2470,12 @@ archive~ reads it. The ~weave~ and ~lint~ rules read it too, so they depend on
 ~tangle~, which writes it. If you set ~bibliography~ or ~citationStyle~ in ~Lilac.toml~, add
 those files to the prerequisites of the archive too, because ~lilac archive~ reads
 them and stores what it finds in the archive.
+
+~lilac weave~ copies the image of each figure into ~site~, so ~weave~ depends on
+the ~image_files~, the images in the project (found the same way as the
+~org_files~). Otherwise a changed image would leave ~make~ with nothing to do, and
+~site~ would keep the old copy. If a figure of yours shows a file of another kind,
+add a ~-name~ for it.
 
 ,** Adding a document
 
