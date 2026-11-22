@@ -266,9 +266,11 @@ command line, the first steps of a new user, and printing, came next. Its
 findings are under [[id:134e68a1-bc5c-41b3-bd34-17e5ab079193][Audit of the command line, first steps, and printing]]. An
 eighth audit, of tangling, linting, and project configuration, came next. Its
 findings are under [[id:1f377fe5-3939-4ac1-be1d-48bc3871386e][Audit of tangling, linting, and project configuration]]. A
-ninth audit, of names, paths, and links in the woven pages, came last. Its
-findings are under [[id:88b3aa26-acb6-450f-afec-4e46d52197f6][Audit of names, paths, and links in the woven pages]], at the
-end of this section.
+ninth audit, of names, paths, and links in the woven pages, came next. Its
+findings are under [[id:88b3aa26-acb6-450f-afec-4e46d52197f6][Audit of names, paths, and links in the woven pages]]. A tenth
+audit, of Noweb references, line labels, and the names of blocks, came last. Its
+findings are under [[id:180b617b-07a7-421a-80e1-891f0a7ae1fc][Audit of Noweb references, line labels, and the names of
+blocks]], at the end of this section.
 
 ** Wrong output
 
@@ -1087,3 +1089,81 @@ Web Content Accessibility Guidelines require a page to give its language, even
 at their lowest level. Orgmode takes the language from ~#+language:~, and uses
 English when there is none. Do
 the same.
+
+** Audit of Noweb references, line labels, and the names of blocks
+:PROPERTIES:
+:ID:       180b617b-07a7-421a-80e1-891f0a7ae1fc
+:END:
+
+We did this audit on 2026-11-22, after we fixed all of the items above.
+~make tangle~, ~make test~ (382 examples), and ~make lint~ all pass.
+
+The earlier audits used Noweb references and line labels in their documents, but
+didn't try them in the ways that a larger project does: references to blocks of
+other documents (by the ID of the document and by the ID of a heading), blocks
+used more than once, links to the lines of blocks in other documents, and names
+and IDs typed with a small mistake. This one did, and also read
+[[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba][Tangling algorithm]] and the parts of [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7][weave.org]] that weave the links in a
+block. Much of it already works. Prefixes (of spaces, tabs, or other
+characters), empty blocks, blocks that end with an empty line, several line
+labels on one line, cycles, ~:noweb~ values from Orgmode, a reference to a
+table, and ~<< b >>~ (which Orgmode doesn't take as a reference either) all
+tangle or fail as they should. We reproduced every item below with a ~lilac~
+built from the commit that fixed the last of the items above. The items come roughly in order of severity.
+
+*** TODO weave: give each link in a block an ID of its own
+
+~lilac weave~ fails with ~Found HTML ids used by more than one element (this is a
+bug in Lilac)~ for a block that uses two blocks of the same name from two other
+documents, such as
+
+#+header: :noweb off
+#+begin_src txt
+<<id:f1111111-1111-4111-8111-111111111111::shared>>
+<<id:f2111111-1111-4111-8111-111111111111::shared>>
+#+end_src
+
+This is because we make the ID of a link in a block out of the anchors of the
+two blocks, and the anchor of a block has no part that names its document. A
+block that uses a block of its own document and a block of the same name in
+another document fails in the same way. So does a block that uses the same
+block twice, once by the ID of its document and once by the ID of its heading.
+This is because we count the links by how they are written, and not by the
+block that they lead to.
+Name the document of the block in the ID when it is in another document, and
+count the links by the block that they lead to.
+
+*** TODO parse: fail for an ID link whose ID is not a UUID
+
+A link or Noweb reference with an ID that is not a UUID, such as one with a
+digit missing (~<<id:c111111-1111-4111-8111-111111111111::b>>~), becomes a
+reference to a block of this document whose name is ~id:c111111-...::b~. So the
+error is ~Found Noweb references to blocks that don't exist~, and it shows
+~id:<the ID of this document>::id:c111111-...::b~. Neither says that the ID is
+wrong, and the hint for an ID that no document has doesn't show. The ~:ID:~ of a
+document or heading that is not a UUID already fails with ~is not a UUID~. Do the
+same for links, and point at the ID.
+
+*** TODO parse: trim the spaces at the end of keywords and properties
+
+The value of a keyword such as ~#+name:~ is the rest of its line, with the spaces
+at its end. So ~#+name: b~ with a space after it (which an editor may not show)
+names the block ~b~ with a space, and ~<<b>>~ fails with ~Found Noweb references
+to blocks that don't exist~, though the page shows a block named ~b~. A link
+~[[b]]~ fails with ~Found broken links~, and so do links to a table or figure
+named this way. ~#+bibliography: bib.json~ with a space after it fails with
+~could not read "./bib.json "~, and ~#+language: de~ puts the space into the
+~lang~ of the page. The ~:ID:~ property of a drawer fails with ~is not a UUID~
+when it has a space after it. Orgmode trims all of these. For the audit before
+the one above, we made Lilac trim the values of block headers. Trim these too.
+
+*** TODO weave: name a root block by its tangle path
+
+A block without a name is called ~Anonymous Block Cell 1~ in the "Used by" list
+of the blocks that it uses, and in the text of a link to one of its lines from
+another document (~Anonymous Block Cell 0 → 1~). The number is the position of
+the block among the elements of the document, which a reader can't see anywhere.
+Most root blocks have no name, as in the ~index.org~ of ~lilac init~, so this is
+what a reader of such a project sees for most of them. The page already shows the
+tangle path of a root block above it (~🎯 out/main.py~). Name it by its tangle
+path in these places too.
