@@ -925,9 +925,7 @@ styledTextParser = do
 
 textParser :: StyleMask -> OrgParser Text
 textParser styleMask
-  | isVerbatim styleMask || isCode styleMask = do
-      t <- verbatimCodeParser styleMask
-      pure $ T.map newlineToSpace t --
+  | isVerbatim styleMask || isCode styleMask = verbatimCodeParser styleMask
   | otherwise = do
       o <- MP.getOffset
       word <-
@@ -958,7 +956,6 @@ textParser styleMask
           | otherwise -> pure ()
       pure word
   where
-    newlineToSpace c = if c == '\n' then ' ' else c
     normalChars :: OrgParser Text
     normalChars = do
       c <- normalChar
@@ -1085,6 +1082,7 @@ verbatimCodeParser styleMask = do
           | isCode styleMask && c `elem` ['~', '\\'] -> pure $ T.singleton c
           | otherwise -> pure $ "\\" <> T.singleton c
     isNotClosingOrEscape c
+      | c == '\n' = False --
       | isVerbatim styleMask = c /= '=' && c /= '\\'
       | otherwise = c /= '~' && c /= '\\'
 

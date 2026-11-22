@@ -881,6 +881,30 @@ spec = do
       ]
       []
 
+  shouldFailWithMessage
+    "0005-styled-strings-verbatim-paragraphs"
+    "this \"=\" turns on a style that is not turned off again; write \"\\=\" for a plain \"=\""
+    5
+
+  shouldFailWithMessage
+    "0005-styled-strings-code-heading"
+    "this \"~\" turns on a style that is not turned off again; write \"\\~\" for a plain \"~\""
+    10
+
+  shouldParseWith
+    "0005-styled-strings-code-lines"
+    $ nilOrgDoc
+      [ CParagraph
+          $ Prose
+            [ ptext "One " [],
+              ptext "two three" [Code],
+              ptext " " [],
+              ptext "four five" [Verbatim],
+              ptext "." []
+            ]
+      ]
+      []
+
   shouldParseWith
     "0006-links-inside-parentheses"
     $ nilOrgDoc

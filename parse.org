@@ -2762,9 +2762,7 @@ input.
 #+begin_src haskell
 textParser :: StyleMask -> OrgParser Text
 textParser styleMask
-  | isVerbatim styleMask || isCode styleMask = do
-      t <- verbatimCodeParser styleMask
-      pure $ T.map newlineToSpace t -- (ref:call-newlineToSpace)
+  | isVerbatim styleMask || isCode styleMask = verbatimCodeParser styleMask
   | otherwise = do
       o <- MP.getOffset
       word <-
@@ -2795,7 +2793,6 @@ textParser styleMask
           | otherwise -> pure ()
       pure word
   where
-    newlineToSpace c = if c == '\n' then ' ' else c
     normalChars :: OrgParser Text
     normalChars = do
       c <- normalChar
@@ -2907,13 +2904,6 @@ shouldFailWithMessage
   3
 #+end_src
 
-For the verbatim and code styles, we replace newlines with spaces with calls to
-~newlineToSpace~ [[(call-newlineToSpace)]], because in practice newlines can get
-inserted only because we're wrapping the source text (in Org mode) at 80
-columns. If the user wants to put in a piece of multiline text with specific
-newlines, they should just use a source block instead of an inline verbatim
-or code style.
-
 The verbatim and code styles rely on [[f:verbatimCodeParser]] to parse text inside
 those styles. We support escaping the closing style marker with a backslash ~\\~,
 because this is the only way to allow using the styles with the closing markers.
@@ -2974,8 +2964,93 @@ verbatimCodeParser styleMask = do
           | isCode styleMask && c `elem` ['~', '\\'] -> pure $ T.singleton c
           | otherwise -> pure $ "\\" <> T.singleton c
     isNotClosingOrEscape c
+      | c == '\n' = False -- (ref:verbatimCodeParser-newline)
       | isVerbatim styleMask = c /= '=' && c /= '\\'
       | otherwise = c /= '~' && c /= '\\'
+#+end_src
+
+Code and verbatim text stop at the end of a line [[(verbatimCodeParser-newline)]],
+as all other text does, so that the space consumer of the [[f:proseParser]] decides
+whether they can go on in the next line. In a paragraph, the
+[[f:proseSpaceConsumer]] reads the newline and the indentation of the next line as
+a single space, as for any other style. In practice, these newlines are only
+there because the source text is wrapped at 80 columns. If you want a piece of
+text with specific newlines, use a source block instead of an inline verbatim or
+code style. But the [[f:proseSpaceConsumer]] stops at the end of the paragraph,
+before a comment line, and before the end of a rich block. The space consumers
+of a heading or a table cell don't read newlines at all.
+So a code or verbatim style that is never turned off fails at the end of its
+paragraph, heading, or table cell, with an error from
+[[f:failIfLeftoverActiveStyles]] that points at its marker.
+
+You may think that this parser could read everything up to the next closing
+marker, newlines and all. But then a stray marker, as in ~x=1~, would turn
+everything up to the next ~=~ in the document into verbatim text, however far
+away it is. That includes other paragraphs, headings, and even blocks, which
+would then be neither woven as blocks nor tangled. And when no marker comes to
+close it, the error would point at the last marker of the document instead of
+the stray one. See [[ti:0005-styled-strings-verbatim-paragraphs]],
+[[ti:0005-styled-strings-code-heading]], and [[ti:0005-styled-strings-code-lines]].
+
+#+name: ti:0005-styled-strings-verbatim-paragraphs
+#+header: :tangle test/Lilac/ParseSpec/0005-styled-strings-verbatim-paragraphs
+#+begin_src org
+Set x=1 first.
+
+,#+begin_src sh
+echo hi
+,#+end_src
+
+Then y=2.
+#+end_src
+
+#+name: t:0005-styled-strings-verbatim-paragraphs
+#+begin_src haskell
+shouldFailWithMessage
+  "0005-styled-strings-verbatim-paragraphs"
+  "this \"=\" turns on a style that is not turned off again; write \"\\=\" for a plain \"=\""
+  5
+#+end_src
+
+#+name: ti:0005-styled-strings-code-heading
+#+header: :tangle test/Lilac/ParseSpec/0005-styled-strings-code-heading
+#+begin_src org
+,* Heading ~x
+
+Body ~y.
+#+end_src
+
+#+name: t:0005-styled-strings-code-heading
+#+begin_src haskell
+shouldFailWithMessage
+  "0005-styled-strings-code-heading"
+  "this \"~\" turns on a style that is not turned off again; write \"\\~\" for a plain \"~\""
+  10
+#+end_src
+
+#+name: ti:0005-styled-strings-code-lines
+#+header: :tangle test/Lilac/ParseSpec/0005-styled-strings-code-lines
+#+begin_src org
+One ~two
+three~ =four
+five=.
+#+end_src
+
+#+name: t:0005-styled-strings-code-lines
+#+begin_src haskell
+shouldParseWith
+  "0005-styled-strings-code-lines"
+  $ nilOrgDoc
+    [ CParagraph
+        $ Prose
+          [ ptext "One " [],
+            ptext "two three" [Code],
+            ptext " " [],
+            ptext "four five" [Verbatim],
+            ptext "." []
+          ]
+    ]
+    []
 #+end_src
 
 Back to [[f:textParser]]. We take special care to escape style markers with
@@ -17076,6 +17151,9 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-verbatim>>
 <<t:0005-styled-strings-escaping>>
 <<t:0005-styled-strings-escaping-backslash-space>>
+<<t:0005-styled-strings-verbatim-paragraphs>>
+<<t:0005-styled-strings-code-heading>>
+<<t:0005-styled-strings-code-lines>>
 <<t:0006-links-inside-parentheses>>
 <<t:0006-links-nonlink>>
 <<t:0006-links-slashSeparatedWords>>
