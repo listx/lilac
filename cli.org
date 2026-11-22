@@ -1361,6 +1361,12 @@ objects in all archives, as ~tangledFiles~ [[(f:lilacLint-tangledFiles)]]. It co
 this to the list of tracked files, which are obtained by asking Git via
 [[f:gitLsFiles]]. The final diff is displayed with [[f:diffSorted]].
 
+We only count each tangle path once [[(f:lilacLint-ordNub)]]. Otherwise, an archive
+that is named twice, as in ~lilac lint a.larc ./a.larc~, would give each of its
+tangle paths twice. [[f:diffSorted]] would match only one of the two with the file
+that Git tracks, so ~lilac lint~ would report every tangled file as not tracked. We compare
+sets of paths, so a path that comes from two archives is fine too.
+
 #+name: f:lilacLint
 #+begin_src haskell
 lilacLint :: GlobalOpts -> LintOpts -> IO ()
@@ -1379,7 +1385,7 @@ lilacLint globalOpts lintOpts = do
     lintArchives inputPaths trackedFiles = do
       -- (ref:f:lilacLint-tangledFiles)
       tangledFiles <-
-        sort . concat <$> mapM getTangledPathsFromArchive inputPaths
+        sort . ordNub . concat <$> mapM getTangledPathsFromArchive inputPaths -- (ref:f:lilacLint-ordNub)
       let diff = diffSorted tangledFiles trackedFiles
       when (not $ null diff) $ do
         putStrLn "Tangled files and tracked files do not match."
@@ -3508,6 +3514,7 @@ describe "lilac lint" $ do
       "git"
       ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes", ".git-orderfile"]
     runInOk dir "lilac" ["lint", "hello-world.larc"]
+    runInOk dir "lilac" ["lint", "hello-world.larc", "./hello-world.larc"]
   it "checks the tangle paths against the files in --out-dir" $ \dir -> do
     runInOk dir "git" ["init", "--quiet"]
     runInOk

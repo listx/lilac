@@ -235,6 +235,7 @@ spec = around withProject $ do
         "git"
         ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes", ".git-orderfile"]
       runInOk dir "lilac" ["lint", "hello-world.larc"]
+      runInOk dir "lilac" ["lint", "hello-world.larc", "./hello-world.larc"]
     it "checks the tangle paths against the files in --out-dir" $ \dir -> do
       runInOk dir "git" ["init", "--quiet"]
       runInOk

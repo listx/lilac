@@ -1099,7 +1099,7 @@ lilacLint globalOpts lintOpts = do
     lintArchives inputPaths trackedFiles = do
       --
       tangledFiles <-
-        sort . concat <$> mapM getTangledPathsFromArchive inputPaths
+        sort . ordNub . concat <$> mapM getTangledPathsFromArchive inputPaths --
       let diff = diffSorted tangledFiles trackedFiles
       when (not $ null diff) $ do
         putStrLn "Tangled files and tracked files do not match."
