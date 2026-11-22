@@ -4391,6 +4391,11 @@ spec = do
     "glossary term \"foo\" is not unique"
     22
 
+  shouldFailWithMessage
+    "0015-glossary-empty-term"
+    "this list item has no glossary term before its \"::\""
+    4
+
   shouldParseWith
     "0015-glossary-not-first-paragraph-in-item"
     OrgDoc

@@ -14868,6 +14868,9 @@ convertToGlossaryTerm prose offset =
             case pState.listLevels of
               (level : _) -> Just (term, level)
               [] -> Nothing
+      when (T.null term) $ do
+        MP.setOffset offset
+        fail "this list item has no glossary term before its \"::\"" -- (ref:f:convertToGlossaryTerm-empty-term)
       assertUniqueGlossaryTerm term offset -- (ref:f:convertToGlossaryTerm-assertUniqueGlossaryTerm)
       let expectingNonGlossaryTerm =
             (((.onlyGlossaryTerms) =<< (pState.listLevels !!? 0)) == Just False)
@@ -14902,6 +14905,29 @@ convertToGlossaryTerm prose offset =
 [[(dropWhitespacePToken)]] removes any whitespace token just before the ~::~
 delimiter. This is needed because otherwise the ~term~ string will end with
 trailing whitespace.
+
+A list item that starts with the ~::~, as in ~- :: some text~, has no term at all,
+and fails [[(f:convertToGlossaryTerm-empty-term)]]. The fold above only stops
+reading the term once it has a term that is not empty. So without this check,
+we would read everything after the ~::~ as more of the (empty) term, and then
+drop it. We would then weave the item as an empty term with an empty
+definition. Orgmode doesn't read such an item as a term at all, because it needs
+a space before the ~::~, and the space after the bullet doesn't count. See
+[[ti:0015-glossary-empty-term]].
+
+#+name: ti:0015-glossary-empty-term
+#+header: :tangle test/Lilac/ParseSpec/0015-glossary-empty-term
+#+begin_src org
+  - :: some text
+#+end_src
+
+#+name: t:0015-glossary-empty-term
+#+begin_src haskell
+shouldFailWithMessage
+  "0015-glossary-empty-term"
+  "this list item has no glossary term before its \"::\""
+  4
+#+end_src
 
 [[f:convertToGlossaryTerm]] just checks each ~PToken~ in ~prose~ if it looks like a
 glossary term delimiter via [[f:isGlossaryTermDelimiter]]
@@ -17880,6 +17906,7 @@ Below are all of the individual test cases.
 <<Text to Prose round trip>>
 <<Drop text chars from Prose>>
 <<t:0015-glossary-duplicate-term>>
+<<t:0015-glossary-empty-term>>
 <<t:0015-glossary-not-first-paragraph-in-item>>
 <<t:0015-glossary-bounds-individual>>
 <<t:0015-glossary-no-nesting>>

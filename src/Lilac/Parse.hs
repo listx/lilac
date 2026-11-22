@@ -2995,6 +2995,9 @@ convertToGlossaryTerm prose offset =
             case pState.listLevels of
               (level : _) -> Just (term, level)
               [] -> Nothing
+      when (T.null term) $ do
+        MP.setOffset offset
+        fail "this list item has no glossary term before its \"::\"" --
       assertUniqueGlossaryTerm term offset --
       let expectingNonGlossaryTerm =
             (((.onlyGlossaryTerms) =<< (pState.listLevels !!? 0)) == Just False)
