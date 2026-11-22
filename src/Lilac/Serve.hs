@@ -79,6 +79,7 @@ import System.FilePath
     makeRelative,
     splitDirectories,
     takeExtension,
+    takeFileName,
     (</>),
   )
 import System.IO (stderr)
@@ -193,7 +194,7 @@ fsWatcher dir fsChan activePaths shutdownMVar fsWatcherDone logLock verbose = do
           $ watchTree --
             mgr
             normalizedDir
-            isHtmlFsEvent
+            isSiteFsEvent
             --
             (debouncePerPath activePaths (signalFsEvent normalizedDir fsChan))
         logVerboseLn
@@ -206,10 +207,11 @@ fsWatcher dir fsChan activePaths shutdownMVar fsWatcherDone logLock verbose = do
         logVerboseLn logLock verbose "[fsWatcher] Received shutdown signal."
         logVerbose logLock verbose "[fsWatcher] Cleaning up resources... "
     --
-    isHtmlFsEvent e = case e of
-      Added {} -> takeExtension (eventPath e) == ".html"
-      Modified {} -> takeExtension (eventPath e) == ".html"
+    isSiteFsEvent e = case e of
+      Added {} -> notHidden $ eventPath e
+      Modified {} -> notHidden $ eventPath e
       _ -> False
+    notHidden path = not $ "." `T.isPrefixOf` T.pack (takeFileName path)
     signalFsEvent :: FilePath -> TChan FilePath -> Event -> IO ()
     signalFsEvent watchedDir chan event = do
       let relPath = makeRelative watchedDir $ eventPath event
@@ -312,7 +314,7 @@ handleClientConnection conn fsChan msg logLock verbose = do
 waitForMatch :: WS.Connection -> TChan FilePath -> Text -> MVar () -> Bool -> IO ()
 waitForMatch conn fsPathChan browserLocation logLock _verbose = do
   modifiedFile <- T.pack <$> atomically (readTChan fsPathChan) --
-  if (browserLocation == modifiedFile)
+  if browserLocation == modifiedFile || not (".html" `T.isSuffixOf` modifiedFile) --
     then do
       let announcement =
             "FS event detected, reloading "

@@ -107,6 +107,7 @@ import System.FilePath
     makeRelative,
     splitDirectories,
     takeExtension,
+    takeFileName,
     (</>),
   )
 import System.IO (stderr)
@@ -578,7 +579,7 @@ fsWatcher dir fsChan activePaths shutdownMVar fsWatcherDone logLock verbose = do
           $ watchTree -- (ref:f:fsWatcher-watchTree)
             mgr
             normalizedDir
-            isHtmlFsEvent
+            isSiteFsEvent
             -- (ref:f:fsWatcher-debounced-events)
             (debouncePerPath activePaths (signalFsEvent normalizedDir fsChan))
         logVerboseLn
@@ -590,11 +591,12 @@ fsWatcher dir fsChan activePaths shutdownMVar fsWatcherDone logLock verbose = do
         readMVar shutdownMVar -- (ref:f:fsWatcher-block-until-shutdown)
         logVerboseLn logLock verbose "[fsWatcher] Received shutdown signal."
         logVerbose logLock verbose "[fsWatcher] Cleaning up resources... "
-    -- (ref:f:fsWatcher-isHtmlFsEvent)
-    isHtmlFsEvent e = case e of
-      Added {} -> takeExtension (eventPath e) == ".html"
-      Modified {} -> takeExtension (eventPath e) == ".html"
+    -- (ref:f:fsWatcher-isSiteFsEvent)
+    isSiteFsEvent e = case e of
+      Added {} -> notHidden $ eventPath e
+      Modified {} -> notHidden $ eventPath e
       _ -> False
+    notHidden path = not $ "." `T.isPrefixOf` T.pack (takeFileName path)
     signalFsEvent :: FilePath -> TChan FilePath -> Event -> IO ()
     signalFsEvent watchedDir chan event = do
       let relPath = makeRelative watchedDir $ eventPath event
@@ -607,12 +609,20 @@ fsWatcher dir fsChan activePaths shutdownMVar fsWatcherDone logLock verbose = do
       atomically $ writeTChan chan relPath -- (ref:f:fsWatcher-writeTChan)
 #+end_src
 
-We only look for HTML file modification (or creation) events in ~isHtmlFsEvent~
-[[(f:fsWatcher-isHtmlFsEvent)]]. If this event is detected, we write the relative
-path of that HTML file to the shared ~TChan~ channel in ~signalFsEvent~
+We look for file modification (or creation) events in ~isSiteFsEvent~
+[[(f:fsWatcher-isSiteFsEvent)]], other than for hidden files (such as the
+temporary files of an editor). If such an event is detected, we write the
+relative path of that file to the shared ~TChan~ channel in ~signalFsEvent~
 [[(f:fsWatcher-writeTChan)]], and then other threads can listen to this event
 [[(f:waitForMatch-readTChan)]] to issue a reload request to the client over the
 WebSocket [[(f:waitForMatch-send-reload-request)]].
+
+A changed HTML file only reloads its own page. But any page can use any other
+file, such as the image of a figure or the CSS, so a change to such a file
+reloads every open page (see [[f:waitForMatch]]). You may think that we could only
+look for HTML files. But a new image of a figure doesn't change the HTML of its
+page, so the page would keep showing the old image until the reader reloads it
+by hand.
 
 It's important to block the thread inside ~withManager~, because if the thread
 finishes, the file watching will terminate. Because we want the file watcher to
@@ -854,7 +864,7 @@ matches the path sent by the client. Otherwise it loops by calling itself again
 waitForMatch :: WS.Connection -> TChan FilePath -> Text -> MVar () -> Bool -> IO ()
 waitForMatch conn fsPathChan browserLocation logLock _verbose = do
   modifiedFile <- T.pack <$> atomically (readTChan fsPathChan) -- (ref:f:waitForMatch-readTChan)
-  if (browserLocation == modifiedFile)
+  if browserLocation == modifiedFile || not (".html" `T.isSuffixOf` modifiedFile) -- (ref:f:waitForMatch-other-files)
     then do
       let announcement =
             "FS event detected, reloading "
