@@ -262,8 +262,10 @@ errors, came next; its findings are under [[id:ac364037-ab46-4175-8e22-f19943c7b
 A fifth audit, of whole projects, came next. Its findings are under
 [[id:3468ea6e-b9ee-4dcb-a53a-44301071bbf3][Audit of whole projects]]. A sixth audit, of the pages in a browser, came next. Its
 findings are under [[id:0dd3bf82-bdff-42a2-8127-2b33c6a5c10d][Audit of the pages in a browser]]. A seventh audit, of the
-command line, the first steps of a new user, and printing, came last. Its
-findings are under [[id:134e68a1-bc5c-41b3-bd34-17e5ab079193][Audit of the command line, first steps, and printing]], at
+command line, the first steps of a new user, and printing, came next. Its
+findings are under [[id:134e68a1-bc5c-41b3-bd34-17e5ab079193][Audit of the command line, first steps, and printing]]. An
+eighth audit, of tangling, linting, and project configuration, came last. Its
+findings are under [[id:1f377fe5-3939-4ac1-be1d-48bc3871386e][Audit of tangling, linting, and project configuration]], at
 the end of this section.
 
 ** Wrong output
@@ -874,3 +876,114 @@ While we fixed the item above, we also saw a page of the printed [[id:75bea01b-b
 that ended with a heading. The section of that heading started on the next
 page. Keep a
 heading on the same page as what follows it too.
+
+** Audit of tangling, linting, and project configuration
+:PROPERTIES:
+:ID:       1f377fe5-3939-4ac1-be1d-48bc3871386e
+:END:
+
+We did this audit on 2026-11-22, after we fixed all of the items above.
+~make tangle~, ~make test~ (355 examples), and ~make lint~ all pass.
+
+The earlier audits tangled our own documents, and the small projects of the
+audit of whole projects, but didn't try the ~:tangle~ header, Noweb references,
+~lilac lint~, or ~Lilac.toml~ with values that people get wrong. This one did,
+with small documents and projects (one of them with its Org files in a
+subdirectory, tangled with ~--out-dir ..~), and with the headers and settings
+that someone who comes from Orgmode would write. Much of it already works. A
+tangle path that is absolute, goes up with ~..~, names a directory, or is given
+twice (even as ~out/x.txt~ and ~./out/x.txt~, or in two documents) fails to
+compile. An Org file with CRLF line endings or a byte order mark is tangled
+without them. A Noweb reference cycle, a reference to a block that doesn't
+exist, and a misspelled key in ~Lilac.toml~ fail with a message that says so. We
+reproduced every item below with a ~lilac~ built from the commit that fixed the
+last of the items above. The items come
+roughly in order of severity.
+
+*** TODO parse: trim the spaces around the value of a block header
+
+The value of a header is the rest of its line, spaces and all. So we tangle
+~#+header: :tangle trail.txt~ with a space after it, which an editor may not
+show, to a file whose name ends with a space. We tangle
+~#+header: :tangle  two.txt~, with two spaces after the key, to one whose name
+starts with a space. ~lilac tangle~ prints these names, but the spaces can't be
+seen there either, and then ~make~ or a script that runs ~trail.txt~ fails with
+"No such file or directory". A space after ~:collapsed true~ makes the document
+fail with ~must be one of true, false~, and the value that it shows in quotes
+has the space at its end, which is just as hard to see. Orgmode trims the value.
+Trim it too.
+
+*** TODO parse: fail for the values of ~:tangle~ that mean something else in Orgmode
+
+Orgmode gives some values of ~:tangle~ a meaning other than a path, and Lilac
+takes them as paths:
+
+  - ~:tangle no~ means "don't tangle this block" in Orgmode, and is often used
+    to turn tangling off for a while. Lilac writes the block to a file named
+    ~no~.
+
+  - ~:tangle yes~ means "tangle to a file named after the Org file". Lilac
+    writes the block to a file named ~yes~.
+
+  - ~:tangle "my file.txt"~ means ~my file.txt~ in Orgmode, which takes the
+    quotes off. Lilac writes a file named ~"my file.txt"~, quotes and all.
+
+  - ~:tangle \~/.bashrc~ means the ~.bashrc~ in the home directory in Orgmode.
+    Lilac makes a directory named ~\~~ in the ~--out-dir~, and writes ~.bashrc~
+    into it. A directory with that name is a trap of its own, because
+    ~rm -r \~~ in a shell removes the home directory instead.
+
+None of these says a word. Fail for each, and say what to write instead.
+
+*** TODO lint: fail for a pathspec that doesn't exclude anything
+
+~lilac lint~ gives ~nonTangledPathspecs~ to ~git ls-files~ after the pathspec
+~.~, which already lists every file. So a pathspec only leaves a file out if it
+has the ~exclude~ magic, as in ~:(exclude)LICENSE~, ~:!LICENSE~, or ~:^LICENSE~. A
+plain path such as ~LICENSE~ or ~*.org~ does nothing, though it is what the name
+of the setting suggests. So does the ~index.org~ of ~lilac init~, which says
+that any files that are intentionally not tangled by Lilac should be listed in
+~nonTangledPathspecs~. With such a path, ~lilac lint~ still reports ~tracked but
+not tangled: LICENSE~, as if the setting were ignored. Fail for a pathspec
+without ~exclude~, and say how to write it.
+
+*** TODO lint: take an archive that is given twice only once
+
+~lilac lint a.larc a.larc~ (or ~a.larc ./a.larc~) reads the tangle paths of the
+archive twice, and then reports each of them as ~tangled but not tracked~, though
+Git tracks every one. The audit before this one made ~lilac compile~ and ~lilac
+archive~ take a file only once, but not ~lilac lint~. Take each tangle path once.
+
+*** TODO lint: say why Git could not list the files that it tracks
+
+When ~git ls-files~ fails, ~lilac lint~ says ~could not list the files that Git
+tracks; run it inside a Git working tree~. But Git also fails for a pathspec of
+~nonTangledPathspecs~ that it can't read, such as ~:(bogus)x~ (~Invalid pathspec
+magic~) or ~../outside~ (~is outside repository~), inside a working tree. Git
+prints its own reason first, but the line of Lilac that follows it tells the
+user to do something that they have already done. Name both possible causes.
+
+*** TODO archive: name a root block by its tangle path in errors about Noweb references
+
+~Found Noweb references to blocks that don't exist~, and the error for a Noweb
+reference to something other than a block, name the block that the reference is
+in. A root block usually has no name, so they say ~in block "(anonymous)"~,
+which doesn't help to find it. Name a root block by its tangle path, as the
+errors of ~lilac tangle~ already do.
+
+The same message also doesn't say that a block of another document needs the
+ID of that document. A reference ~<<foo>>~ to a block named ~foo~ that is in
+another document is listed as ~id:<this document>::foo~, as if there were no
+block named ~foo~ at all. When a block of that name is in another document of the
+archive, say so, and show the reference that would reach it.
+
+*** TODO doc: list the settings of ~Lilac.toml~ in the User Manual
+
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that ~lilac init~ writes a ~Lilac.toml~, but not what can go
+in it. [[id:df128041-ada8-4d77-a373-111416002dae][Project configuration]] describes the settings, but it is a part of the
+source code of the command line. It describes them as the fields of a Haskell
+type, where ~homepage~ is a ~Maybe N.URI~. But ~homepage~, ~version~, and
+~nonTangledPathspecs~ are required. A ~Lilac.toml~ without one of these fails
+with ~missing key: version in <top-level>~, which is clear, but nothing tells an
+author beforehand. Point at the settings from the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]], and say there
+which ones are required.
