@@ -526,6 +526,29 @@ documents of the ~notes~ directory in an ~index~ block of its own. The block is
 not shown on the page. A document that is in no ~index~ block is still woven, and
 links to it work, but the sidebar doesn't list it.
 
+*** Project configuration
+
+~lilac archive~, ~lilac weave~, and ~lilac lint~ read the settings of the project
+from ~Lilac.toml~ (or from the file given with ~--project-conf~), which is in
+[[https://toml.io][TOML]]. [[tbl:project-configuration]] lists them. ~lilac init~ writes one with all of
+the required settings, from a block in its ~index.org~. A setting that is
+missing, or one that Lilac doesn't know (such as a misspelled one), is an error.
+[[id:df128041-ada8-4d77-a373-111416002dae][Project configuration]] describes each setting in more detail.
+
+#+name: tbl:project-configuration
+#+caption: Settings of ~Lilac.toml~.
+| Setting               | Required | Meaning                                                    |
+|-----------------------+----------+------------------------------------------------------------|
+| ~name~                | Yes      | The name of the project, shown in the navigation bar        |
+| ~homepage~            | Yes      | Where the name links to, or ~""~ for no link                |
+| ~version~             | Yes      | The version shown in the navigation bar, or ~""~ for none   |
+| ~nonTangledPathspecs~ | Yes      | Git pathspecs of the tracked files that ~lilac lint~ leaves out; each needs the ~exclude~ magic word, as in ~":(exclude,top)LICENSE"~ |
+| ~repo~                | No       | The URL of the repository, linked from the navigation bar  |
+| ~repoFilePrefix~      | No       | A URL that ~file:~ links go to, followed by the path of the file |
+| ~bibliography~        | No       | A list of bibliography files for every document            |
+| ~citationStyle~       | No       | The CSL style for every document without ~#+cite_export~   |
+| ~htmlHead~            | No       | A table with ~onlyLocalImports~ (required in it) and ~injection~, to change the ~<head>~ of every page |
+
 * Using Lilac as a static site generator
 
 Because Lilac weaves output to HTML, it makes it suitable for use as a static
