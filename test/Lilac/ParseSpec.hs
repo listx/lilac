@@ -4123,8 +4123,13 @@ spec = do
       }
     defaultOrgParserState
 
-  shouldParseWithState
+  shouldFailWithMessage
     "0014-citations-forbidden-in-headings"
+    "citations are not allowed in headings; cite the work in the text under the heading instead"
+    10
+
+  shouldParseWithState
+    "0014-citations-in-headings-as-code"
     OrgDoc
       { oid = nilOid,
         headingOids = [],
@@ -4133,7 +4138,12 @@ spec = do
               Heading
                 { level = 1,
                   section = [1],
-                  body = Prose [ptext "heading [cite:@foo]" []],
+                  body =
+                    Prose
+                      [ ptext "heading " [],
+                        ptext "[cite:@foo]" [Code],
+                        ptext " [citation needed]" []
+                      ],
                   meta = fromList []
                 }
           ],

@@ -803,8 +803,7 @@ propertiesEntryParser = do
 proseParser :: OrgParser Text -> OrgParser Prose
 proseParser spaceConsumer = do
   pState <- get
-  let avoidCitations =
-        pState.insideHeading || pState.insideCitation
+  let avoidCitations = pState.insideCitation
   a <- MP.choice $ baseParsers avoidCitations --
   b <-
     MP.many
@@ -3392,11 +3391,17 @@ citationParser :: OrgParser Int
 citationParser = do
   failIfVerbatimOrCode
   pState <- get
+  o <- MP.getOffset
   _ <- string "[cite"
   modify (\s -> s {insideCitation = True})
   sv1 <- MP.optional $ char '/' >> MP.label "style variation 1" svParser
   sv2 <- MP.optional $ char '/' >> MP.label "style variation 2" svParser
   _ <- char ':'
+  when pState.insideHeading $ do
+    MP.setOffset o
+    fail --
+      $ "citations are not allowed in headings;"
+      <> " cite the work in the text under the heading instead"
   _ <- MP.optional intraCellWhitespaceParser
   citationPrefix <-
     MP.optional $ do
