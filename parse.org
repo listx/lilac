@@ -454,6 +454,7 @@ data OrgParserState = OrgParserState
     styleMarkerOffsets :: [(Char, Int)], -- (ref:data:OrgParserState-styleMarkerOffsets)
     insideLinkDisplayName :: Bool, -- (ref:data:OrgParserState-insideLinkDisplayName)
     insideParagraph :: Bool, -- (ref:data:OrgParserState-insideParagraph)
+    insideTableCell :: Bool, -- (ref:data:OrgParserState-insideTableCell)
     listLevels :: [Level], -- (ref:data:OrgParserState-listLevels)
     listMarkers :: [ListMarker], -- (ref:data:OrgParserState-listMarkers)
     prevCellHasListHeadMarker :: Bool, -- (ref:data:OrgParserState-prevCellHasListHeadMarker)
@@ -510,6 +511,7 @@ defaultOrgParserState =
       styleMarkerOffsets = [],
       insideLinkDisplayName = False,
       insideParagraph = False,
+      insideTableCell = False,
       listLevels = [],
       listMarkers = [],
       prevCellHasListHeadMarker = False,
@@ -644,6 +646,9 @@ offset of each marker that turned on a style that is still on, so that
 
 The ~insideLinkDisplayName~ [[(data:OrgParserState-insideLinkDisplayName)]] and ~insideParagraph~
 [[(data:OrgParserState-insideParagraph)]] booleans are both used in [[f:textParser]].
+The ~insideTableCell~ [[(data:OrgParserState-insideTableCell)]] boolean is set by
+[[f:tableCellParser]], so that code and verbatim text stop at the ~|~ that ends the
+cell (see [[f:verbatimCodeParser]]).
 
 The ~linkNumber~ [[(data:OrgParserState-linkNumber)]] counts the links in the
 document, so that each link gets its own number (see [[f:linkParser]]). Weaving
@@ -952,6 +957,7 @@ import Lilac.Types as OrgParserState
         insideHeading,
         insideLinkDisplayName,
         insideParagraph,
+        insideTableCell,
         lineLabelNumber,
         lineLabels,
         linkNumber,
@@ -3050,25 +3056,36 @@ See [[ti:0005-styled-strings-escaping-backslash-space]].
 #+begin_src haskell
 verbatimCodeParser :: StyleMask -> OrgParser Text
 verbatimCodeParser styleMask = do
+  pState <- get
+  let insideTableCell = pState.insideTableCell
   parts <-
     MP.some
       $ MP.choice
-        [ escapedSymbol, -- (ref:verbatimCodeParser-escapedSymbol)
-          MP.takeWhile1P Nothing isNotClosingOrEscape
+        [ escapedSymbol insideTableCell, -- (ref:verbatimCodeParser-escapedSymbol)
+          MP.takeWhile1P Nothing $ isNotClosingOrEscape insideTableCell
         ]
   pure $ T.concat parts
   where
-    escapedSymbol :: OrgParser Text
-    escapedSymbol = do
+    escapedSymbol :: Bool -> OrgParser Text
+    escapedSymbol insideTableCell = do
       _ <- char '\\'
+      vert <-
+        if insideTableCell
+          then MP.optional $ string "vert{}" -- (ref:verbatimCodeParser-vert)
+          else pure Nothing
+      if isJust vert then pure "|" else escapedChar
+    escapedChar :: OrgParser Text
+    escapedChar =
       MP.option "\\" $ do
         c <- MP.satisfy (\c -> not $ isSpace c) -- (ref:verbatimCodeParser-lone-backslash)
         if
           | isVerbatim styleMask && c `elem` ['=', '\\'] -> pure $ T.singleton c
           | isCode styleMask && c `elem` ['~', '\\'] -> pure $ T.singleton c
           | otherwise -> pure $ "\\" <> T.singleton c
-    isNotClosingOrEscape c
+    isNotClosingOrEscape :: Bool -> Char -> Bool
+    isNotClosingOrEscape insideTableCell c
       | c == '\n' = False -- (ref:verbatimCodeParser-newline)
+      | insideTableCell && c == '|' = False -- (ref:verbatimCodeParser-pipe)
       | isVerbatim styleMask = c /= '=' && c /= '\\'
       | otherwise = c /= '~' && c /= '\\'
 #+end_src
@@ -3083,9 +3100,14 @@ text with specific newlines, use a source block instead of an inline verbatim or
 code style. But the [[f:proseSpaceConsumer]] stops at the end of the paragraph,
 before a comment line, and before the end of a rich block. The space consumers
 of a heading or a table cell don't read newlines at all.
-So a code or verbatim style that is never turned off fails at the end of its
-paragraph, heading, or table cell, with an error from
-[[f:failIfLeftoverActiveStyles]] that points at its marker.
+In a table cell, code and verbatim text also stop at a ~|~
+[[(verbatimCodeParser-pipe)]], because it ends the cell, as it does in Orgmode, even
+inside code. So a code or verbatim style that is never turned off fails at the
+end of its paragraph, heading, or table cell, with an error from
+[[f:failIfLeftoverActiveStyles]] that points at its marker. To put a ~|~ into code
+or verbatim text in a table cell, write ~\vert{}~ [[(verbatimCodeParser-vert)]], as
+outside of code (see [[f:escapedSymbolParser]]). Outside of tables, ~\vert{}~ in code
+is just text, like any other backslash there.
 
 You may think that this parser could read everything up to the next closing
 marker, newlines and all. But then a stray marker, as in ~x=1~, would turn
@@ -3264,7 +3286,9 @@ escaping pipe characters with ~\|~ (for consistency with ~\/~ to escape the ital
 style marker), Orgmode is unable to deal with this in Emacs (so pressing ~TAB~
 will mess up the alignment of table cells). For this reason, we use ~\vert{}~
 instead. Of course, outside of tables the pipe character can be written raw like
-this "|" without issue.
+this "|" without issue. In a table cell, ~\vert{}~ is also a ~|~ inside code and
+verbatim text, which can't have a raw ~|~ there either (see
+[[f:verbatimCodeParser]]).
 
 There is one exception to the "style markers must always be balanced" rule, and
 it's what we call "slash-separated words". These are cases where we see one or
@@ -15542,7 +15566,7 @@ The [[f:tableParser]] parses tables.
 #+begin_src haskell
 tableParser :: OrgParser Cell
 tableParser = do
-  _ <- MP.try $ MP.lookAhead (metaParser >> (tableLineParser <|> tableRowParser)) -- (ref:f:tableParser-start)
+  _ <- MP.try $ MP.lookAhead (metaParser >> (void tableLineParser <|> tableRowStart)) -- (ref:f:tableParser-start)
   metaKVs <- metaParser
   pState <- get
   (caption, pStateNew) <- case lookup "caption" metaKVs of
@@ -15566,6 +15590,12 @@ tableParser = do
         textAlign = getTextAlign grid, -- (ref:f:tableParser-getTextAlign)
         grid = grid
       }
+  where
+    tableRowStart :: OrgParser () -- (ref:f:tableParser-tableRowStart)
+    tableRowStart = do
+      line <- char '|' >> MP.takeWhileP Nothing (/= '\n')
+      when (not $ "|" `T.isSuffixOf` T.stripEnd line)
+        $ fail "not a table row"
 #+end_src
 
 A table starts at a row of cells, or at a horizontal line
@@ -15573,6 +15603,13 @@ A table starts at a row of cells, or at a horizontal line
 at a row of cells, we would weave a table with a horizontal line above its
 first row as a paragraph, without any error. See
 [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::ti:0300-weave-table-leading-line][ti:0300-weave-table-leading-line]] for how such a table is woven.
+
+To see a row of cells there, we only look at the shape of its line, which must
+start and end with a ~|~ (~tableRowStart~ [[(f:tableParser-tableRowStart)]]). You
+may think that we could parse the whole row in the look-ahead instead. But then
+a mistake in the first row, such as a style that a cell doesn't turn off (see
+[[f:tableCellParser]]), would make the look-ahead fail. We would then parse the
+table again as a paragraph, without the error.
 
 The [[f:captionParser]] parses the caption text from a ~#+caption: ...~ into prose.
 This way the caption can support other text styles, links, and even math
@@ -15672,10 +15709,13 @@ formatted with extra columns that we don't want).
 #+begin_src haskell
 tableCellParser :: OrgParser Prose
 tableCellParser = do
+  modify (\s -> s {insideTableCell = True}) -- (ref:f:tableCellParser-insideTableCell)
   prose <-
     onlyMarkingCharacterParser
       <|> textAlignMarkerParser
       <|> (proseParser $ whitespaceCompressor spacesInsideProse)
+  failIfLeftoverActiveStyles -- (ref:f:tableCellParser-failIfLeftoverActiveStyles)
+  modify (\s -> s {insideTableCell = False})
   _ <- MP.optional onlySpaces
   _ <- char '|'
   _ <- MP.optional onlySpaces
@@ -15700,6 +15740,79 @@ tableCellParser = do
           [ PTokenStyledText
               StyledText {body = T.singleton c, style = styleMaskFrom []}
           ]
+#+end_src
+
+Every style that a cell turns on must be turned off again in the same cell
+[[(f:tableCellParser-failIfLeftoverActiveStyles)]], as in a paragraph. Otherwise, a
+style would go on into the next cells, and even into the paragraph after the
+table. So ~| a *b | c |~ would make ~c~ bold too, without an error, though
+Orgmode would make neither ~b~ nor ~c~ bold. ~insideTableCell~ [[(f:tableCellParser-insideTableCell)]]
+makes code and verbatim text stop at the ~|~ at the end of the cell (see
+[[f:verbatimCodeParser]]). If the cell fails to parse, the state goes back to what
+it was before the cell, so ~insideTableCell~ can't stay on after it. See
+[[ti:0012-tables-style-across-cells]], [[ti:0012-tables-code-across-cells]], and
+[[ti:0012-tables-code-vert]].
+
+#+name: ti:0012-tables-style-across-cells
+#+header: :tangle test/Lilac/ParseSpec/0012-tables-style-across-cells
+#+begin_src org
+| a *b | c |
+#+end_src
+
+#+name: t:0012-tables-style-across-cells
+#+begin_src haskell
+shouldFailWithMessage
+  "0012-tables-style-across-cells"
+  "this \"*\" turns on a style that is not turned off again; write \"\\*\" for a plain \"*\""
+  4
+#+end_src
+
+#+name: ti:0012-tables-code-across-cells
+#+header: :tangle test/Lilac/ParseSpec/0012-tables-code-across-cells
+#+begin_src org
+| a ~b | c~ |
+#+end_src
+
+#+name: t:0012-tables-code-across-cells
+#+begin_src haskell
+shouldFailWithMessage
+  "0012-tables-code-across-cells"
+  "this \"~\" turns on a style that is not turned off again; write \"\\~\" for a plain \"~\""
+  4
+#+end_src
+
+#+name: ti:0012-tables-code-vert
+#+header: :tangle test/Lilac/ParseSpec/0012-tables-code-vert
+#+begin_src org
+| ~a\vert{}b~ | =c\vert{}d= |
+
+~e\vert{}f~
+#+end_src
+
+#+name: t:0012-tables-code-vert
+#+begin_src haskell
+shouldParseWithState
+  "0012-tables-code-vert"
+  ( nilOrgDoc
+      [ CTable
+          Table
+            { parentOid = nilOid,
+              meta = fromList [("__table_number", "1")],
+              caption = Prose [],
+              textAlign = mempty,
+              grid =
+                fromList
+                  [ ((1, 1), Prose [ptext "a|b" [Code]]),
+                    ((1, 2), Prose [ptext "c|d" [Verbatim]])
+                  ]
+            },
+        CParagraph $ Prose [ptext "e\\vert{}f" [Code]]
+      ]
+      []
+  )
+  defaultOrgParserState
+    { tableNumber = 1
+    }
 #+end_src
 
 The ~spacesInsideProse~ [[(f:tableCellParser-spacesInsideProse)]] is a special space
@@ -17431,6 +17544,9 @@ Below are all of the individual test cases.
 <<t:0012-tables-inside-lists>>
 <<t:0012-non-marking-char>>
 <<t:0012-text-alignment-marker>>
+<<t:0012-tables-style-across-cells>>
+<<t:0012-tables-code-across-cells>>
+<<t:0012-tables-code-vert>>
 <<t:0013-footnotes-broken-link>>
 <<t:0013-footnotes-inline>>
 <<t:0013-footnotes-inline-named-definition>>

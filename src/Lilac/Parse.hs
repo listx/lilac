@@ -230,6 +230,7 @@ import Lilac.Types as OrgParserState
         insideHeading,
         insideLinkDisplayName,
         insideParagraph,
+        insideTableCell,
         lineLabelNumber,
         lineLabels,
         linkNumber,
@@ -1093,25 +1094,36 @@ escapedSymbolParser styleMask = do
 
 verbatimCodeParser :: StyleMask -> OrgParser Text
 verbatimCodeParser styleMask = do
+  pState <- get
+  let insideTableCell = pState.insideTableCell
   parts <-
     MP.some
       $ MP.choice
-        [ escapedSymbol, --
-          MP.takeWhile1P Nothing isNotClosingOrEscape
+        [ escapedSymbol insideTableCell, --
+          MP.takeWhile1P Nothing $ isNotClosingOrEscape insideTableCell
         ]
   pure $ T.concat parts
   where
-    escapedSymbol :: OrgParser Text
-    escapedSymbol = do
+    escapedSymbol :: Bool -> OrgParser Text
+    escapedSymbol insideTableCell = do
       _ <- char '\\'
+      vert <-
+        if insideTableCell
+          then MP.optional $ string "vert{}" --
+          else pure Nothing
+      if isJust vert then pure "|" else escapedChar
+    escapedChar :: OrgParser Text
+    escapedChar =
       MP.option "\\" $ do
         c <- MP.satisfy (\c -> not $ isSpace c) --
         if
           | isVerbatim styleMask && c `elem` ['=', '\\'] -> pure $ T.singleton c
           | isCode styleMask && c `elem` ['~', '\\'] -> pure $ T.singleton c
           | otherwise -> pure $ "\\" <> T.singleton c
-    isNotClosingOrEscape c
+    isNotClosingOrEscape :: Bool -> Char -> Bool
+    isNotClosingOrEscape insideTableCell c
       | c == '\n' = False --
+      | insideTableCell && c == '|' = False --
       | isVerbatim styleMask = c /= '=' && c /= '\\'
       | otherwise = c /= '~' && c /= '\\'
 
@@ -2647,7 +2659,7 @@ metaEntryParser = do
 
 tableParser :: OrgParser Cell
 tableParser = do
-  _ <- MP.try $ MP.lookAhead (metaParser >> (tableLineParser <|> tableRowParser)) --
+  _ <- MP.try $ MP.lookAhead (metaParser >> (void tableLineParser <|> tableRowStart)) --
   metaKVs <- metaParser
   pState <- get
   (caption, pStateNew) <- case lookup "caption" metaKVs of
@@ -2671,6 +2683,12 @@ tableParser = do
         textAlign = getTextAlign grid, --
         grid = grid
       }
+  where
+    tableRowStart :: OrgParser () --
+    tableRowStart = do
+      line <- char '|' >> MP.takeWhileP Nothing (/= '\n')
+      when (not $ "|" `T.isSuffixOf` T.stripEnd line)
+        $ fail "not a table row"
 
 tableFormulaParser :: OrgParser ()
 tableFormulaParser = do
@@ -2726,10 +2744,13 @@ tableRowParser = do
 
 tableCellParser :: OrgParser Prose
 tableCellParser = do
+  modify (\s -> s {insideTableCell = True}) --
   prose <-
     onlyMarkingCharacterParser
       <|> textAlignMarkerParser
       <|> (proseParser $ whitespaceCompressor spacesInsideProse)
+  failIfLeftoverActiveStyles --
+  modify (\s -> s {insideTableCell = False})
   _ <- MP.optional onlySpaces
   _ <- char '|'
   _ <- MP.optional onlySpaces

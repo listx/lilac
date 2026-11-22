@@ -3192,6 +3192,39 @@ spec = do
       }
 
   shouldFailWithMessage
+    "0012-tables-style-across-cells"
+    "this \"*\" turns on a style that is not turned off again; write \"\\*\" for a plain \"*\""
+    4
+
+  shouldFailWithMessage
+    "0012-tables-code-across-cells"
+    "this \"~\" turns on a style that is not turned off again; write \"\\~\" for a plain \"~\""
+    4
+
+  shouldParseWithState
+    "0012-tables-code-vert"
+    ( nilOrgDoc
+        [ CTable
+            Table
+              { parentOid = nilOid,
+                meta = fromList [("__table_number", "1")],
+                caption = Prose [],
+                textAlign = mempty,
+                grid =
+                  fromList
+                    [ ((1, 1), Prose [ptext "a|b" [Code]]),
+                      ((1, 2), Prose [ptext "c|d" [Verbatim]])
+                    ]
+              },
+          CParagraph $ Prose [ptext "e\\vert{}f" [Code]]
+        ]
+        []
+    )
+    defaultOrgParserState
+      { tableNumber = 1
+      }
+
+  shouldFailWithMessage
     "0013-footnotes-broken-link"
     "broken footnote links: \"hello\""
     24

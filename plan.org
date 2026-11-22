@@ -1028,6 +1028,18 @@ not at the stray one. Also, a stray marker in a heading takes in the paragraph
 after the heading too. Stop
 code and verbatim text where the other styles stop.
 
+*** DONE parse: end every style at the end of its table cell
+
+We found this while fixing the item above. A style that a table cell turns on
+goes on into the next cells, and even into the paragraph after the table, so
+~| a *b | c |~ makes ~c~ bold too, without an error. Code and verbatim text
+also go on past the ~|~ that ends a cell, so ~| a \~b | c\~ |~ is a single cell
+with ~b | c~ in code, though Orgmode makes two cells of it. And when the first
+row of a table fails to parse for such a reason, we parse the table again as a
+paragraph, and the error is lost. Fail for a style that a cell doesn't turn off,
+and stop code and verbatim text at the ~|~. For a ~|~ inside code in a table, let
+~\vert{}~ stand for it there too, as it does outside of code.
+
 *** DONE weave: percent-encode the paths of files and documents in links
 
 We put the path of a file in a link, or of the image of a figure, into the

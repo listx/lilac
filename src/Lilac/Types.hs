@@ -467,6 +467,7 @@ data OrgParserState = OrgParserState
     styleMarkerOffsets :: [(Char, Int)], --
     insideLinkDisplayName :: Bool, --
     insideParagraph :: Bool, --
+    insideTableCell :: Bool, --
     listLevels :: [Level], --
     listMarkers :: [ListMarker], --
     prevCellHasListHeadMarker :: Bool, --
@@ -517,6 +518,7 @@ defaultOrgParserState =
       styleMarkerOffsets = [],
       insideLinkDisplayName = False,
       insideParagraph = False,
+      insideTableCell = False,
       listLevels = [],
       listMarkers = [],
       prevCellHasListHeadMarker = False,
