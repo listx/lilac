@@ -645,9 +645,20 @@ worry at all about whether the device is mobile or not in the CLJS below.
     ; (ref:ns:lilac.hamburger-close-sidebar)
     (.addEventListener js/document "click"
       (fn [e]
-        (when (and (-> sidebar .-classList (.contains "active"))
-                   (not (.contains sidebar (.-target e))))
-          (-> sidebar .-classList (.remove "active")))))))
+        (let [target (.-target e)]
+          (when (and (-> sidebar .-classList (.contains "active"))
+                     (or (not (.contains sidebar target))
+                         (.closest target "a"))) ; (ref:ns:lilac.hamburger-close-after-link)
+            (-> sidebar .-classList (.remove "active"))))))
+
+    ; (ref:ns:lilac.hamburger-close-on-escape)
+    (.addEventListener js/document "keydown"
+      (fn [e]
+        (when (and (= (.-key e) "Escape")
+                   (-> sidebar .-classList (.contains "active")))
+          (-> sidebar .-classList (.remove "active"))
+          (when (.contains sidebar (.-activeElement js/document))
+            (.focus hamburger)))))))
 
 (defn init []
   (.addEventListener js/document "DOMContentLoaded"
@@ -656,7 +667,14 @@ worry at all about whether the device is mobile or not in the CLJS below.
 
 [[(ns:lilac.hamburger-toggle-sidebar)]] toggles the sidebar whenever we click on the
 hamburger icon. [[(ns:lilac.hamburger-close-sidebar)]] closes the sidebar whenever
-we click something in the document which isn't the sidebar.
+we click something in the document which isn't the sidebar, or a link in the
+sidebar [[(ns:lilac.hamburger-close-after-link)]]. The sidebar covers the page, so
+once the reader has picked a part of the page from its tables of contents, it
+has to get out of the way for them to see that part. A link to another page
+loads that page, which starts with the sidebar closed anyway. Escape closes the
+sidebar too [[(ns:lilac.hamburger-close-on-escape)]]. If the focus was in the
+sidebar, which is then hidden, Escape also gives the focus back to the
+hamburger icon.
 
 ** Lazy scroll
 

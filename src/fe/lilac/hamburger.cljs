@@ -13,9 +13,20 @@
     ;
     (.addEventListener js/document "click"
       (fn [e]
-        (when (and (-> sidebar .-classList (.contains "active"))
-                   (not (.contains sidebar (.-target e))))
-          (-> sidebar .-classList (.remove "active")))))))
+        (let [target (.-target e)]
+          (when (and (-> sidebar .-classList (.contains "active"))
+                     (or (not (.contains sidebar target))
+                         (.closest target "a"))) ;
+            (-> sidebar .-classList (.remove "active"))))))
+
+    ;
+    (.addEventListener js/document "keydown"
+      (fn [e]
+        (when (and (= (.-key e) "Escape")
+                   (-> sidebar .-classList (.contains "active")))
+          (-> sidebar .-classList (.remove "active"))
+          (when (.contains sidebar (.-activeElement js/document))
+            (.focus hamburger)))))))
 
 (defn init []
   (.addEventListener js/document "DOMContentLoaded"
