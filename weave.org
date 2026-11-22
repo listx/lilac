@@ -1600,6 +1600,11 @@ meta_ [name_ "viewport", content_ "width=device-width, initial-scale=1.0"]
 This then makes the text a bit too large, and so we need to scale things down a
 bit [[(css:mobile-scale)]]. Compare with [[(css:Layout-default-font-size)]].
 
+All of this is only for screens [[(css:mobile-screen)]]. A page of paper is taller
+than it is wide too. So without ~screen~, ~max-aspect-ratio: 1/1~ would hold when
+printing, and a printed page would get the hamburger button and the smaller
+text. See [[css:print-preview]] for what printing does instead.
+
 The other major thing is getting rid of the sidebar showing the TOC entries;
 this width takes up too much room so we have to disable it by default
 [[(css:mobile-disable-toc)]]. The other side of the coin for this is to make the
@@ -1609,7 +1614,7 @@ as a grid).
 
 #+name: css:mobile
 #+begin_src css
-@media (max-width: 768px), (max-aspect-ratio: 1/1) {
+@media screen and (max-width: 768px), screen and (max-aspect-ratio: 1/1) { /* (ref:css:mobile-screen) */
   html {
     font-size: 12px; /* (ref:css:mobile-scale) */
   }
@@ -1711,7 +1716,9 @@ block between child DIVs).
 #+name: css:print-preview-blocks
 #+begin_src css
 /* (ref:css:print-preview-blocks-hide-buttons) */
-.block-controls {
+.block-controls,
+.block-controls-inline,
+.button-popup-backlinks {
   display: none;
 }
 
@@ -1735,8 +1742,10 @@ pre > code.sourceCode > span {
 }
 #+end_src
 
-[[(css:print-preview-blocks-hide-buttons)]] hides the metadata buttons (they're
-useless in the non-interactive print preview).
+[[(css:print-preview-blocks-hide-buttons)]] hides the buttons of blocks: the
+metadata buttons, the "Expand contents" button of a collapsed block (whose body
+is printed in full anyway, see below), and the ~←~ that opens the backlinks of a
+line label. They're useless in the non-interactive print preview.
 
 [[(css:print-preview-blocks-display-as-block)]] keeps the different parts of
 the block together (otherwise the browser will be happy to insert page breaks in
