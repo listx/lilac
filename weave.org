@@ -760,7 +760,6 @@ import Clay
     vAlignSuper,
     verticalAlign,
     vh,
-    visibility,
     visible,
     width,
     (#),
@@ -887,6 +886,7 @@ rawCss =
 <<css:navbar-link-target-adjustment>>
 <<css:mobile-tearing-fix>>
 <<css:mobile>>
+<<css:block-controls-without-hover>>
 <<css:print-preview>>
 #+end_src
 
@@ -3981,7 +3981,8 @@ forM_
 #+end_src
 
 Initially, the ~.block-controls~ in the first column are hidden. On hovering
-over it or the overall container we display it.
+over it or the overall container we display it. Readers without a mouse need
+them too (see [[css:block-controls-without-hover]]).
 
 #+name: css:Block controls
 #+begin_src haskell
@@ -3995,17 +3996,36 @@ over it or the overall container we display it.
   position absolute
   "grid-column" -: "1"
   "grid-row" -: "1"
-  visibility hidden -- (ref:css-visibility)
   opacity 0 -- (ref:css-opacity)
   <<css:Block controls buttons>>
 (".block-container" # hover) |> ".block-controls" ? do
-  visibility visible
   opacity 1
 #+end_src
 
-We need to use both /visibility/ [[(css-visibility)]] and /opacity/ [[(css-opacity)]] to
-hide/unhide the controls. Visibility hides the element without changing the
-layout, while opacity hides it visually.
+We hide the controls with /opacity/ [[(css-opacity)]] only, which hides them
+visually without changing the layout. You may think that we should also set
+~visibility: hidden~. But an element that is hidden in that way can't get the
+focus. So the keyboard could never reach the ~M~ button or the link to the
+block, and Tab would skip them on every block.
+
+A reader who uses the keyboard has no mouse to hover over the block, and
+neither does a reader on a touch screen. So we also show the controls when
+something in the block has the focus (~:focus-within~). This is the case when
+Tab gets to the controls themselves. We also always show them on a screen
+without a mouse (~hover: none~). Clay doesn't know these, so they go into [[raw.css]].
+
+#+name: css:block-controls-without-hover
+#+begin_src css
+.block-container:focus-within > .block-controls {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .block-controls {
+    opacity: 1;
+  }
+}
+#+end_src
 
 #+name: css:Block controls buttons
 #+begin_src haskell

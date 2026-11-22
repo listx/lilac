@@ -139,7 +139,6 @@ import Clay
     vAlignSuper,
     verticalAlign,
     vh,
-    visibility,
     visible,
     width,
     (#),
@@ -569,7 +568,6 @@ defaultCss = do
     position absolute
     "grid-column" -: "1"
     "grid-row" -: "1"
-    visibility hidden --
     opacity 0 --
     a ? do
       display block
@@ -583,7 +581,6 @@ defaultCss = do
       ev borderRadius (rem 0.125)
       border (px 1) solid colorCodeBorder
   (".block-container" # hover) |> ".block-controls" ? do
-    visibility visible
     opacity 1
 
   ".block-controls-inline" & do
