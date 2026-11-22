@@ -260,9 +260,11 @@ We did a follow-up audit after we fixed them. Its findings are under
 findings are under [[id:02ca7821-fce3-47ed-aaf2-26356d25d6fe][Audit of prose syntax]]. A fourth audit, of blocks, tables, and
 errors, came next; its findings are under [[id:ac364037-ab46-4175-8e22-f19943c7b5bd][Audit of blocks, tables, and errors]].
 A fifth audit, of whole projects, came next. Its findings are under
-[[id:3468ea6e-b9ee-4dcb-a53a-44301071bbf3][Audit of whole projects]]. A sixth audit, of the pages in a browser, came last. Its
-findings are under [[id:0dd3bf82-bdff-42a2-8127-2b33c6a5c10d][Audit of the pages in a browser]], at the end of this
-section.
+[[id:3468ea6e-b9ee-4dcb-a53a-44301071bbf3][Audit of whole projects]]. A sixth audit, of the pages in a browser, came next. Its
+findings are under [[id:0dd3bf82-bdff-42a2-8127-2b33c6a5c10d][Audit of the pages in a browser]]. A seventh audit, of the
+command line, the first steps of a new user, and printing, came last. Its
+findings are under [[id:134e68a1-bc5c-41b3-bd34-17e5ab079193][Audit of the command line, first steps, and printing]], at
+the end of this section.
 
 ** Wrong output
 
@@ -786,3 +788,84 @@ buttons that open or close something (~M~, "Expand contents", and ☰) say wheth
 that thing is open (~aria-expanded~). The ~M~ button is not alone in this: neither
 "Expand contents" nor the hamburger button says it. Give the ~M~ button a name, such as "Show
 other metadata", and give each of these buttons ~aria-expanded~.
+
+** Audit of the command line, first steps, and printing
+:PROPERTIES:
+:ID:       134e68a1-bc5c-41b3-bd34-17e5ab079193
+:END:
+
+We did this audit on 2026-11-22, after we fixed all of the items above.
+~make tangle~, ~make test~ (351 examples), and ~make lint~ all pass.
+
+It looked at three things that the earlier audits had left alone. First, the
+subcommands themselves, given arguments that people get wrong: files that are
+missing, given twice, or of the wrong kind, and options with bad values. Second,
+the first steps of a new user, from ~lilac init~ to a second document, following
+the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] and the ~index.org~ that ~lilac init~ writes. Third, printing. We
+printed pages of our own site to PDF (A4) with Firefox, in headless mode and
+driven by Selenium, and looked at the PDF page by page. We reproduced every item
+with a ~lilac~ built from the commit that fixed the last of the items above. The
+items come roughly in order of severity.
+
+*** TODO cli: take a file that is given twice only once
+
+~lilac compile index.org index.org~ (or ~index.org ./index.org~) compiles the
+file twice at once, and both try to write ~index.lobj~. One fails with
+~index.lobj: withBinaryFile: resource busy (file is locked)~ and a Haskell
+backtrace, and ~index.lobj~ is left empty. The next ~lilac archive~ then fails
+with ~could not decode "index.lobj": Unexpected end-of-input~, and suggests that
+it was made by another version of Lilac. ~lilac archive index.lobj index.lobj~
+fails with ~Found duplicate OIDs~, which names ~index.lobj~ twice, as if two
+documents had the same ID. A shell glob and a path typed by hand can easily
+name the same file twice. Take each file once.
+
+*** TODO doc: say how to add a document to a project
+
+A project made by ~lilac init~ has one document, ~index.org~. Nothing says what to
+do for a second one. Its ~Makefile~ lists the Org files in ~org_files~, so a new
+~foo.org~ is left out without a word: ~make~ passes, and ~site~ has no
+~foo.html~. A link to it from ~index.org~ fails with ~Found broken links~ and the
+ID of the link (see the next item). The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so either. Nor
+does it say that a document is only listed in the site contents of the sidebar
+if an ~index~ block names it. Say both, in the ~index.org~ of ~lilac init~ and in the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]].
+
+*** TODO archive: say why a link to an ID is broken
+
+~Found broken links~ lists each link whose target is not in the archive, such as
+~id:a2222222-2222-4222-8222-222222222222 (index.lobj)~. For a link to an ID,
+the usual reason is that the document with that ID was not compiled, or not
+given to ~lilac archive~, as above. The message doesn't say so, and the ID by
+itself doesn't say which file it should have come from. Say what the usual
+reasons are.
+
+*** TODO cli: say that --out-dir is not a directory
+
+If ~lilac tangle~ or ~lilac weave~ gets an ~--out-dir~ that is a file, it fails
+with a Haskell backtrace after ~Lilac.toml/out: createDirectory: inappropriate type (Not
+a directory)~ or ~Lilac.toml: createDirectory: already exists (File exists)~.
+~lilac lint~ already says ~cannot check "nope": not a directory~ for its own
+~--out-dir~. Fail with a message that names the path, without a backtrace.
+
+*** TODO serve: say when the host can't be used
+
+~lilac serve site --host nosuchhost.invalid~ fails with a Haskell backtrace after
+~Network.Socket.getAddrInfo (called with preferred socket type/protocol: AddrInfo
+{addrFlags = [AI_PASSIVE], ...}): does not exist (Name or service not known)~.
+A port that is already in use gets a short message that suggests ~--port~. Do the
+same for a host that can't be used.
+
+*** TODO weave: leave the buttons out of a printed page
+
+A printed page has the hamburger button at the top, and the ~←~ after each line
+label. Each collapsed block has its "Expand contents" (or "Collapse contents")
+button, though the block is printed in full. None of these do anything on
+paper. The hamburger button is there because a page of A4 is taller than it is
+wide. So the CSS for narrow screens (~max-aspect-ratio: 1/1~) applies when
+printing, which also makes the text smaller. Hide the buttons when printing, and only use the CSS for
+narrow screens on a screen.
+
+*** TODO weave: keep a figure on one page when printing
+
+A figure can be split across two pages when it is printed. In the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]],
+the diagram of the subcommands is cut in half by a page break. Keep each figure
+on one page.
