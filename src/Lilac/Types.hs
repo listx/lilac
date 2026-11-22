@@ -79,6 +79,7 @@ module Lilac.Types
     stripLinks,
     stripStyles,
     styleMaskFrom,
+    withoutFootnoteLinks,
   )
 where
 
@@ -305,8 +306,10 @@ getProseContents prose = join $ foldl' f [] prose.unProse
       _ -> acc
 
 getHeadingText :: Heading -> Text
-getHeadingText heading =
-  getProseContents . Prose $ filter (not . isFootnoteLink) heading.body.unProse
+getHeadingText heading = getProseContents $ withoutFootnoteLinks heading.body
+
+withoutFootnoteLinks :: Prose -> Prose
+withoutFootnoteLinks = Prose . filter (not . isFootnoteLink) . (.unProse)
   where
     isFootnoteLink = \case
       PTokenLink Link {target = LinkTargetFootnote _} _ -> True

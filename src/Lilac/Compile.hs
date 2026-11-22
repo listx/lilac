@@ -97,6 +97,7 @@ import Lilac.Types
     getTangledBlocks,
     ptext,
     stripLinks,
+    withoutFootnoteLinks,
   )
 import Lilac.Util qualified as LU
 import Relude
@@ -1202,7 +1203,7 @@ gciToName archive offset gci
         CGlossaryTerm glossaryTerm ->
           Just
             $ Prose [ptext "✿ " []]
-            <> stripLinks glossaryTerm.term --
+            <> stripLinks (withoutFootnoteLinks glossaryTerm.term) --
         CFigure figure
           | Just name <- lookup "name" figure.meta -> verbatim name
           | Just figureNum <- lookup "__figure_number" figure.meta ->

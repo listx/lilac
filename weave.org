@@ -255,6 +255,7 @@ import Lilac.Types
     stext,
     stripLinks,
     stripStyles,
+    withoutFootnoteLinks,
   )
 import Lucid
   ( Attributes,
@@ -2113,7 +2114,8 @@ getLinkAnchor maybeLCI = \case
               <> "c-"
               <> T.show lci.unLCI
               <> "-"
-              <> toSafeHtmlId (CP.toText @Prose $ stripLinks glossaryTerm.term)
+              <> toSafeHtmlId
+                (CP.toText @Prose . stripLinks $ withoutFootnoteLinks glossaryTerm.term)
        in toSafeHtmlId ref
     Nothing -> ""
   CCommand {} -> ""
@@ -2486,12 +2488,52 @@ and the same number would show up in its name in backlinks (see
 #+name: f:getHeadingText
 #+begin_src haskell
 getHeadingText :: Heading -> Text
-getHeadingText heading =
-  getProseContents . Prose $ filter (not . isFootnoteLink) heading.body.unProse
+getHeadingText heading = getProseContents $ withoutFootnoteLinks heading.body
+#+end_src
+
+[[f:withoutFootnoteLinks]] leaves out the footnote references of any prose. The
+same goes for every other piece of prose that we turn into a name or an anchor:
+the term of a glossary entry (in [[f:getLinkAnchor]], in its name in backlinks,
+and when sorting printed glossaries in [[f:toNormalizedText]]), and the caption of
+a figure when it becomes the ~alt~ text of the image (see [[f:weaveFigure]]).
+Otherwise ~- term[fn:g] :: ...~ would get the anchor ~glossary-c-4-term4~ and the
+name ~✿ term4~. A figure with the caption ~A caption[fn:c]~ would get the ~alt~
+text ~A caption6~.
+
+#+name: f:withoutFootnoteLinks
+#+begin_src haskell
+withoutFootnoteLinks :: Prose -> Prose
+withoutFootnoteLinks = Prose . filter (not . isFootnoteLink) . (.unProse)
   where
     isFootnoteLink = \case
       PTokenLink Link {target = LinkTargetFootnote _} _ -> True
       _ -> False
+#+end_src
+
+[[t:0300-weave-footnotes-in-names]] checks the glossary term and the figure.
+
+#+name: ti:0300-weave-footnotes-in-names
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-footnotes-in-names
+#+begin_src org
+  - term[fn:g] :: A thing.
+
+,#+type: figure
+,#+caption: A caption[fn:c]
+[[file:0300-weave-footnotes-in-names]]
+
+[fn:g] On the term.
+
+[fn:c] On the caption.
+#+end_src
+
+#+name: t:0300-weave-footnotes-in-names
+#+begin_src haskell
+weaveExpect
+  "0300-weave-footnotes-in-names"
+  [ "<div id=\"glossary-c-1-term\"",
+    "alt=\"A caption\"",
+    "class=\"footnote-backlink\">↑ ✿ term</a>"
+  ]
 #+end_src
 
 ** Rendered text
@@ -4843,7 +4885,7 @@ weaveFigure lci figure = do
           [] -> []
           styles -> [style_ $ T.intercalate "; " styles]
     linkAnchor = getLinkAnchor Nothing $ CFigure figure
-    altText = getProseContents figure.caption
+    altText = getProseContents $ withoutFootnoteLinks figure.caption
     altAttr
       | T.null altText = []
       | otherwise = [alt_ altText]
@@ -5847,7 +5889,8 @@ toNormalizedText prose =
   T.toLower
     . CP.toText @Prose
     . stripStyles
-    $ stripLinks prose
+    . stripLinks
+    $ withoutFootnoteLinks prose
 #+end_src
 
 [[f:toNormalizedText]] also puts everything in lowercase, because otherwise capital
@@ -7709,12 +7752,8 @@ weaveTocHeading heading = do
         . renderAsText weaveConf
         . weaveProse
         . stripLinks -- (ref:f:weaveTocHeading-stripLinks)
-        . Prose
-        $ filter (not . isFootnoteLink) heading.body.unProse
+        $ withoutFootnoteLinks heading.body
   where
-    isFootnoteLink = \case
-      PTokenLink Link {target = LinkTargetFootnote _} _ -> True
-      _ -> False
     sectionText = getSectionNumber heading
     linkAnchor = getLinkAnchor Nothing $ CHeading heading
 #+end_src
@@ -9197,6 +9236,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-citation-links>>
 <<t:0300-weave-glossary-ids>>
 <<t:0300-weave-glossary-term-markup>>
+<<t:0300-weave-footnotes-in-names>>
 <<t:0300-weave-toc-ids>>
 <<t:0300-weave-heading-links>>
 <<t:0305-gtoc-ancestor>>

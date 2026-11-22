@@ -289,6 +289,13 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-footnotes-in-names"
+    [ "<div id=\"glossary-c-1-term\"",
+      "alt=\"A caption\"",
+      "class=\"footnote-backlink\">↑ ✿ term</a>"
+    ]
+
+  weaveExpect
     "0300-weave-toc-ids"
     [ "<div class=\"toc-entry\"><span class=\"toc-counter\">1</span><a href=\"#h-1-See-x\">See x</a></div>",
       "<a href=\"#b-x\" class=\"internal-link\" id=\"linkNumber-"

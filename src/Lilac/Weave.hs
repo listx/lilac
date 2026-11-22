@@ -206,6 +206,7 @@ import Lilac.Types
     stext,
     stripLinks,
     stripStyles,
+    withoutFootnoteLinks,
   )
 import Lucid
   ( Attributes,
@@ -656,7 +657,8 @@ getLinkAnchor maybeLCI = \case
               <> "c-"
               <> T.show lci.unLCI
               <> "-"
-              <> toSafeHtmlId (CP.toText @Prose $ stripLinks glossaryTerm.term)
+              <> toSafeHtmlId
+                (CP.toText @Prose . stripLinks $ withoutFootnoteLinks glossaryTerm.term)
        in toSafeHtmlId ref
     Nothing -> ""
   CCommand {} -> ""
@@ -1304,7 +1306,7 @@ weaveFigure lci figure = do
           [] -> []
           styles -> [style_ $ T.intercalate "; " styles]
     linkAnchor = getLinkAnchor Nothing $ CFigure figure
-    altText = getProseContents figure.caption
+    altText = getProseContents $ withoutFootnoteLinks figure.caption
     altAttr
       | T.null altText = []
       | otherwise = [alt_ altText]
@@ -2040,7 +2042,8 @@ toNormalizedText prose =
   T.toLower
     . CP.toText @Prose
     . stripStyles
-    $ stripLinks prose
+    . stripLinks
+    $ withoutFootnoteLinks prose
 
 weaveAllTocs :: [(LCI, Cell)] -> HtmlWeaver ()
 weaveAllTocs lciCellPairs = do
@@ -2142,12 +2145,8 @@ weaveTocHeading heading = do
         . renderAsText weaveConf
         . weaveProse
         . stripLinks --
-        . Prose
-        $ filter (not . isFootnoteLink) heading.body.unProse
+        $ withoutFootnoteLinks heading.body
   where
-    isFootnoteLink = \case
-      PTokenLink Link {target = LinkTargetFootnote _} _ -> True
-      _ -> False
     sectionText = getSectionNumber heading
     linkAnchor = getLinkAnchor Nothing $ CHeading heading
 
