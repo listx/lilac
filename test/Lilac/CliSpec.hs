@@ -267,6 +267,14 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "run it inside a Git working tree"
       toString output `shouldNotContain` "HasCallStack"
+    it "names the pathspecs when Git can't read one of them" $ \dir -> do
+      runInOk dir "git" ["init", "--quiet"]
+      writeFileText
+        (dir </> "bogus.toml")
+        "name = \"x\"\nhomepage = \"\"\nversion = \"\"\nnonTangledPathspecs = [\":(exclude,bogus)x\"]\n"
+      (exitCode, output) <- runIn dir "lilac" ["--project-conf", "bogus.toml", "lint", "hello-world.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "check that Git can read the nonTangledPathspecs of \"bogus.toml\""
 
   describe "lilac serve" $ do
     it "fails for a directory that doesn't exist" $ \dir -> do

@@ -1087,7 +1087,7 @@ lilacLint :: GlobalOpts -> LintOpts -> IO ()
 lilacLint globalOpts lintOpts = do
   projectConf <- readProjectConf globalOpts.projectConf
   failIfNotExcluding globalOpts.projectConf projectConf.nonTangledPathspecs --
-  rawOutput <- gitLsFiles lintOpts.outDir projectConf.nonTangledPathspecs
+  rawOutput <- gitLsFiles globalOpts.projectConf lintOpts.outDir projectConf.nonTangledPathspecs
   let trackedFiles =
         sort
           . map (TE.decodeUtf8Lenient . LBS.toStrict)
@@ -1156,8 +1156,8 @@ isExcludingPathspec pathspec
       T.any (`elem` ['!', '^']) $ T.takeWhile (`elem` ['!', '^', '/']) rest --
   | otherwise = False
 
-gitLsFiles :: OsPath -> [Text] -> IO LByteString
-gitLsFiles outDir pathspecs = do
+gitLsFiles :: OsPath -> OsPath -> [Text] -> IO LByteString
+gitLsFiles projectConfPath outDir pathspecs = do
   let args = ["ls-files", "-z", "--", "."] <> (map T.unpack pathspecs) --
   dir <- P.decodeUtf outDir
   isDir <- D.doesDirectoryExist outDir
@@ -1170,8 +1170,11 @@ gitLsFiles outDir pathspecs = do
         | null dir = proc "git" args
         | otherwise = setWorkingDir dir $ proc "git" args --
   (exitCode, out) <- readProcessStdout config
+  confPath <- P.decodeUtf projectConfPath
   unless (exitCode == ExitSuccess)
-    $ die "lilac lint: could not list the files that Git tracks; run it inside a Git working tree" --
+    . die --
+    $ "lilac lint: could not list the files that Git tracks; run it inside a Git working tree, and check that Git can read the nonTangledPathspecs of "
+    <> show confPath
   pure out
 
 diffSorted :: [Text] -> [Text] -> [(Bool, Text)]

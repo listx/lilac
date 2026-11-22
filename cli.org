@@ -1373,7 +1373,7 @@ lilacLint :: GlobalOpts -> LintOpts -> IO ()
 lilacLint globalOpts lintOpts = do
   projectConf <- readProjectConf globalOpts.projectConf
   failIfNotExcluding globalOpts.projectConf projectConf.nonTangledPathspecs -- (ref:f:lilacLint-failIfNotExcluding)
-  rawOutput <- gitLsFiles lintOpts.outDir projectConf.nonTangledPathspecs
+  rawOutput <- gitLsFiles globalOpts.projectConf lintOpts.outDir projectConf.nonTangledPathspecs
   let trackedFiles =
         sort
           . map (TE.decodeUtf8Lenient . LBS.toStrict)
@@ -1502,6 +1502,12 @@ Lilac was trying to do [[(f:gitLsFiles-die)]]. If we threw an exception instead,
 ~readProcessStdout_~ does, the user would see the raw command line and a Haskell
 backtrace. These only matter to someone debugging Lilac itself.
 
+Git also fails inside a repository, for a pathspec of ~nonTangledPathspecs~ that
+it can't read, such as ~:(bogus)x~ (~Invalid pathspec magic~) or ~../outside~ (~is
+outside repository~). So the line names both causes, and the project
+configuration that the pathspecs come from. If it only named the first cause,
+it would tell the user to do something that they have already done.
+
 Git runs in the ~--out-dir~ of ~lilac lint~ [[(f:gitLsFiles-setWorkingDir)]], so that
 the paths that it prints are relative to that directory, like the tangle paths.
 The ~.~ pathspec limits them to that directory and the ones below it. The
@@ -1513,8 +1519,8 @@ exception.
 
 #+name: f:gitLsFiles
 #+begin_src haskell
-gitLsFiles :: OsPath -> [Text] -> IO LByteString
-gitLsFiles outDir pathspecs = do
+gitLsFiles :: OsPath -> OsPath -> [Text] -> IO LByteString
+gitLsFiles projectConfPath outDir pathspecs = do
   let args = ["ls-files", "-z", "--", "."] <> (map T.unpack pathspecs) -- (ref:f:gitLsFiles-z)
   dir <- P.decodeUtf outDir
   isDir <- D.doesDirectoryExist outDir
@@ -1527,8 +1533,11 @@ gitLsFiles outDir pathspecs = do
         | null dir = proc "git" args
         | otherwise = setWorkingDir dir $ proc "git" args -- (ref:f:gitLsFiles-setWorkingDir)
   (exitCode, out) <- readProcessStdout config
+  confPath <- P.decodeUtf projectConfPath
   unless (exitCode == ExitSuccess)
-    $ die "lilac lint: could not list the files that Git tracks; run it inside a Git working tree" -- (ref:f:gitLsFiles-die)
+    . die -- (ref:f:gitLsFiles-die)
+    $ "lilac lint: could not list the files that Git tracks; run it inside a Git working tree, and check that Git can read the nonTangledPathspecs of "
+    <> show confPath
   pure out
 #+end_src
 
@@ -3546,6 +3555,14 @@ describe "lilac lint" $ do
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "run it inside a Git working tree"
     toString output `shouldNotContain` "HasCallStack"
+  it "names the pathspecs when Git can't read one of them" $ \dir -> do
+    runInOk dir "git" ["init", "--quiet"]
+    writeFileText
+      (dir </> "bogus.toml")
+      "name = \"x\"\nhomepage = \"\"\nversion = \"\"\nnonTangledPathspecs = [\":(exclude,bogus)x\"]\n"
+    (exitCode, output) <- runIn dir "lilac" ["--project-conf", "bogus.toml", "lint", "hello-world.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "check that Git can read the nonTangledPathspecs of \"bogus.toml\""
 #+end_src
 
 ** ~lilac serve~
