@@ -275,7 +275,7 @@ import Lucid
     data_,
     dd_,
     div_,
-    doctypehtml_,
+    doctype_,
     dt_,
     figcaption_,
     figure_,
@@ -290,8 +290,10 @@ import Lucid
     height_,
     hr_,
     href_,
+    html_,
     id_,
     img_,
+    lang_,
     li_,
     link_,
     main_,
@@ -431,6 +433,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<type:HtmlWeaver>>
 
 <<f:weaveObject>>
+<<f:getDocLanguage>>
 <<f:sortFootnoteCells>>
 <<f:weaveCell>>
 <<f:toSafeHtmlId>>
@@ -1101,16 +1104,52 @@ style sheets, etc), before finally delegating to various helper functions.
 #+name: f:weaveObject
 #+begin_src haskell
 weaveObject :: Object -> HtmlWeaver ()
-weaveObject object = doctypehtml_ $ do
-  weaveConf <- ask
-  <<HTML head>>
-  body_ $ do
-    let lciCellPairs = sortFootnoteCells object
-    weaveNavbar
-    weaveAllTocs lciCellPairs
-    weaveMain object.orgDoc.meta lciCellPairs
-    weaveHeadingAncestry lciCellPairs
-    <<ClojureScript frontend script>>
+weaveObject object = do
+  doctype_
+  html_ [lang_ $ getDocLanguage object] $ do
+    weaveConf <- ask
+    <<HTML head>>
+    body_ $ do
+      let lciCellPairs = sortFootnoteCells object
+      weaveNavbar
+      weaveAllTocs lciCellPairs
+      weaveMain object.orgDoc.meta lciCellPairs
+      weaveHeadingAncestry lciCellPairs
+      <<ClojureScript frontend script>>
+#+end_src
+
+The ~lang~ attribute of the ~<html>~ element, which [[f:weaveObject]] gets from
+[[f:getDocLanguage]], says what language the page is in. Screen readers need it to
+pick how to pronounce the words, and browsers use it to hyphenate words and to
+offer to translate the page.
+The Web Content Accessibility Guidelines require it at their lowest level, and
+the Nu HTML Checker warns about every page without it. As in Orgmode,
+[[f:getDocLanguage]] takes it from ~#+language:~, such as ~#+language: de~ for
+German. It uses English (~en~) for a document without one, which is also
+Orgmode's default. See
+[[t:0300-weave-language]].
+
+#+name: f:getDocLanguage
+#+begin_src haskell
+getDocLanguage :: Object -> Text
+getDocLanguage object = case T.strip <$> lookup "language" object.orgDoc.meta of
+  Just lang | not (T.null lang) -> lang
+  _ -> "en"
+#+end_src
+
+#+name: ti:0300-weave-language
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-language
+#+begin_src org
+,#+language: de
+
+Hallo.
+#+end_src
+
+#+name: t:0300-weave-language
+#+begin_src haskell
+weaveExpect
+  "0300-weave-language"
+  ["<!DOCTYPE HTML><html lang=\"de\"><head>"]
 #+end_src
 
 [[f:sortFootnoteCells]] sorts footnote definition cells by the order in which they
@@ -8834,6 +8873,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-id-link-without-description>>
 <<t:0300-weave-title-markup>>
 <<t:0300-weave-untitled>>
+<<t:0300-weave-language>>
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>
 <<t:0300-weave-glossary-ids>>

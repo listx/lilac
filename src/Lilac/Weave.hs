@@ -226,7 +226,7 @@ import Lucid
     data_,
     dd_,
     div_,
-    doctypehtml_,
+    doctype_,
     dt_,
     figcaption_,
     figure_,
@@ -241,8 +241,10 @@ import Lucid
     height_,
     hr_,
     href_,
+    html_,
     id_,
     img_,
+    lang_,
     li_,
     link_,
     main_,
@@ -383,90 +385,97 @@ type HtmlWeaver :: Type -> Type
 type HtmlWeaver a = HtmlT (ReaderT WeaveConf Identity) a
 
 weaveObject :: Object -> HtmlWeaver ()
-weaveObject object = doctypehtml_ $ do
-  weaveConf <- ask
-  head_ $ do
-    meta_ [charset_ "utf-8"]
-    meta_ [name_ "viewport", content_ "width=device-width, initial-scale=1.0"]
-    title_ --
-      . toHtml --
-      . maybe "Untitled" getProseContents --
-      $ getDocTitle weaveConf weaveConf.originObjectPath
-    cssPath <- getRootRelativePath "css/default.css" --
-    link_ [rel_ "stylesheet", href_ cssPath]
+weaveObject object = do
+  doctype_
+  html_ [lang_ $ getDocLanguage object] $ do
+    weaveConf <- ask
+    head_ $ do
+      meta_ [charset_ "utf-8"]
+      meta_ [name_ "viewport", content_ "width=device-width, initial-scale=1.0"]
+      title_ --
+        . toHtml --
+        . maybe "Untitled" getProseContents --
+        $ getDocTitle weaveConf weaveConf.originObjectPath
+      cssPath <- getRootRelativePath "css/default.css" --
+      link_ [rel_ "stylesheet", href_ cssPath]
 
-    when weaveConf.hasFavicon $ do
-      faviconPath <- getRootRelativePath "favicon.png"
-      link_ [rel_ "shortcut icon", type_ "image/png", href_ faviconPath]
-    let onlyLocalImports'
-          | Just htmlHead <- weaveConf.projectConf.htmlHead =
-              htmlHead.onlyLocalImports
-          | otherwise = False
-    let fontsLink =
-          T.intercalate
-            ""
-            $ ["https://fonts.googleapis.com/css2?display=swap"]
-            <> map (\(name, weights) -> name <> weights) fonts
-        fonts :: [(Text, Text)]
-        fonts =
-          [ ( "&family=Source+Code+Pro:ital",
-              ",wght@0,200..900;1,200..900"
-            ),
-            ( "&family=Source+Sans+3:ital",
-              ",wght@0,200..900;1,200..900"
-            ),
-            ( "&family=Source+Serif+4:ital,opsz",
-              ",wght@0,8..60,200..900;1,8..60,200..900"
-            )
-          ]
-        defaultGoogleFonts :: HtmlWeaver ()
-        defaultGoogleFonts = do
-          link_ [rel_ "preconnect", href_ "https://fonts.googleapis.com"]
-          link_
-            [ rel_ "preconnect",
-              href_ "https://fonts.gstatic.com",
-              crossorigin_ "anonymous"
+      when weaveConf.hasFavicon $ do
+        faviconPath <- getRootRelativePath "favicon.png"
+        link_ [rel_ "shortcut icon", type_ "image/png", href_ faviconPath]
+      let onlyLocalImports'
+            | Just htmlHead <- weaveConf.projectConf.htmlHead =
+                htmlHead.onlyLocalImports
+            | otherwise = False
+      let fontsLink =
+            T.intercalate
+              ""
+              $ ["https://fonts.googleapis.com/css2?display=swap"]
+              <> map (\(name, weights) -> name <> weights) fonts
+          fonts :: [(Text, Text)]
+          fonts =
+            [ ( "&family=Source+Code+Pro:ital",
+                ",wght@0,200..900;1,200..900"
+              ),
+              ( "&family=Source+Sans+3:ital",
+                ",wght@0,200..900;1,200..900"
+              ),
+              ( "&family=Source+Serif+4:ital,opsz",
+                ",wght@0,8..60,200..900;1,8..60,200..900"
+              )
             ]
-          link_ [rel_ "stylesheet", href_ fontsLink]
-    when (not onlyLocalImports') $ defaultGoogleFonts --
+          defaultGoogleFonts :: HtmlWeaver ()
+          defaultGoogleFonts = do
+            link_ [rel_ "preconnect", href_ "https://fonts.googleapis.com"]
+            link_
+              [ rel_ "preconnect",
+                href_ "https://fonts.gstatic.com",
+                crossorigin_ "anonymous"
+              ]
+            link_ [rel_ "stylesheet", href_ fontsLink]
+      when (not onlyLocalImports') $ defaultGoogleFonts --
 
-    --
-    let defaultMathJaxSettings :: Text
-        defaultMathJaxSettings =
-          decodeUtf8
-            @Text
-            @ByteString
-            $(embedFile "src/Lilac/Weave/defaultMathJaxSettings.js")
-    when (not onlyLocalImports') $ script_ [] defaultMathJaxSettings
+      --
+      let defaultMathJaxSettings :: Text
+          defaultMathJaxSettings =
+            decodeUtf8
+              @Text
+              @ByteString
+              $(embedFile "src/Lilac/Weave/defaultMathJaxSettings.js")
+      when (not onlyLocalImports') $ script_ [] defaultMathJaxSettings
 
-    let defaultMathJaxImport :: HtmlWeaver ()
-        defaultMathJaxImport =
-          script_
-            [ id_ "MathJax-script",
-              async_ "",
-              src_ "https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"
-            ]
-            ("" :: Text)
-    when (not onlyLocalImports') $ defaultMathJaxImport --
+      let defaultMathJaxImport :: HtmlWeaver ()
+          defaultMathJaxImport =
+            script_
+              [ id_ "MathJax-script",
+                async_ "",
+                src_ "https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"
+              ]
+              ("" :: Text)
+      when (not onlyLocalImports') $ defaultMathJaxImport --
 
-    --
-    if
-      | Just htmlHead <- weaveConf.projectConf.htmlHead,
-        Just injectMe <- htmlHead.injection ->
-          toHtmlRaw @Text injectMe
-      | otherwise -> pure ()
-  body_ $ do
-    let lciCellPairs = sortFootnoteCells object
-    weaveNavbar
-    weaveAllTocs lciCellPairs
-    weaveMain object.orgDoc.meta lciCellPairs
-    weaveHeadingAncestry lciCellPairs
-    jsPath <- getRootRelativePath "js/lilac.js" --
-    script_
-      [ id_ "lilac-fe-script",
-        src_ jsPath
-      ]
-      ("" :: Text)
+      --
+      if
+        | Just htmlHead <- weaveConf.projectConf.htmlHead,
+          Just injectMe <- htmlHead.injection ->
+            toHtmlRaw @Text injectMe
+        | otherwise -> pure ()
+    body_ $ do
+      let lciCellPairs = sortFootnoteCells object
+      weaveNavbar
+      weaveAllTocs lciCellPairs
+      weaveMain object.orgDoc.meta lciCellPairs
+      weaveHeadingAncestry lciCellPairs
+      jsPath <- getRootRelativePath "js/lilac.js" --
+      script_
+        [ id_ "lilac-fe-script",
+          src_ jsPath
+        ]
+        ("" :: Text)
+
+getDocLanguage :: Object -> Text
+getDocLanguage object = case T.strip <$> lookup "language" object.orgDoc.meta of
+  Just lang | not (T.null lang) -> lang
+  _ -> "en"
 
 sortFootnoteCells :: Object -> [(LCI, Cell)]
 sortFootnoteCells object =

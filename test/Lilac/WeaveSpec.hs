@@ -214,6 +214,10 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-language"
+    ["<!DOCTYPE HTML><html lang=\"de\"><head>"]
+
+  weaveExpect
     "0300-weave-footnote-anchor"
     [ "href=\"#footnote-a_20b\"",
       "id=\"footnote-a_20b\""
