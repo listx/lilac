@@ -81,6 +81,11 @@ spec = around withProject $ do
       (exitCode, output) <- runIn dir "lilac" ["compile", "nope.org"]
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "could not read \"nope.org\""
+    it "compiles a file that is given twice only once" $ \dir -> do
+      writeFooOrg dir helloBlock
+      runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
+      runInOk dir "lilac" ["compile", "index.org"]
+      runInOk dir "lilac" ["archive", "index.lobj", "foo.lobj", "./foo.lobj", "--out-file", "project.larc"]
 
   describe "lilac archive" $ do
     it "writes the archive to --out-file" $ \dir -> do

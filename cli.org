@@ -203,6 +203,7 @@ import Relude
     newMVar,
     not,
     null,
+    ordNub,
     otherwise,
     pure,
     putLBS,
@@ -879,6 +880,14 @@ leaves all objects as they were. The text of the
 Org file goes through [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:normalizeInput][f:normalizeInput]] first [[(lilacCompile-normalizeInput)]], as it
 does in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:parseOrgDoc][f:parseOrgDoc]].
 
+We only compile a file once, even if it is named twice
+[[(lilacCompile-mapConcurrently)]]. This happens if a shell glob names it, and we
+name it again by hand, as in ~lilac compile *.org index.org~. Otherwise two
+threads would write the same object at once. One of them would fail because
+the other has the file locked, and the object would be left empty. We
+normalize the paths first, so that ~index.org~ and ~./index.org~ count as the same
+file.
+
 A parse error starts with the path of the Org file, followed by the line and the
 column, as in ~parse.org:6:4:~ [[(lilacCompile-sourceName)]]. This is the form that
 editors and other tools look for, in order to jump to the place of an error. So
@@ -889,7 +898,8 @@ quotes.
 #+begin_src haskell
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
 lilacCompile _globalOpts compileOpts = do
-  objsAndPaths <- mapConcurrently genObject compileOpts.inputs -- (ref:lilacCompile-mapConcurrently)
+  objsAndPaths <-
+    mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs -- (ref:lilacCompile-mapConcurrently)
   mapConcurrently_ writeObjToPath objsAndPaths
   where
     genObject inputPath = do
@@ -991,6 +1001,12 @@ extension is only a convention, which the default value follows. We don't
 enforce it, because if we changed the name behind the user's back, a Makefile
 rule would wait for a target that never appears.
 
+We only read an object once, even if it is named twice
+[[(f:lilacArchive-ordNub)]], for the same reason as in [[f:lilacCompile]]. Otherwise it
+would be in the archive twice, and [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]] would fail with
+~Found duplicate OIDs~ for the same file, as if two documents had the same ID. The paths of objects are already normalized (see
+[[f:readGPath]]), so ~index.lobj~ and ~./index.lobj~ are the same.
+
 Before writing the archive, we check that the Noweb references don't form a cycle
 ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findCycles][f:findCycles]]). We list the blocks of each cycle on lines of their own, each
 with the path of the object that it comes from [[(f:lilacArchive-showCycle)]]. A
@@ -1002,7 +1018,7 @@ in which they refer to each other.
 lilacArchive :: GlobalOpts -> ArchiveOpts -> IO ()
 lilacArchive globalOpts archiveOpts = do
   projectConf <- readProjectConf globalOpts.projectConf
-  pathsObjects <- mapM readObjectDirectly archiveOpts.inputs
+  pathsObjects <- mapM readObjectDirectly $ ordNub archiveOpts.inputs -- (ref:f:lilacArchive-ordNub)
   maybeArchive <- LC.mkArchive projectConf pathsObjects
   case maybeArchive of
     Left errMsg -> die errMsg
@@ -3181,6 +3197,11 @@ describe "lilac compile" $ do
     (exitCode, output) <- runIn dir "lilac" ["compile", "nope.org"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "could not read \"nope.org\""
+  it "compiles a file that is given twice only once" $ \dir -> do
+    writeFooOrg dir helloBlock
+    runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
+    runInOk dir "lilac" ["compile", "index.org"]
+    runInOk dir "lilac" ["archive", "index.lobj", "foo.lobj", "./foo.lobj", "--out-file", "project.larc"]
 #+end_src
 
 ** ~lilac archive~

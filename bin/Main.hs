@@ -183,6 +183,7 @@ import Relude
     newMVar,
     not,
     null,
+    ordNub,
     otherwise,
     pure,
     putLBS,
@@ -623,7 +624,8 @@ parseRawProjectConf input =
 
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
 lilacCompile _globalOpts compileOpts = do
-  objsAndPaths <- mapConcurrently genObject compileOpts.inputs --
+  objsAndPaths <-
+    mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs --
   mapConcurrently_ writeObjToPath objsAndPaths
   where
     genObject inputPath = do
@@ -650,7 +652,7 @@ lilacCompile _globalOpts compileOpts = do
 lilacArchive :: GlobalOpts -> ArchiveOpts -> IO ()
 lilacArchive globalOpts archiveOpts = do
   projectConf <- readProjectConf globalOpts.projectConf
-  pathsObjects <- mapM readObjectDirectly archiveOpts.inputs
+  pathsObjects <- mapM readObjectDirectly $ ordNub archiveOpts.inputs --
   maybeArchive <- LC.mkArchive projectConf pathsObjects
   case maybeArchive of
     Left errMsg -> die errMsg
