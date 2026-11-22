@@ -91,6 +91,7 @@ import Data.Char
     isAsciiLower,
     isAsciiUpper,
     isDigit,
+    isHexDigit,
     isSpace,
   )
 import Data.List (groupBy)
@@ -1237,7 +1238,7 @@ linkParser = do
   link <-
     MP.choice
       [ MP.try oidLinkParser,
-        MP.try protocolWebLinkParser,
+        protocolWebLinkParser, --
         MP.try fileLinkParser,
         MP.try footnoteLinkParser,
         MP.try rawLinkParser
@@ -1289,11 +1290,11 @@ failIfVerbatimOrCode = do
 
 protocolWebLinkParser :: OrgParser Link
 protocolWebLinkParser = do
-  maybeUri <-
-    MP.between
-      (string "[[")
-      (string "]")
-      uriParser
+  _ <- MP.try . MP.lookAhead $ string "[[" >> protocolParser --
+  _ <- string "[["
+  o <- MP.getOffset
+  maybeUri <- uriParser
+  _ <- string "]"
 
   pState <- get
   let mask = pState.styleMask
@@ -1308,9 +1309,10 @@ protocolWebLinkParser = do
       [ MP.try $ string "]" >> pure [implicitNameStyledText],
         MP.try linkDisplayNameParser
       ]
-  case N.parseURI (T.unpack $ encodeSpaces maybeUri) of --
-    Nothing ->
-      fail $ "(protocol web link) not a valid URI: " <> (T.unpack maybeUri)
+  case N.parseURI (T.unpack $ encodeTarget maybeUri) of --
+    Nothing -> do
+      MP.setOffset o
+      fail $ "the target of this link is not a valid URL: " <> T.unpack maybeUri
     Just uri ->
       pure
         $ Link
@@ -1318,14 +1320,29 @@ protocolWebLinkParser = do
             name = displayName
           }
   where
+    protocolParser :: OrgParser Text
+    protocolParser = MP.choice $ map (MP.try . string) protocolsWeb
     uriParser :: OrgParser Text
     uriParser = do
-      protocol <- MP.choice $ map (MP.try . string) protocolsWeb
+      protocol <- protocolParser
       rest <- MP.takeWhile1P (Just "name character") (/= ']')
       pure $ protocol <> rest
-    encodeSpaces :: Text -> Text
-    encodeSpaces =
-      T.replace " " "%20" . T.intercalate " " . map T.strip . T.splitOn "\n"
+    encodeTarget :: Text -> Text
+    encodeTarget =
+      T.pack
+        . encodeStrayPercents --
+        . N.escapeURIString N.isAllowedInURI --
+        . T.unpack
+        . T.intercalate " "
+        . map T.strip
+        . T.splitOn "\n"
+    encodeStrayPercents :: String -> String
+    encodeStrayPercents = \case
+      '%' : a : b : rest
+        | isHexDigit a && isHexDigit b -> '%' : a : b : encodeStrayPercents rest
+      '%' : rest -> "%25" <> encodeStrayPercents rest
+      c : rest -> c : encodeStrayPercents rest
+      [] -> []
 
 fileLinkParser :: OrgParser Link
 fileLinkParser = do

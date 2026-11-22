@@ -1315,6 +1315,41 @@ spec = do
     )
 
   shouldParseWith
+    "0006-links-web-encode"
+    ( nilOrgDoc
+        [ CParagraph
+            $ Prose
+              [ PTokenLink
+                  Link
+                    { target =
+                        LinkTargetURI
+                          N.URI
+                            { N.uriScheme = "https:",
+                              N.uriAuthority =
+                                Just
+                                  N.URIAuth
+                                    { N.uriUserInfo = "",
+                                      N.uriRegName = "x.y",
+                                      N.uriPort = ""
+                                    },
+                              N.uriPath = "/B%C3%BCcher",
+                              N.uriQuery = "?q=%7Ba%7Cb%7D&p=100%25&r=%41",
+                              N.uriFragment = ""
+                            },
+                      name = [stext "x" []]
+                    }
+                  1
+              ]
+        ]
+        []
+    )
+
+  shouldFailWithMessage
+    "0006-links-web-invalid"
+    "the target of this link is not a valid URL: https://x.y/a#b#c"
+    6
+
+  shouldParseWith
     "0006-links-oids"
     ( nilOrgDoc
         [ CParagraph

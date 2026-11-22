@@ -813,6 +813,7 @@ import Data.Char
     isAsciiLower,
     isAsciiUpper,
     isDigit,
+    isHexDigit,
     isSpace,
   )
 import Data.List (groupBy)
@@ -3958,7 +3959,7 @@ linkParser = do
   link <-
     MP.choice
       [ MP.try oidLinkParser,
-        MP.try protocolWebLinkParser,
+        protocolWebLinkParser, -- (ref:f:linkParser-protocolWebLinkParser)
         MP.try fileLinkParser,
         MP.try footnoteLinkParser,
         MP.try rawLinkParser
@@ -4819,11 +4820,11 @@ not just for [[id:8fe81206-f50d-4200-a95e-99278e0ad410][Raw links]] but also tho
 #+begin_src haskell
 protocolWebLinkParser :: OrgParser Link
 protocolWebLinkParser = do
-  maybeUri <-
-    MP.between
-      (string "[[")
-      (string "]")
-      uriParser
+  _ <- MP.try . MP.lookAhead $ string "[[" >> protocolParser -- (ref:f:protocolWebLinkParser-lookAhead)
+  _ <- string "[["
+  o <- MP.getOffset
+  maybeUri <- uriParser
+  _ <- string "]"
 
   pState <- get
   let mask = pState.styleMask
@@ -4838,9 +4839,10 @@ protocolWebLinkParser = do
       [ MP.try $ string "]" >> pure [implicitNameStyledText],
         MP.try linkDisplayNameParser
       ]
-  case N.parseURI (T.unpack $ encodeSpaces maybeUri) of -- (ref:f:protocolWebLinkParser-encodeSpaces)
-    Nothing ->
-      fail $ "(protocol web link) not a valid URI: " <> (T.unpack maybeUri)
+  case N.parseURI (T.unpack $ encodeTarget maybeUri) of -- (ref:f:protocolWebLinkParser-encodeTarget)
+    Nothing -> do
+      MP.setOffset o
+      fail $ "the target of this link is not a valid URL: " <> T.unpack maybeUri
     Just uri ->
       pure
         $ Link
@@ -4848,26 +4850,57 @@ protocolWebLinkParser = do
             name = displayName
           }
   where
+    protocolParser :: OrgParser Text
+    protocolParser = MP.choice $ map (MP.try . string) protocolsWeb
     uriParser :: OrgParser Text
     uriParser = do
-      protocol <- MP.choice $ map (MP.try . string) protocolsWeb
+      protocol <- protocolParser
       rest <- MP.takeWhile1P (Just "name character") (/= ']')
       pure $ protocol <> rest
-    encodeSpaces :: Text -> Text
-    encodeSpaces =
-      T.replace " " "%20" . T.intercalate " " . map T.strip . T.splitOn "\n"
+    encodeTarget :: Text -> Text
+    encodeTarget =
+      T.pack
+        . encodeStrayPercents -- (ref:f:protocolWebLinkParser-encodeStrayPercents)
+        . N.escapeURIString N.isAllowedInURI -- (ref:f:protocolWebLinkParser-escapeURIString)
+        . T.unpack
+        . T.intercalate " "
+        . map T.strip
+        . T.splitOn "\n"
+    encodeStrayPercents :: String -> String
+    encodeStrayPercents = \case
+      '%' : a : b : rest
+        | isHexDigit a && isHexDigit b -> '%' : a : b : encodeStrayPercents rest
+      '%' : rest -> "%25" <> encodeStrayPercents rest
+      c : rest -> c : encodeStrayPercents rest
+      [] -> []
 #+end_src
 
 Orgmode allows spaces in the target of a link, as in ~[[https://x.y/a b][spaced]]~,
-and percent-encodes them on export. But ~parseURI~ rejects a URI with a space in
-it, so we do the same as Orgmode before we parse the URI
-[[(f:protocolWebLinkParser-encodeSpaces)]]. First, a line break with the spaces
+and other characters that a URL doesn't allow as they are, such as letters
+outside of ASCII (as in ~https://de.wikipedia.org/wiki/Bücher~), ~{~, ~|~, or ~^~.
+Browsers accept them too, and percent-encode them when they send the request.
+But ~parseURI~ rejects them, so we percent-encode them first
+[[(f:protocolWebLinkParser-encodeTarget)]]. First, a line break with the spaces
 around it becomes a single space, as in Orgmode. ~fill-paragraph~ in Emacs can
-put such a line break into a long link. Then we encode every space as ~%20~, so
-two spaces in a row stay two spaces. Without this, the ~MP.try~ in
-[[f:linkParser]] would hide the failure, and the user would only see ~unexpected '['~ at the start of the link. A link without a
-display name still shows the target as it was written, with the space. See
-[[ti:0006-links-web-space]].
+put such a line break into a long link. Then ~escapeURIString~ encodes every
+character that a URL doesn't allow [[(f:protocolWebLinkParser-escapeURIString)]], as
+the bytes of its UTF-8 encoding. This encodes every space as ~%20~, so two spaces
+in a row stay two spaces. ~escapeURIString~ keeps every ~%~, because it can't tell one that starts a
+percent-encoded byte (as in ~%20~) from one that doesn't (as in ~100%~). So
+~encodeStrayPercents~ [[(f:protocolWebLinkParser-encodeStrayPercents)]] encodes
+each ~%~ that isn't followed by two hex digits as ~%25~. A link without a display
+name still shows the target as it was written. See [[ti:0006-links-web-space]] and
+[[ti:0006-links-web-encode]].
+
+A target can still fail to be a URL after this, because a character that a URL
+allows is in the wrong place, as in a second ~#~. If [[f:linkParser]] wrapped
+[[f:protocolWebLinkParser]] in ~MP.try~, it would hide such a failure, and the user
+would only see ~unexpected '['~ at the start of the link. So [[f:linkParser]] calls
+[[f:protocolWebLinkParser]] without ~MP.try~ [[(f:linkParser-protocolWebLinkParser)]].
+[[f:protocolWebLinkParser]] only looks ahead for the ~[[~ and the protocol
+[[(f:protocolWebLinkParser-lookAhead)]] before it commits to the link. Once it has
+seen them, no other kind of link can be there, so its errors are the ones to
+show. The error points at the target. See [[ti:0006-links-web-invalid]].
 
 #+name: ti:0006-links-web-space
 #+header: :tangle test/Lilac/ParseSpec/0006-links-web-space
@@ -4907,6 +4940,59 @@ shouldParseWith
       ]
       []
   )
+#+end_src
+
+#+name: ti:0006-links-web-encode
+#+header: :tangle test/Lilac/ParseSpec/0006-links-web-encode
+#+begin_src org
+[[https://x.y/Bücher?q={a|b}&p=100%&r=%41][x]]
+#+end_src
+
+#+name: t:0006-links-web-encode
+#+begin_src haskell
+shouldParseWith
+  "0006-links-web-encode"
+  ( nilOrgDoc
+      [ CParagraph
+          $ Prose
+            [ PTokenLink
+                Link
+                  { target =
+                      LinkTargetURI
+                        N.URI
+                          { N.uriScheme = "https:",
+                            N.uriAuthority =
+                              Just
+                                N.URIAuth
+                                  { N.uriUserInfo = "",
+                                    N.uriRegName = "x.y",
+                                    N.uriPort = ""
+                                  },
+                            N.uriPath = "/B%C3%BCcher",
+                            N.uriQuery = "?q=%7Ba%7Cb%7D&p=100%25&r=%41",
+                            N.uriFragment = ""
+                          },
+                    name = [stext "x" []]
+                  }
+                1
+            ]
+      ]
+      []
+  )
+#+end_src
+
+#+name: ti:0006-links-web-invalid
+#+header: :tangle test/Lilac/ParseSpec/0006-links-web-invalid
+#+begin_src org
+See [[https://x.y/a#b#c][x]].
+#+end_src
+
+#+name: t:0006-links-web-invalid
+#+begin_src haskell
+shouldFailWithMessage
+  "0006-links-web-invalid"
+  "the target of this link is not a valid URL: https://x.y/a#b#c"
+  6
 #+end_src
 
 #+name: ti:0006-links-web-protocols
@@ -17162,6 +17248,8 @@ Below are all of the individual test cases.
 <<t:0006-links>>
 <<t:0006-links-web-protocols>>
 <<t:0006-links-web-space>>
+<<t:0006-links-web-encode>>
+<<t:0006-links-web-invalid>>
 <<t:0006-links-oids>>
 <<t:0006-links-oids-lenient-whitespace>>
 <<t:0006-links-oids-line-labels>>
