@@ -5890,9 +5890,19 @@ weaveCollectedGlossaryTerm (lciPair@(lciStart, _), objPath) = do
           objPath
           lciStart
           externalCell -> do
+        let externalConf =
+              weaveConf
+                { citeprocResult =
+                    lookupDefault (CP.Result [] [] []) objPath weaveConf.citeprocResults
+                }
+            weaveExternal :: HtmlWeaver () -> HtmlWeaver ()
+            weaveExternal =
+              toHtmlRaw
+                . pointPageAnchorsTo (T.takeWhile (/= '#') externalLinkAnchor) -- (ref:external-term-anchors)
+                . renderAsText externalConf -- (ref:external-term-citations)
         div_ [class_ "glossary-term"] $ do
           dt_ [] $ do
-            weaveProse glossaryTerm.term
+            weaveExternal $ weaveProse glossaryTerm.term -- (ref:external-term-term)
           dd_ $ do
             a_ [href_ externalLinkAnchor] $ do
               span_ [class_ "glossary-external-source"] $ do
@@ -5904,17 +5914,9 @@ weaveCollectedGlossaryTerm (lciPair@(lciStart, _), objPath) = do
                             style = styleMaskFrom []
                           }
                     ]
-            let externalConf =
-                  weaveConf
-                    { citeprocResult =
-                        lookupDefault (CP.Result [] [] []) objPath weaveConf.citeprocResults
-                    }
-            toHtmlRaw
-              . pointPageAnchorsTo (T.takeWhile (/= '#') externalLinkAnchor) -- (ref:external-term-anchors)
-              . renderAsText externalConf -- (ref:external-term-citations)
-              $ do
-                weaveProse glossaryTerm.definition
-                weaveRemainingGlossaryDefinition lciPair extObj.orgDoc.cells
+            weaveExternal $ do
+              weaveProse glossaryTerm.definition
+              weaveRemainingGlossaryDefinition lciPair extObj.orgDoc.cells
     | otherwise -> toHtml @Text "error: glossary term processing error"
 #+end_src
 
@@ -5927,14 +5929,80 @@ In contrast, [[(external-term)]] weaves external terms (terms that are defined i
 ~externalOrgDocName~ [[(external-doc-name)]]. Getting the ~externalOrgDocName~ (and the
 link to it) is handled by [[f:getRootRelativeOrgDocCellLink]].
 
-The definition of an external term comes from another page, and two kinds of
-things in it only make sense on that page. A citation is a number that points
-into the citations of its own page, so we weave the definition with the
-Citeproc result of that page [[(external-term-citations)]]. Otherwise it would come
-out as nothing, or as some other citation of the current page. Also, the links
-of citations and footnotes go to anchors on their own page, such as
-~#ref-knuth_literate_1984~. These anchors are not on the current page. So we make them
-point to the other page [[(external-term-anchors)]], with [[f:pointPageAnchorsTo]].
+An external term and its definition come from another page, and two kinds of
+things in them only make sense on that page. A citation is a number that points
+into the citations of its own page, so we weave them with the Citeproc result of
+that page [[(external-term-citations)]]. Otherwise it would come out as nothing, or
+as some other citation of the current page. Also, the links of citations and
+footnotes go to anchors on their own page, such as ~#ref-knuth_literate_1984~.
+These anchors are not on the current page. So we make them point to the other
+page [[(external-term-anchors)]], with [[f:pointPageAnchorsTo]]. This goes for the
+term itself too [[(external-term-term)]], which can have a footnote or a citation
+just like its definition. Otherwise the footnote of a term such as
+~- beta[fn:x] :: ...~ would link to ~#footnote-x~ on the current page, where
+there is no such footnote. See [[t:0308-global-glossary]].
+
+#+name: ti:0308-global-glossary-a
+#+header: :tangle test/Lilac/WeaveSpec/0308-global-glossary-a
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000a308
+:END:
+
+,#+print_glossary: global
+#+end_src
+
+#+name: ti:0308-global-glossary-b
+#+header: :tangle test/Lilac/WeaveSpec/0308-global-glossary-b
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000b308
+:END:
+
+  - beta[fn:x] :: Defined in b[fn:y].
+
+[fn:x] On the term.
+
+[fn:y] On the definition.
+#+end_src
+
+#+name: t:0308-global-glossary
+#+begin_src haskell
+describe "0308-global-glossary" $ do
+  pathObjs <-
+    runIO
+      $ LC.readObjectsFrom
+        "test/Lilac/WeaveSpec/"
+        [ "0308-global-glossary-a",
+          "0308-global-glossary-b"
+        ]
+  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let objA =
+        filter
+          (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
+          pathObjs
+  case (maybeArchive, objA) of
+    (Right archive, [(path, obj)]) -> do
+      let weaveConf =
+            WeaveConf
+              { projectConf = emptyProjectConf,
+                archive = archive,
+                originObjectPath = path,
+                rootRelativePrefix = GPath "/",
+                citeprocResult = CP.Result [] [] [],
+                citeprocResults = mempty,
+                hasFavicon = False
+              }
+          woven = LW.renderAsText weaveConf $ LW.weaveObject obj
+          bPath :: String
+          bPath = "/test/Lilac/WeaveSpec/0308-global-glossary-b.html"
+      it "links the footnotes of a term from another document to that document" $ do
+        T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#footnote-x\"")
+        T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#footnote-y\"")
+        T.unpack woven `shouldNotContain` "href=\"#footnote-"
+    (Left errMsg, _) -> it "programmer error" $ expectationFailure errMsg
+    _ -> it "programmer error" $ expectationFailure "object a not found"
+#+end_src
 
 #+name: f:pointPageAnchorsTo
 #+begin_src haskell
@@ -8922,6 +8990,7 @@ import Test.Hspec
     runIO,
     shouldBe,
     shouldContain,
+    shouldNotContain,
     shouldStartWith,
   )
 import Text.Megaparsec qualified as MP
@@ -9134,6 +9203,7 @@ expectCiteprocResult path expected = do
 <<t:0305-gtoc-no-root-index>>
 <<t:0306-root-relative-prefix>>
 <<t:0307-path-encoding>>
+<<t:0308-global-glossary>>
 <<t:0400-citeproc-basic>>
 <<t:0400-citeproc-no-style>>
 <<t:0400-citeproc-unknown-key>>

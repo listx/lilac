@@ -88,6 +88,7 @@ import Test.Hspec
     runIO,
     shouldBe,
     shouldContain,
+    shouldNotContain,
     shouldStartWith,
   )
 import Text.Megaparsec qualified as MP
@@ -384,6 +385,41 @@ spec = do
           T.unpack woven
             `shouldContain` "href=\"/test/Lilac/WeaveSpec/0307-path-encoding%20b%23.html\""
           T.unpack woven `shouldContain` "href=\"0307-path-encoding%20b%23\""
+      (Left errMsg, _) -> it "programmer error" $ expectationFailure errMsg
+      _ -> it "programmer error" $ expectationFailure "object a not found"
+
+  describe "0308-global-glossary" $ do
+    pathObjs <-
+      runIO
+        $ LC.readObjectsFrom
+          "test/Lilac/WeaveSpec/"
+          [ "0308-global-glossary-a",
+            "0308-global-glossary-b"
+          ]
+    maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+    let objA =
+          filter
+            (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
+            pathObjs
+    case (maybeArchive, objA) of
+      (Right archive, [(path, obj)]) -> do
+        let weaveConf =
+              WeaveConf
+                { projectConf = emptyProjectConf,
+                  archive = archive,
+                  originObjectPath = path,
+                  rootRelativePrefix = GPath "/",
+                  citeprocResult = CP.Result [] [] [],
+                  citeprocResults = mempty,
+                  hasFavicon = False
+                }
+            woven = LW.renderAsText weaveConf $ LW.weaveObject obj
+            bPath :: String
+            bPath = "/test/Lilac/WeaveSpec/0308-global-glossary-b.html"
+        it "links the footnotes of a term from another document to that document" $ do
+          T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#footnote-x\"")
+          T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#footnote-y\"")
+          T.unpack woven `shouldNotContain` "href=\"#footnote-"
       (Left errMsg, _) -> it "programmer error" $ expectationFailure errMsg
       _ -> it "programmer error" $ expectationFailure "object a not found"
 

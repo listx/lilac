@@ -1956,9 +1956,19 @@ weaveCollectedGlossaryTerm (lciPair@(lciStart, _), objPath) = do
           objPath
           lciStart
           externalCell -> do
+        let externalConf =
+              weaveConf
+                { citeprocResult =
+                    lookupDefault (CP.Result [] [] []) objPath weaveConf.citeprocResults
+                }
+            weaveExternal :: HtmlWeaver () -> HtmlWeaver ()
+            weaveExternal =
+              toHtmlRaw
+                . pointPageAnchorsTo (T.takeWhile (/= '#') externalLinkAnchor) --
+                . renderAsText externalConf --
         div_ [class_ "glossary-term"] $ do
           dt_ [] $ do
-            weaveProse glossaryTerm.term
+            weaveExternal $ weaveProse glossaryTerm.term --
           dd_ $ do
             a_ [href_ externalLinkAnchor] $ do
               span_ [class_ "glossary-external-source"] $ do
@@ -1970,17 +1980,9 @@ weaveCollectedGlossaryTerm (lciPair@(lciStart, _), objPath) = do
                             style = styleMaskFrom []
                           }
                     ]
-            let externalConf =
-                  weaveConf
-                    { citeprocResult =
-                        lookupDefault (CP.Result [] [] []) objPath weaveConf.citeprocResults
-                    }
-            toHtmlRaw
-              . pointPageAnchorsTo (T.takeWhile (/= '#') externalLinkAnchor) --
-              . renderAsText externalConf --
-              $ do
-                weaveProse glossaryTerm.definition
-                weaveRemainingGlossaryDefinition lciPair extObj.orgDoc.cells
+            weaveExternal $ do
+              weaveProse glossaryTerm.definition
+              weaveRemainingGlossaryDefinition lciPair extObj.orgDoc.cells
     | otherwise -> toHtml @Text "error: glossary term processing error"
 
 pointPageAnchorsTo :: Text -> Text -> Text
