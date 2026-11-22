@@ -129,6 +129,43 @@ spec = do
       "id=\"lb-b-x~b-y~2\""
     ]
 
+  describe "0300-weave-block-children-elsewhere" $ do
+    pathObjs <-
+      runIO
+        $ LC.readObjectsFrom
+          "test/Lilac/WeaveSpec/"
+          [ "0300-weave-block-children-elsewhere-a",
+            "0300-weave-block-children-elsewhere-b"
+          ]
+    maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+    case maybeArchive of
+      Right archive -> do
+        let weave suffix =
+              [ LW.renderAsText weaveConf $ LW.weaveObject obj
+              | (path, obj) <- pathObjs,
+                suffix `T.isSuffixOf` T.pack (decodeGPath path),
+                let weaveConf =
+                      WeaveConf
+                        { projectConf = emptyProjectConf,
+                          archive = archive,
+                          originObjectPath = path,
+                          rootRelativePrefix = GPath "",
+                          citeprocResult = CP.Result [] [] [],
+                          citeprocResults = mempty,
+                          hasFavicon = False
+                        }
+              ]
+            bAnchor = "test_2FLilac_2FWeaveSpec_2F0300-weave-block-children-elsewhere-b~b-shared" :: String
+        it "gives each link in the block an ID of its own" $ do
+          let wovenA = T.unpack . T.concat $ weave "-a"
+          wovenA `shouldContain` "id=\"lb-b-x~b-shared\""
+          wovenA `shouldContain` ("id=\"lb-b-x~" <> bAnchor <> "\"")
+          wovenA `shouldContain` ("id=\"lb-b-x~" <> bAnchor <> "~2\"")
+        it "links to the first of them from the other document" $ do
+          T.unpack (T.concat $ weave "-b")
+            `shouldContain` ("#lb-b-x~" <> bAnchor <> "\"")
+      Left errMsg -> it "programmer error" $ expectationFailure errMsg
+
   weaveExpect
     "0300-weave-named-unnumbered-equations"
     [ "<p id=\"eqn-first\">",

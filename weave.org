@@ -425,7 +425,7 @@ import Relude
   )
 import Relude.Extra.Map (insert, keys, lookup, lookupDefault, toPairs)
 import Skylighting qualified as Sky
-import System.FilePath (normalise, takeDirectory, (</>))
+import System.FilePath (dropExtension, normalise, takeDirectory, (</>))
 import System.IO (utf8)
 import System.OsPath qualified as P
 import Text.Blaze.Html.Renderer.Text (renderHtml)
@@ -447,6 +447,8 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:getLineLabelAnchor>>
 <<f:getBibRefAnchor>>
 <<f:getChildLinkId>>
+<<f:qualifyChildAnchor>>
+<<f:getChildLinkAnchor>>
 <<f:findDuplicateHtmlIds>>
 <<f:lciAttrs>>
 <<f:wrapWith>>
@@ -2722,6 +2724,7 @@ these links to be simple without any extra decorations
 #+begin_src haskell
 weaveLink :: Maybe (Block, Int) -> Link -> Int -> HtmlWeaver ()
 weaveLink maybeParent link linkNumber = do
+  weaveConf <- ask
   wovenLinkTarget <- case link.target of
     LinkTargetFilePath path -> weaveFileLinkTarget path -- (ref:f:weaveLink-file)
     _ -> weaveLinkTarget (isJust maybeParent) link.target
@@ -2740,7 +2743,7 @@ weaveLink maybeParent link linkNumber = do
           _ -> case maybeParent of
             Just (parentBlock, occurrence) ->
               let parentBlockId = getLinkAnchor Nothing $ CBlock parentBlock
-                  childBlockId = T.takeWhileEnd (/= '#') wovenLinkTarget
+                  childBlockId = getChildLinkAnchor weaveConf link.target
                in [id_ $ getChildLinkId parentBlockId childBlockId occurrence]
             Nothing -> proseLinkId
       proseLinkId
@@ -2750,7 +2753,6 @@ weaveLink maybeParent link linkNumber = do
     attrs
     $ sequence_
     $ map weaveStyledText linkDisplayName
-  weaveConf <- ask
   if
     | LinkTargetLineLabel _ <- link.target,
       Just _ <- maybeParent -> do
@@ -2792,6 +2794,44 @@ getChildLinkId parentAnchor childAnchor occurrence
   | otherwise = linkId
   where
     linkId = "lb-" <> parentAnchor <> "~" <> childAnchor
+#+end_src
+
+The anchor of a block is only unique within its own page. A block can use
+blocks of the same name from two other documents, or a block of its own
+document and a block of the same name in another one, and the anchors of both
+are then ~b-shared~ (say). So for a child block in another document,
+[[f:qualifyChildAnchor]] puts the path of that document (without ~.lobj~) in
+front of its anchor, again joined with =~=. This is still unambiguous. The last
+part of an ID with three parts is either an anchor, which starts with a letter,
+or the count of a repeated link, which is a number.
+
+#+name: f:qualifyChildAnchor
+#+begin_src haskell
+qualifyChildAnchor :: GPath -> GPath -> Text -> Text
+qualifyChildAnchor parentPath childPath childAnchor
+  | parentPath == childPath = childAnchor
+  | otherwise =
+      encodeHtmlIdPart (T.pack . dropExtension $ decodeGPath childPath)
+        <> "~"
+        <> childAnchor
+#+end_src
+
+[[f:weaveLink]] gets the anchor of the child block from the link with
+[[f:getChildLinkAnchor]], which looks up the block that the link leads to,
+however the link names it (by the ID of its document, or by the ID of the
+heading that it is under).
+
+#+name: f:getChildLinkAnchor
+#+begin_src haskell
+getChildLinkAnchor :: WeaveConf -> LinkTarget -> Text
+getChildLinkAnchor weaveConf = \case
+  LinkTargetOid linkOid
+    | Just gci <- lookup linkOid weaveConf.archive.symbols,
+      Just (_, cell) <- gciToObjCell weaveConf.archive gci,
+      Just childPath <- gciToObjPath weaveConf.archive gci ->
+        qualifyChildAnchor weaveConf.originObjectPath childPath
+          $ getLinkAnchor Nothing cell
+  _ -> ""
 #+end_src
 
 Links in prose get their ~id~ from their link number, which the parser counts
@@ -3852,7 +3892,10 @@ weaveParentBlock childBlock (gci, _, objPath, _, name) = do
     Nothing -> pure ()
     Just (docName, linkAnchor, _) -> do
       let (pagePath, parentAnchor) = T.breakOnEnd "#" linkAnchor -- (ref:f:weaveParentBlock-pagePath)
-          childAnchor = getLinkAnchor Nothing $ CBlock childBlock
+          childAnchor =
+            qualifyChildAnchor objPath weaveConf.originObjectPath -- (ref:f:weaveParentBlock-qualifyChildAnchor)
+              . getLinkAnchor Nothing
+              $ CBlock childBlock
           linkAnchorWithChild = pagePath <> getChildLinkId parentAnchor childAnchor 1 -- (ref:f:weaveParentBlock-linkAnchorWithChild)
       if objPath /= weaveConf.originObjectPath
         then do
@@ -3868,7 +3911,10 @@ weaveParentBlock childBlock (gci, _, objPath, _, name) = do
 For a parent block in another document, the link to it is the path of that
 page, then ~#~, then the anchor of the block. We split it after the ~#~
 [[(f:weaveParentBlock-pagePath)]], so that we can replace the anchor with the ID
-of the link inside the parent block.
+of the link inside the parent block. That ID names the document of the child
+block (this one) when the parent block is in another document
+[[(f:weaveParentBlock-qualifyChildAnchor)]], in the same way as
+[[f:weaveLink]] does on the page of the parent block.
 
 ** Body toggle (expand/collapse) button
 :PROPERTIES:
@@ -4119,17 +4165,18 @@ spliceLinks :: Text -> [Link] -> Block -> HtmlWeaver Text
 spliceLinks colorized links block = do
   weaveConf <- ask
   let colorizedStrs = T.splitOn "\NUL" colorized
-      f :: ([Text], [Link], [LinkTarget]) -> Text -> ([Text], [Link], [LinkTarget])
+      f :: ([Text], [Link], [Text]) -> Text -> ([Text], [Link], [Text])
       f (acc, [], seen) colorizedStr = (colorizedStr : acc, [], seen)
       f (acc, link : links', seen) colorizedStr =
-        let occurrence = 1 + length (filter (== link.target) seen) -- (ref:f:spliceLinks-occurrence)
+        let childAnchor = getChildLinkAnchor weaveConf link.target
+            occurrence = 1 + length (filter (== childAnchor) seen) -- (ref:f:spliceLinks-occurrence)
          in ( colorizedStr
                 : (renderAsText weaveConf $ weaveLink (Just (block, occurrence)) link (-1))
                 : acc,
               links',
-              link.target : seen
+              childAnchor : seen
             )
-      firstOf3 :: ([Text], [Link], [LinkTarget]) -> [Text]
+      firstOf3 :: ([Text], [Link], [Text]) -> [Text]
       firstOf3 (x, _, _) = x
   pure
     . T.intercalate ""
@@ -4140,10 +4187,13 @@ spliceLinks colorized links block = do
 #+end_src
 
 A block can name the same child block more than once. Each of these links needs
-an ~id~ of its own. So we count the links to the same target that came before it
+an ~id~ of its own. So we count the links to the same block that came before it
 in the block [[(f:spliceLinks-occurrence)]]. [[f:getChildLinkId]] then adds that
-number, plus one, to the ~id~ of every link after the first. The first one keeps the ~id~ without a
-number, which is the one that [[f:weaveParentBlock]] links to.
+number, plus one, to the ~id~ of every link after the first. The first one keeps
+the ~id~ without a number, which is the one that [[f:weaveParentBlock]] links to.
+We count the links by the anchor that [[f:getChildLinkAnchor]] gives, and not by
+the target as it is written. This is because two links can name the same block
+in different ways: by the ID of its document, or by the ID of its heading.
 [[t:0300-weave-block-repeated-child]] checks this.
 
 #+name: ti:0300-weave-block-repeated-child
@@ -4169,6 +4219,96 @@ weaveExpect
   [ "id=\"lb-b-x~b-y\"",
     "id=\"lb-b-x~b-y~2\""
   ]
+#+end_src
+
+The anchor of a child block in another document has the path of that document
+in front of it (see [[f:qualifyChildAnchor]]). We count the links that lead to the
+same block together, however they name it. In
+[[ti:0300-weave-block-children-elsewhere-a]], the block ~x~ uses a block ~shared~
+of its own document, and the block ~shared~ of
+[[ti:0300-weave-block-children-elsewhere-b]] twice: by the ID of that document,
+and by the ID of the heading that the block is under.
+[[t:0300-weave-block-children-elsewhere]] checks that the three links get three
+different IDs, and that the "Used by" list of the page of the other document
+links to the first of them.
+
+#+name: ti:0300-weave-block-children-elsewhere-a
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-block-children-elsewhere-a
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000a300
+:END:
+
+,#+name: shared
+,#+begin_src txt
+a
+,#+end_src
+
+,#+name: x
+,#+begin_src txt
+<<shared>>
+<<id:00000000-0000-0000-0000-00000000b300::shared>>
+<<id:00000000-0000-0000-0000-00000000c300::shared>>
+,#+end_src
+#+end_src
+
+#+name: ti:0300-weave-block-children-elsewhere-b
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-block-children-elsewhere-b
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000b300
+:END:
+
+,* Heading
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000c300
+:END:
+
+,#+name: shared
+,#+begin_src txt
+b
+,#+end_src
+#+end_src
+
+#+name: t:0300-weave-block-children-elsewhere
+#+begin_src haskell
+describe "0300-weave-block-children-elsewhere" $ do
+  pathObjs <-
+    runIO
+      $ LC.readObjectsFrom
+        "test/Lilac/WeaveSpec/"
+        [ "0300-weave-block-children-elsewhere-a",
+          "0300-weave-block-children-elsewhere-b"
+        ]
+  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  case maybeArchive of
+    Right archive -> do
+      let weave suffix =
+            [ LW.renderAsText weaveConf $ LW.weaveObject obj
+            | (path, obj) <- pathObjs,
+              suffix `T.isSuffixOf` T.pack (decodeGPath path),
+              let weaveConf =
+                    WeaveConf
+                      { projectConf = emptyProjectConf,
+                        archive = archive,
+                        originObjectPath = path,
+                        rootRelativePrefix = GPath "",
+                        citeprocResult = CP.Result [] [] [],
+                        citeprocResults = mempty,
+                        hasFavicon = False
+                      }
+            ]
+          bAnchor = "test_2FLilac_2FWeaveSpec_2F0300-weave-block-children-elsewhere-b~b-shared" :: String
+      it "gives each link in the block an ID of its own" $ do
+        let wovenA = T.unpack . T.concat $ weave "-a"
+        wovenA `shouldContain` "id=\"lb-b-x~b-shared\""
+        wovenA `shouldContain` ("id=\"lb-b-x~" <> bAnchor <> "\"")
+        wovenA `shouldContain` ("id=\"lb-b-x~" <> bAnchor <> "~2\"")
+      it "links to the first of them from the other document" $ do
+        T.unpack (T.concat $ weave "-b")
+          `shouldContain` ("#lb-b-x~" <> bAnchor <> "\"")
+    Left errMsg -> it "programmer error" $ expectationFailure errMsg
 #+end_src
 
 Syntax highlighting is only considered if the block has a source (programming)
@@ -8861,6 +9001,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-lists>>
 <<t:0300-weave-block-unknown-language>>
 <<t:0300-weave-block-repeated-child>>
+<<t:0300-weave-block-children-elsewhere>>
 <<t:0300-weave-named-unnumbered-equations>>
 <<t:0300-weave-encode-html-id-part>>
 <<t:0300-weave-colliding-anchors>>

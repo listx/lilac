@@ -376,7 +376,7 @@ import Relude
   )
 import Relude.Extra.Map (insert, keys, lookup, lookupDefault, toPairs)
 import Skylighting qualified as Sky
-import System.FilePath (normalise, takeDirectory, (</>))
+import System.FilePath (dropExtension, normalise, takeDirectory, (</>))
 import System.IO (utf8)
 import System.OsPath qualified as P
 import Text.Blaze.Html.Renderer.Text (renderHtml)
@@ -695,6 +695,24 @@ getChildLinkId parentAnchor childAnchor occurrence
   where
     linkId = "lb-" <> parentAnchor <> "~" <> childAnchor
 
+qualifyChildAnchor :: GPath -> GPath -> Text -> Text
+qualifyChildAnchor parentPath childPath childAnchor
+  | parentPath == childPath = childAnchor
+  | otherwise =
+      encodeHtmlIdPart (T.pack . dropExtension $ decodeGPath childPath)
+        <> "~"
+        <> childAnchor
+
+getChildLinkAnchor :: WeaveConf -> LinkTarget -> Text
+getChildLinkAnchor weaveConf = \case
+  LinkTargetOid linkOid
+    | Just gci <- lookup linkOid weaveConf.archive.symbols,
+      Just (_, cell) <- gciToObjCell weaveConf.archive gci,
+      Just childPath <- gciToObjPath weaveConf.archive gci ->
+        qualifyChildAnchor weaveConf.originObjectPath childPath
+          $ getLinkAnchor Nothing cell
+  _ -> ""
+
 findDuplicateHtmlIds :: Text -> [Text]
 findDuplicateHtmlIds html =
   M.keys
@@ -943,7 +961,10 @@ weaveParentBlock childBlock (gci, _, objPath, _, name) = do
     Nothing -> pure ()
     Just (docName, linkAnchor, _) -> do
       let (pagePath, parentAnchor) = T.breakOnEnd "#" linkAnchor --
-          childAnchor = getLinkAnchor Nothing $ CBlock childBlock
+          childAnchor =
+            qualifyChildAnchor objPath weaveConf.originObjectPath --
+              . getLinkAnchor Nothing
+              $ CBlock childBlock
           linkAnchorWithChild = pagePath <> getChildLinkId parentAnchor childAnchor 1 --
       if objPath /= weaveConf.originObjectPath
         then do
@@ -1009,17 +1030,18 @@ spliceLinks :: Text -> [Link] -> Block -> HtmlWeaver Text
 spliceLinks colorized links block = do
   weaveConf <- ask
   let colorizedStrs = T.splitOn "\NUL" colorized
-      f :: ([Text], [Link], [LinkTarget]) -> Text -> ([Text], [Link], [LinkTarget])
+      f :: ([Text], [Link], [Text]) -> Text -> ([Text], [Link], [Text])
       f (acc, [], seen) colorizedStr = (colorizedStr : acc, [], seen)
       f (acc, link : links', seen) colorizedStr =
-        let occurrence = 1 + length (filter (== link.target) seen) --
+        let childAnchor = getChildLinkAnchor weaveConf link.target
+            occurrence = 1 + length (filter (== childAnchor) seen) --
          in ( colorizedStr
                 : (renderAsText weaveConf $ weaveLink (Just (block, occurrence)) link (-1))
                 : acc,
               links',
-              link.target : seen
+              childAnchor : seen
             )
-      firstOf3 :: ([Text], [Link], [LinkTarget]) -> [Text]
+      firstOf3 :: ([Text], [Link], [Text]) -> [Text]
       firstOf3 (x, _, _) = x
   pure
     . T.intercalate ""
@@ -1060,6 +1082,7 @@ weaveRichBlock lci richBlock = case richBlock.marker of
 
 weaveLink :: Maybe (Block, Int) -> Link -> Int -> HtmlWeaver ()
 weaveLink maybeParent link linkNumber = do
+  weaveConf <- ask
   wovenLinkTarget <- case link.target of
     LinkTargetFilePath path -> weaveFileLinkTarget path --
     _ -> weaveLinkTarget (isJust maybeParent) link.target
@@ -1078,7 +1101,7 @@ weaveLink maybeParent link linkNumber = do
           _ -> case maybeParent of
             Just (parentBlock, occurrence) ->
               let parentBlockId = getLinkAnchor Nothing $ CBlock parentBlock
-                  childBlockId = T.takeWhileEnd (/= '#') wovenLinkTarget
+                  childBlockId = getChildLinkAnchor weaveConf link.target
                in [id_ $ getChildLinkId parentBlockId childBlockId occurrence]
             Nothing -> proseLinkId
       proseLinkId
@@ -1088,7 +1111,6 @@ weaveLink maybeParent link linkNumber = do
     attrs
     $ sequence_
     $ map weaveStyledText linkDisplayName
-  weaveConf <- ask
   if
     | LinkTargetLineLabel _ <- link.target,
       Just _ <- maybeParent -> do
