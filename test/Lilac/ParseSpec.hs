@@ -1644,6 +1644,11 @@ spec = do
       }
 
   shouldFailWithMessage
+    "0006-links-id-not-uuid"
+    "ID \"0000000-0000-0000-0000-000000000001\" is not a UUID"
+    9
+
+  shouldFailWithMessage
     "0006-unique-line-labels"
     "line label \"x\" is not unique"
     58
@@ -1977,6 +1982,11 @@ spec = do
     defaultOrgParserState
       { anonBlockNumber = 1
       }
+
+  shouldFailWithMessage
+    "0007-blocks-noweb-id-not-uuid"
+    "ID \"0000000-0000-0000-0000-000000000001\" is not a UUID"
+    20
 
   shouldFailWithMessage
     "0007-blocks-duplicate-names"

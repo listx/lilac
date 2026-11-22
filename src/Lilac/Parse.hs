@@ -1986,12 +1986,23 @@ oidReferenceParser disallowedChars ending =
       pure (pState.docOid, name) --
     explicitOID = do
       _ <- string "id:" --
+      o <- MP.getOffset
       oidText <-
         MP.some $ do
           _ <- MP.notFollowedBy . string $ T.pack ending
           MP.noneOf $ ':' : disallowedChars
-      oid <- validateOidText $ T.pack oidText
-      pure (oid, "")
+      pState <- get
+      case Lilac.Types.fromText $ T.pack oidText of
+        Just oid -> pure (oid, "")
+        Nothing -> do
+          MP.registerParseError --
+            . MP.FancyError o
+            . Set.singleton
+            . MP.ErrorFail
+            $ "ID "
+            <> show oidText
+            <> " is not a UUID"
+          pure (pState.docOid, "")
     explicitOIDandTargetName = do
       (oid, _) <- explicitOID
       _ <- string "::"
