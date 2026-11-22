@@ -1719,13 +1719,16 @@ lilacWeave globalOpts weaveOpts = do
         cssDir <- P.encodeUtf "css"
         css <- P.encodeUtf "default.css" -- (ref:f:lilacWeave-write-css)
         pure $ P.joinPath [weaveOpts.outDir, cssDir, css]
-      LU.writeFileRobustly cssPath $ LWC.genCss
+      writeIfChanged cssPath LWC.genCss -- (ref:f:lilacWeave-write-css-if-changed)
     writeJsFile = do
       jsPath <- do
         jsDir <- P.encodeUtf "js"
         js <- P.encodeUtf "lilac.js"
         pure $ P.joinPath [weaveOpts.outDir, jsDir, js]
-      LU.writeFileRobustly jsPath lilacJs
+      writeIfChanged jsPath lilacJs
+    writeIfChanged path content = do
+      existing <- LU.readFileRobustly path
+      when (existing /= content) $ LU.writeFileRobustly path content
     weaveArchiveFile projectConf outDir inputPath = do
       archive <- decodeArchiveOrDie inputPath
       fp <- P.decodeUtf inputPath
@@ -1759,9 +1762,8 @@ lilacWeave globalOpts weaveOpts = do
         . intercalate "\n"
         $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
         : duplicates
-      forM_ pages $ \(_, outPath, html) -> do
-        existing <- LU.readFileRobustly outPath
-        when (existing /= html) $ LU.writeFileRobustly outPath html -- (ref:f:lilacWeave-write-if-changed)
+      forM_ pages $ \(_, outPath, html) ->
+        writeIfChanged outPath html -- (ref:f:lilacWeave-write-if-changed)
       copyFigureImages outDir archive -- (ref:f:lilacWeave-copyFigureImages)
       putStrLn "Finished weaving."
 #+end_src
@@ -1776,7 +1778,11 @@ finds any.
 Like [[f:tangle]], [[f:lilacWeave]] only writes a page if its HTML differs from what is
 already on disk [[(f:lilacWeave-write-if-changed)]]. Most of the pages stay the same
 after an edit to one document. If we rewrote them anyway, ~lilac serve~ would
-reload every open page after every ~make weave~, whether it changed or not.
+reload every open page after every ~make weave~, whether it changed or not. The
+same goes for the CSS and JavaScript files [[(f:lilacWeave-write-css-if-changed)]],
+which change even less often. If we wrote them every time, their modification
+times would tell ~make~, ~rsync~, and ~lilac serve~ that they had changed when
+they hadn't.
 
 After the pages, [[f:lilacWeave]] copies the images of figures into ~--out-dir~
 [[(f:lilacWeave-copyFigureImages)]], because a page only shows an image that is
@@ -3188,6 +3194,7 @@ import System.Directory
     executable,
     getPermissions,
     setOwnerExecutable,
+    setOwnerWritable,
     setPermissions,
   )
 import System.Exit (ExitCode (ExitFailure, ExitSuccess))
@@ -3487,6 +3494,14 @@ describe "lilac weave" $ do
       ["weave", "project.larc", "--out-dir", "full", "--write-css", "--write-js"]
     doesDirectoryExist (dir </> "full" </> "css") `shouldReturn` True
     doesDirectoryExist (dir </> "full" </> "js") `shouldReturn` True
+  it "leaves the CSS and JavaScript alone when they haven't changed" $ \dir -> do
+    let args = ["weave", "--out-dir", "out", "--write-css", "--write-js"] :: [String]
+        files = [dir </> "out" </> "css" </> "default.css", dir </> "out" </> "js" </> "lilac.js"]
+    runInOk dir "lilac" args
+    for_ files $ \file -> do
+      permissions <- getPermissions file
+      setPermissions file $ setOwnerWritable False permissions
+    runInOk dir "lilac" args
   it "links to the favicon only if there is one" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir

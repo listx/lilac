@@ -30,6 +30,7 @@ import System.Directory
     executable,
     getPermissions,
     setOwnerExecutable,
+    setOwnerWritable,
     setPermissions,
   )
 import System.Exit (ExitCode (ExitFailure, ExitSuccess))
@@ -189,6 +190,14 @@ spec = around withProject $ do
         ["weave", "project.larc", "--out-dir", "full", "--write-css", "--write-js"]
       doesDirectoryExist (dir </> "full" </> "css") `shouldReturn` True
       doesDirectoryExist (dir </> "full" </> "js") `shouldReturn` True
+    it "leaves the CSS and JavaScript alone when they haven't changed" $ \dir -> do
+      let args = ["weave", "--out-dir", "out", "--write-css", "--write-js"] :: [String]
+          files = [dir </> "out" </> "css" </> "default.css", dir </> "out" </> "js" </> "lilac.js"]
+      runInOk dir "lilac" args
+      for_ files $ \file -> do
+        permissions <- getPermissions file
+        setPermissions file $ setOwnerWritable False permissions
+      runInOk dir "lilac" args
     it "links to the favicon only if there is one" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir

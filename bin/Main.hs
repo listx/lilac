@@ -800,13 +800,16 @@ lilacWeave globalOpts weaveOpts = do
         cssDir <- P.encodeUtf "css"
         css <- P.encodeUtf "default.css" --
         pure $ P.joinPath [weaveOpts.outDir, cssDir, css]
-      LU.writeFileRobustly cssPath $ LWC.genCss
+      writeIfChanged cssPath LWC.genCss --
     writeJsFile = do
       jsPath <- do
         jsDir <- P.encodeUtf "js"
         js <- P.encodeUtf "lilac.js"
         pure $ P.joinPath [weaveOpts.outDir, jsDir, js]
-      LU.writeFileRobustly jsPath lilacJs
+      writeIfChanged jsPath lilacJs
+    writeIfChanged path content = do
+      existing <- LU.readFileRobustly path
+      when (existing /= content) $ LU.writeFileRobustly path content
     weaveArchiveFile projectConf outDir inputPath = do
       archive <- decodeArchiveOrDie inputPath
       fp <- P.decodeUtf inputPath
@@ -840,9 +843,8 @@ lilacWeave globalOpts weaveOpts = do
         . intercalate "\n"
         $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
         : duplicates
-      forM_ pages $ \(_, outPath, html) -> do
-        existing <- LU.readFileRobustly outPath
-        when (existing /= html) $ LU.writeFileRobustly outPath html --
+      forM_ pages $ \(_, outPath, html) ->
+        writeIfChanged outPath html --
       copyFigureImages outDir archive --
       putStrLn "Finished weaving."
 
