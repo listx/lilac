@@ -18,6 +18,7 @@ import Data.Text.IO qualified as T
 import Data.Tree (Tree)
 import Data.UUID (UUID)
 import Data.UUID.V4 (nextRandom)
+import GHC.IO.Exception (IOException (ioe_description))
 import Lilac.Compile qualified as LC
 import Lilac.Parse qualified as LP
 import Lilac.Serve (fsWatcher, liveReloadMiddleware)
@@ -228,7 +229,7 @@ import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
 import System.FilePath (isAbsolute, normalise, splitDirectories)
-import System.IO.Error (IOError, isAlreadyInUseError)
+import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
 import System.Process.Typed (proc, readProcessStdout, readProcessStdout_, setWorkingDir)
@@ -949,20 +950,30 @@ lilacServe globalOpts serveOpts = do
         putMVar shutdownSignal ()
         takeMVar fsWatcherDone
         when wasServing $ putTextLn "Bye!"
-      portInUse :: IOError -> IO ()
-      portInUse e
-        | isAlreadyInUseError e =
-            die
-              . toString
-              $ "cannot serve at "
-              <> address
-              <> ": the port is already in use (choose another one with --port)"
-        | otherwise = throwIO e
+      cannotServe :: IOError -> IO ()
+      cannotServe e = do
+        wasServing <- readIORef serving
+        when wasServing $ throwIO e --
+        die
+          . toString
+          $ "cannot serve at "
+          <> address
+          <> ": "
+          <> if
+            | isAlreadyInUseError e ->
+                "the port is already in use (choose another one with --port)"
+            | isDoesNotExistError e -> --
+                T.pack e.ioe_description
+                  <> " (give --host a name or address of this machine)"
+            | isPermissionError e ->
+                T.pack e.ioe_description
+                  <> " (ports below 1024 need special rights; choose another one with --port)"
+            | otherwise -> T.pack e.ioe_description
 
   ( runSettings settings server --
       `finally` teardown --
     )
-    `catch` portInUse --
+    `catch` cannotServe --
 
 lilacInit :: GlobalOpts -> InitOpts -> IO ()
 lilacInit globalOpts initOpts = do

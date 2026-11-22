@@ -267,6 +267,12 @@ spec = around withProject $ do
       (exitCode, output) <- runIn dir "lilac" ["serve", "site", "--port", "0"]
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "Port must be between 1 and 65535"
+    it "says when it can't use the host" $ \dir -> do
+      (exitCode, output) <-
+        runIn dir "lilac" ["serve", "site", "--host", "nosuchhost.invalid"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "cannot serve at nosuchhost.invalid:8080: "
+      toString output `shouldNotContain` "backtrace"
 
 withProject :: (FilePath -> IO ()) -> IO ()
 withProject test =

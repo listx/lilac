@@ -38,6 +38,7 @@ import Data.Text.IO qualified as T
 import Data.Tree (Tree)
 import Data.UUID (UUID)
 import Data.UUID.V4 (nextRandom)
+import GHC.IO.Exception (IOException (ioe_description))
 import Lilac.Compile qualified as LC
 import Lilac.Parse qualified as LP
 import Lilac.Serve (fsWatcher, liveReloadMiddleware)
@@ -248,7 +249,7 @@ import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
 import System.FilePath (isAbsolute, normalise, splitDirectories)
-import System.IO.Error (IOError, isAlreadyInUseError)
+import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
 import System.Process.Typed (proc, readProcessStdout, readProcessStdout_, setWorkingDir)
@@ -1900,8 +1901,17 @@ or another ~lilac serve~, already has the port, which is always 8080 unless
 we didn't handle it, it would end in a Haskell backtrace, after we had already
 said that we were serving. So we only say so once the socket is bound, and Warp
 is about to accept connections. That is when Warp runs the action that we give
-to ~setBeforeMainLoop~ [[(f:lilacServe-announce)]]. If binding fails because the address is in use, we
-print one line about it [[(f:lilacServe-portInUse)]]. The teardown still stops the
+to ~setBeforeMainLoop~ [[(f:lilacServe-announce)]].
+
+If we can't start serving, we print one line about it
+[[(f:lilacServe-cannotServe)]], with the reason that the system gives, instead of
+the exception and a Haskell backtrace. This happens when the port is already in
+use, or when the host is not a name that resolves
+[[(f:lilacServe-cannotServe-host)]]. It also happens when the host is not an
+address of this machine (~Cannot assign requested address~), or when the port is
+below 1024 (~Permission denied~). An error after we started
+serving is not about the address, so we let it through
+[[(f:lilacServe-cannotServe-after-start)]]. The teardown still stops the
 ~fsWatcher~ thread, but it only says goodbye if we were serving.
 
 #+name: f:lilacServe
@@ -1957,20 +1967,30 @@ lilacServe globalOpts serveOpts = do
         putMVar shutdownSignal ()
         takeMVar fsWatcherDone
         when wasServing $ putTextLn "Bye!"
-      portInUse :: IOError -> IO ()
-      portInUse e
-        | isAlreadyInUseError e =
-            die
-              . toString
-              $ "cannot serve at "
-              <> address
-              <> ": the port is already in use (choose another one with --port)"
-        | otherwise = throwIO e
+      cannotServe :: IOError -> IO ()
+      cannotServe e = do
+        wasServing <- readIORef serving
+        when wasServing $ throwIO e -- (ref:f:lilacServe-cannotServe-after-start)
+        die
+          . toString
+          $ "cannot serve at "
+          <> address
+          <> ": "
+          <> if
+            | isAlreadyInUseError e ->
+                "the port is already in use (choose another one with --port)"
+            | isDoesNotExistError e -> -- (ref:f:lilacServe-cannotServe-host)
+                T.pack e.ioe_description
+                  <> " (give --host a name or address of this machine)"
+            | isPermissionError e ->
+                T.pack e.ioe_description
+                  <> " (ports below 1024 need special rights; choose another one with --port)"
+            | otherwise -> T.pack e.ioe_description
 
   ( runSettings settings server -- (ref:f:lilacServe-server)
       `finally` teardown -- (ref:f:lilacServe-teardown)
     )
-    `catch` portInUse -- (ref:f:lilacServe-portInUse)
+    `catch` cannotServe -- (ref:f:lilacServe-cannotServe)
 #+end_src
 
 * Initialization
@@ -3467,6 +3487,12 @@ describe "lilac serve" $ do
     (exitCode, output) <- runIn dir "lilac" ["serve", "site", "--port", "0"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "Port must be between 1 and 65535"
+  it "says when it can't use the host" $ \dir -> do
+    (exitCode, output) <-
+      runIn dir "lilac" ["serve", "site", "--host", "nosuchhost.invalid"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "cannot serve at nosuchhost.invalid:8080: "
+    toString output `shouldNotContain` "backtrace"
 #+end_src
 
 * Footnotes
