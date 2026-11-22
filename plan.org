@@ -271,8 +271,9 @@ findings are under [[id:88b3aa26-acb6-450f-afec-4e46d52197f6][Audit of names, pa
 audit, of Noweb references, line labels, and the names of blocks, came next. Its
 findings are under [[id:180b617b-07a7-421a-80e1-891f0a7ae1fc][Audit of Noweb references, line labels, and the names of
 blocks]]. An eleventh audit, of footnotes, glossaries, citations, and math, came
-last. Its findings are under [[id:d5a6a6a6-2061-4ad8-b1b7-a76f99ca10e3][Audit of footnotes, glossaries, citations, and
-math]], at the end of this section.
+next. Its findings are under [[id:d5a6a6a6-2061-4ad8-b1b7-a76f99ca10e3][Audit of footnotes, glossaries, citations, and
+math]]. A twelfth audit, of building a project over time, came last. Its findings
+are under [[id:89869027-0dd8-4098-9bc0-4ba9c57f385a][Audit of building a project over time]], at the end of this section.
 
 ** Wrong output
 
@@ -1314,3 +1315,74 @@ before it. In Lilac, such an image fails with ~type must be 'figure'~, which
 doesn't say that a ~#+type: figure~ line is missing. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't
 say it either. Say what to add in the error, and list this among the differences
 with Orgmode in the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]].
+
+** Audit of building a project over time
+:PROPERTIES:
+:ID:       89869027-0dd8-4098-9bc0-4ba9c57f385a
+:END:
+
+We did this audit on 2026-11-22, after we fixed all of the items above.
+~make tangle~, ~make test~ (408 examples), and ~make lint~ all pass.
+
+The earlier audits built each project once, from scratch. This one made a project
+with ~lilac init~, put it in Git, and then changed it the way an author does over
+weeks: it added a document with a script and a figure, linked to it, changed the
+image of the figure, set ~bibliography~ and ~citationStyle~, broke a document and
+fixed it again, and ran ~make clean~. It ran ~make~ after each step. It also read
+~lilac serve~ for what it does when the site changes. Much of it already works.
+~make~ compiles only the Org files that changed. When one of them fails to
+compile, no object is written, so nothing is left half done. ~lilac weave~ leaves
+the pages that didn't change alone. ~lilac archive~ or ~lilac lint~ reports a
+renamed block or tangle path. And ~make clean~ followed by ~make~ builds
+everything again. We reproduced every item below with a ~lilac~ built from the
+commit that fixed the last of the items above. The exception is the item about
+~lilac serve~, which we found by reading the code.
+The items come roughly in order of severity.
+
+*** TODO init: find the Org files of a project without a list
+
+The ~index.org~ of ~lilac init~ says to add a new document to ~org_files~ in the
+block that the ~Makefile~ is tangled from, and to put it in the ~index~ block for
+the site contents. Doing both, or adding a link to the new document, makes ~make~
+fail for good. The ~Makefile~ on disk still has the old ~org_files~, so the new
+document is not compiled. So ~lilac archive~ fails (with ~the archive has no
+object b.lobj~ or ~Found broken links~), and ~lilac tangle~ never runs to write
+the new ~Makefile~. Running ~make~ again fails the same way. The only ways out are
+to take the links out again for one run of ~make~, or to edit the tangled
+~Makefile~ by hand. Find the Org files of the project in the ~Makefile~ instead,
+as our own ~Makefile~ does, so that adding a document needs no change to it.
+
+*** TODO tangle: tangle from objects, before the archive is made
+
+The same thing happens with ~Lilac.toml~, which is tangled too. Setting
+~bibliography~ and ~citationStyle~ in its block in ~index.org~, along with the
+first citation, makes ~lilac archive~ fail with ~Found citations without a CSL
+style~, because it reads the old ~Lilac.toml~. So the new one is never tangled.
+More generally, ~lilac archive~ checks things that only matter for the woven
+pages (links in prose, citations, the site contents), and ~lilac tangle~ can't
+run until they pass, though tangling only needs the blocks. Let ~lilac tangle~
+take objects as well as archives, checking only what tangling needs, and tangle
+before making the archive in the ~Makefile~ of ~lilac init~ (and in our own).
+
+*** TODO init: weave again when the image of a figure changes
+
+In the ~Makefile~ of ~lilac init~, nothing depends on the images of figures. So
+after changing an image, ~make~ says ~Nothing to be done~, and the site keeps the
+old copy of the image (see [[id:3468ea6e-b9ee-4dcb-a53a-44301071bbf3][Audit of whole projects]], which made ~lilac weave~
+copy them). Make the weaving depend on the images of the project.
+
+*** TODO weave: leave CSS and JavaScript files alone when they haven't changed
+
+~lilac weave --write-css --write-js~ writes the CSS and JavaScript files every
+time, though it doesn't write a page or an image that is already there with the
+same contents. So their modification times change on every run, which makes
+~make~, ~rsync~, and anything else that looks at them think that they changed.
+Write them only when their contents change, as for pages.
+
+*** TODO serve: reload a page when a file other than a page changes
+
+~lilac serve~ only watches HTML files, and reloads a page when its own HTML file
+changes. A changed image of a figure (or a changed CSS file) doesn't change the
+HTML of the page, so the page in the browser keeps showing the old one until the
+reader reloads it by hand. Reload the open pages when any other file of the site
+changes.
