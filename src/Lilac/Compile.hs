@@ -1194,6 +1194,8 @@ gciToName archive offset gci
         CBlock block
           | Just name <- lookup "name" block.meta ->
               verbatim name
+          | Just tanglePath <- lookup "tangle" block.meta -> --
+              Just $ Prose [ptext "🎯 " [], ptext tanglePath [Verbatim]]
           | otherwise -> plain $ "Anonymous Block " <> cellRef
         CMathFragment mathFragment
           | Just name <- lookup "name" mathFragment.meta ->

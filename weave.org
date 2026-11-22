@@ -3863,7 +3863,9 @@ weaveBlockAncestry block = case lookup "name" block.meta of
           pure (parentGCI, grandParentGCIs, path, parentBlock, prose)
         getName :: (GCI, [GCI], GPath, Block, Prose) -> Text
         getName (_, _, _, b, _) =
-          T.toLower . fromMaybe "" $ lookup "name" b.meta
+          T.toLower
+            . fromMaybe (fromMaybe "" $ lookup "tangle" b.meta) -- (ref:f:weaveBlockAncestry-getName)
+            $ lookup "name" b.meta
     when (not $ null parents) $ do
       p_ [] $ do
         toHtml @Text "Used by "
@@ -3876,6 +3878,40 @@ weaveBlockAncestry block = case lookup "name" block.meta of
 If a block is anonymous (does not have a name) (at [[(anonymous-orphan)]]), then it
 cannot have any parents because no block would be able to name it (via a [[id:d9b8b9d6-0334-4d9a-9146-d6bd158f0d77][Noweb
 reference]]) as a child.
+
+We sort the parents by their names, and a root block without a name by its
+tangle path [[(f:weaveBlockAncestry-getName)]]. This is also what the list shows
+for it (see [[id:730ad104-52c9-49df-bbb9-66d92363bfc1::f:gciToName][f:gciToName]]). [[t:0300-weave-used-by-root-block]] checks this,
+for a block that two root blocks use.
+
+#+name: ti:0300-weave-used-by-root-block
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-used-by-root-block
+#+header: :noweb off
+#+begin_src org
+,#+name: x
+,#+begin_src txt
+x
+,#+end_src
+
+,#+header: :tangle z.txt
+,#+begin_src txt
+<<x>>
+,#+end_src
+
+,#+header: :tangle out/y.txt
+,#+begin_src txt
+<<x>>
+,#+end_src
+#+end_src
+
+#+name: t:0300-weave-used-by-root-block
+#+begin_src haskell
+weaveExpect
+  "0300-weave-used-by-root-block"
+  [ "Used by <a href=\"#lb-ba-2~b-x\" class=\"internal-link\">🎯 <span class=\"verbatim\">out/y.txt</span></a>, "
+      <> "<a href=\"#lb-ba-1~b-x\" class=\"internal-link\">🎯 <span class=\"verbatim\">z.txt</span></a>."
+  ]
+#+end_src
 
 [[f:weaveParentBlock]] makes a distinction whether a block belongs to the
 current document being woven.
@@ -9002,6 +9038,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-block-unknown-language>>
 <<t:0300-weave-block-repeated-child>>
 <<t:0300-weave-block-children-elsewhere>>
+<<t:0300-weave-used-by-root-block>>
 <<t:0300-weave-named-unnumbered-equations>>
 <<t:0300-weave-encode-html-id-part>>
 <<t:0300-weave-colliding-anchors>>

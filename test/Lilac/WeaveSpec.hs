@@ -167,6 +167,12 @@ spec = do
       Left errMsg -> it "programmer error" $ expectationFailure errMsg
 
   weaveExpect
+    "0300-weave-used-by-root-block"
+    [ "Used by <a href=\"#lb-ba-2~b-x\" class=\"internal-link\">🎯 <span class=\"verbatim\">out/y.txt</span></a>, "
+        <> "<a href=\"#lb-ba-1~b-x\" class=\"internal-link\">🎯 <span class=\"verbatim\">z.txt</span></a>."
+    ]
+
+  weaveExpect
     "0300-weave-named-unnumbered-equations"
     [ "<p id=\"eqn-first\">",
       "<a href=\"#eqn-first\""

@@ -942,7 +942,9 @@ weaveBlockAncestry block = case lookup "name" block.meta of
           pure (parentGCI, grandParentGCIs, path, parentBlock, prose)
         getName :: (GCI, [GCI], GPath, Block, Prose) -> Text
         getName (_, _, _, b, _) =
-          T.toLower . fromMaybe "" $ lookup "name" b.meta
+          T.toLower
+            . fromMaybe (fromMaybe "" $ lookup "tangle" b.meta) --
+            $ lookup "name" b.meta
     when (not $ null parents) $ do
       p_ [] $ do
         toHtml @Text "Used by "

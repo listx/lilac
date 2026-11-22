@@ -4043,6 +4043,18 @@ section symbol (§) directly for paragraphs and headings because
 that if we do ~&para;~ the ~&~ will get escaped to ~&amp;~, which would result in
 the broken ~&amp;para;~.
 
+We name a root block without a name by its tangle path
+[[(f:gciToName-tangle-path)]]. The name starts with the target icon that the page
+shows in front of the tangle path of every root block (see
+[[id:c5a40150-b1e1-4794-bd82-18bb4319185a::f:weaveImportantMetadata][f:weaveImportantMetadata]]). This is the name that the "Used by" list of
+a block shows for the root blocks that use it, and that a link to a line of a
+root block in another document shows. Most root blocks have no name. Without
+this, we would call them ~Anonymous Block Cell 1~ (say), after the position of
+the block in its document, which a reader can't see anywhere. Other blocks
+without a name still get such a name, because there is nothing better to call
+them by. See
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::t:0300-weave-used-by-root-block][t:0300-weave-used-by-root-block]].
+
 #+name: f:gciToName
 #+begin_src haskell
 gciToName :: Archive -> Int -> GCI -> Maybe Prose
@@ -4086,6 +4098,8 @@ gciToName archive offset gci
         CBlock block
           | Just name <- lookup "name" block.meta ->
               verbatim name
+          | Just tanglePath <- lookup "tangle" block.meta -> -- (ref:f:gciToName-tangle-path)
+              Just $ Prose [ptext "🎯 " [], ptext tanglePath [Verbatim]]
           | otherwise -> plain $ "Anonymous Block " <> cellRef
         CMathFragment mathFragment
           | Just name <- lookup "name" mathFragment.meta ->
