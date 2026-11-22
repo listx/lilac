@@ -1451,7 +1451,9 @@ docMetaEntryParser = do
   _ <- MP.label "(doc meta) separator" $ string ": "
   _ <- many $ char ' '
   valueOffset <- MP.getOffset
-  value <- MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
+  value <-
+    T.dropWhileEnd (\c -> c == ' ' || c == '\t') -- (ref:f:docMetaEntryParser-trailing-spaces)
+      <$> MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
   when (key == "property") $ failIfHeaderArgs valueOffset value -- (ref:f:docMetaEntryParser-header-args)
   when (key == "title") $ case parseTitle value of -- (ref:f:docMetaEntryParser-title)
     Left (titleOffset, err) -> MP.setOffset (valueOffset + titleOffset) >> fail err
@@ -9684,13 +9686,17 @@ propertiesEntryParser = do
   _ <- onlySpaces
   valueOffset <- MP.getOffset
   value <-
-    MP.manyTill
-      (MP.label "property value" MP.anySingle)
-      (char '\n')
-  when (key == "ID" && isNothing (Lilac.Types.fromText $ T.pack value)) $ do
+    T.dropWhileEnd isSpaceOrTab -- (ref:f:propertiesEntryParser-trailing-spaces)
+      . T.pack
+      <$> MP.manyTill
+        (MP.label "property value" MP.anySingle)
+        (char '\n')
+  when (key == "ID" && isNothing (Lilac.Types.fromText value)) $ do
     MP.setOffset valueOffset
     fail $ "ID " <> show value <> " is not a UUID" -- (ref:f:propertiesEntryParser-validate-id)
-  pure (T.pack key, T.pack value)
+  pure (T.pack key, value)
+  where
+    isSpaceOrTab c = c == ' ' || c == '\t'
 #+end_src
 
 The main tricky bit is ~MP.notFollowedBy $ string ":END:"~; we need this because
@@ -9703,6 +9709,20 @@ deviate from Org. But the alternative would be worse. If we ignored the ID of a
 heading, the heading would not be a link target. Every link to it would then
 fail as a broken link, and that error points at the link instead of at the ID
 that is wrong.
+
+The spaces and tabs at the end of a value are not part of it
+[[(f:propertiesEntryParser-trailing-spaces)]], as in Orgmode, and as for keywords
+(see [[f:metaEntryParser]]). Otherwise, an ~:ID:~ with a space after it, which an
+editor may not show, would fail with an error that shows the space inside the
+quotes. That is just as hard to see. See [[t:0004-properties-trailing-spaces]].
+
+#+name: t:0004-properties-trailing-spaces
+#+begin_src haskell
+it "0004-properties-trailing-spaces" $ do
+  let doc idLine = L.parseOrgDoc . T.unlines $ [":PROPERTIES:", idLine, ":END:", "", "hello"]
+  doc ":ID:       00000000-0000-0000-0000-000000000000 \t"
+    `shouldBe` doc ":ID:       00000000-0000-0000-0000-000000000000"
+#+end_src
 
 We check the ID here, while we still know where its value starts, and report
 the error there. If the callers checked it after parsing the whole drawer, the
@@ -10183,12 +10203,13 @@ metaEntryParser = do
   _ <- many $ char ' '
   valueOffset <- MP.getOffset
   value <-
-    if key == "name"
-      then do
-        first <- MP.satisfy (\c -> c /= '(' && isValueLetter c) -- (ref:non-line-label name)
-        rest <- MP.takeWhileP (Just "(meta) value letter") isValueLetter
-        pure $ T.cons first rest
-      else MP.takeWhile1P (Just "(meta) value letter") isValueLetter
+    T.dropWhileEnd isSpaceOrTab -- (ref:f:metaEntryParser-trailing-spaces)
+      <$> if key == "name"
+        then do
+          first <- MP.satisfy (\c -> c /= '(' && isValueLetter c) -- (ref:non-line-label name)
+          rest <- MP.takeWhileP (Just "(meta) value letter") isValueLetter
+          pure $ T.cons first rest
+        else MP.takeWhile1P (Just "(meta) value letter") isValueLetter
   when (key == "property") $ failIfHeaderArgs valueOffset value
   when (T.isPrefixOf "__" key) -- (ref:fail-if-double-underscore)
     $ do
@@ -10200,6 +10221,30 @@ metaEntryParser = do
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '_')]
     isValueLetter c = c /= '\n'
+    isSpaceOrTab c = c == ' ' || c == '\t'
+#+end_src
+
+The spaces and tabs at the end of the value are not part of it
+[[(f:metaEntryParser-trailing-spaces)]], as in Orgmode, and as for block headers
+(see [[f:blockMetaEntryParser]]). If we took the rest of the line, a space at the
+end of ~#+name: b~, which an editor may not show, would name the block ~b~ with a
+space. Then ~<<b>>~ and ~[[b]]~ would fail as if there were no block ~b~, though
+the page shows one. [[f:docMetaEntryParser]] trims the keywords at the top of the
+document in the same way [[(f:docMetaEntryParser-trailing-spaces)]]. There,
+~#+bibliography: bib.json~ with a space after it would otherwise fail, because
+there is no file ~bib.json~ with a space. And ~#+language: de~ would put the
+space into the ~lang~ of the page. See [[t:0002-doc-metadata-trailing-spaces]].
+
+#+name: t:0002-doc-metadata-trailing-spaces
+#+begin_src haskell
+it "0002-doc-metadata-trailing-spaces" $ do
+  let parse nameLine =
+        L.parseOrgDoc
+          . (nilOidOrgDocPrefix <>)
+          $ T.unlines [nameLine, "#+begin_src sh", "a", "#+end_src", "", "See [[b]]."]
+  parse "#+name: b \t" `shouldBe` parse "#+name: b"
+  L.parseOrgDoc (nilOidOrgDocPrefix <> "#+language: de \n\nhello\n")
+    `shouldBe` L.parseOrgDoc (nilOidOrgDocPrefix <> "#+language: de\n\nhello\n")
 #+end_src
 
 For the ~#+name~ key, we prohibit the use of the opening parenthesis as the first
@@ -17461,6 +17506,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-properties-drawer-empty>>
 <<t:0002-doc-metadata-missing-value>>
 <<t:0002-doc-metadata-whitespace-before-value>>
+<<t:0002-doc-metadata-trailing-spaces>>
 <<t:0002-doc-metadata-then-figure>>
 <<t:0002-doc-metadata:basic>>
 <<t:0003-doc-metadata-with-comments>>
@@ -17490,6 +17536,7 @@ Below are all of the individual test cases.
 <<t:0004-properties-drawer-not-empty>>
 <<t:0004-properties-drawer-not-empty-with-comments>>
 <<t:0004-properties-drawer-header-args>>
+<<t:0004-properties-trailing-spaces>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid>>
 <<t:0005-paragraph-indentation-mismatch-over-list-body>>

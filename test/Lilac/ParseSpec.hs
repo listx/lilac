@@ -195,6 +195,15 @@ spec = do
       [ ("title", "Parse me without leading whitespace")
       ]
 
+  it "0002-doc-metadata-trailing-spaces" $ do
+    let parse nameLine =
+          L.parseOrgDoc
+            . (nilOidOrgDocPrefix <>)
+            $ T.unlines [nameLine, "#+begin_src sh", "a", "#+end_src", "", "See [[b]]."]
+    parse "#+name: b \t" `shouldBe` parse "#+name: b"
+    L.parseOrgDoc (nilOidOrgDocPrefix <> "#+language: de \n\nhello\n")
+      `shouldBe` L.parseOrgDoc (nilOidOrgDocPrefix <> "#+language: de\n\nhello\n")
+
   shouldParseWithState
     "0002-doc-metadata-then-figure"
     (L.defaultOrgDoc nilOid [("title", "A title")])
@@ -603,6 +612,11 @@ spec = do
     "0004-properties-drawer-header-args"
     "header arguments can't be given as a property, because Lilac only reads them from the \"#+header:\" lines above each block"
     20
+
+  it "0004-properties-trailing-spaces" $ do
+    let doc idLine = L.parseOrgDoc . T.unlines $ [":PROPERTIES:", idLine, ":END:", "", "hello"]
+    doc ":ID:       00000000-0000-0000-0000-000000000000 \t"
+      `shouldBe` doc ":ID:       00000000-0000-0000-0000-000000000000"
 
   shouldFailWithMessage
     "0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels"

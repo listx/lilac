@@ -469,7 +469,9 @@ docMetaEntryParser = do
   _ <- MP.label "(doc meta) separator" $ string ": "
   _ <- many $ char ' '
   valueOffset <- MP.getOffset
-  value <- MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
+  value <-
+    T.dropWhileEnd (\c -> c == ' ' || c == '\t') --
+      <$> MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
   when (key == "property") $ failIfHeaderArgs valueOffset value --
   when (key == "title") $ case parseTitle value of --
     Left (titleOffset, err) -> MP.setOffset (valueOffset + titleOffset) >> fail err
@@ -786,13 +788,17 @@ propertiesEntryParser = do
   _ <- onlySpaces
   valueOffset <- MP.getOffset
   value <-
-    MP.manyTill
-      (MP.label "property value" MP.anySingle)
-      (char '\n')
-  when (key == "ID" && isNothing (Lilac.Types.fromText $ T.pack value)) $ do
+    T.dropWhileEnd isSpaceOrTab --
+      . T.pack
+      <$> MP.manyTill
+        (MP.label "property value" MP.anySingle)
+        (char '\n')
+  when (key == "ID" && isNothing (Lilac.Types.fromText value)) $ do
     MP.setOffset valueOffset
     fail $ "ID " <> show value <> " is not a UUID" --
-  pure (T.pack key, T.pack value)
+  pure (T.pack key, value)
+  where
+    isSpaceOrTab c = c == ' ' || c == '\t'
 
 proseParser :: OrgParser Text -> OrgParser Prose
 proseParser spaceConsumer = do
@@ -2650,12 +2656,13 @@ metaEntryParser = do
   _ <- many $ char ' '
   valueOffset <- MP.getOffset
   value <-
-    if key == "name"
-      then do
-        first <- MP.satisfy (\c -> c /= '(' && isValueLetter c) --
-        rest <- MP.takeWhileP (Just "(meta) value letter") isValueLetter
-        pure $ T.cons first rest
-      else MP.takeWhile1P (Just "(meta) value letter") isValueLetter
+    T.dropWhileEnd isSpaceOrTab --
+      <$> if key == "name"
+        then do
+          first <- MP.satisfy (\c -> c /= '(' && isValueLetter c) --
+          rest <- MP.takeWhileP (Just "(meta) value letter") isValueLetter
+          pure $ T.cons first rest
+        else MP.takeWhile1P (Just "(meta) value letter") isValueLetter
   when (key == "property") $ failIfHeaderArgs valueOffset value
   when (T.isPrefixOf "__" key) --
     $ do
@@ -2667,6 +2674,7 @@ metaEntryParser = do
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '_')]
     isValueLetter c = c /= '\n'
+    isSpaceOrTab c = c == ' ' || c == '\t'
 
 tableParser :: OrgParser Cell
 tableParser = do
