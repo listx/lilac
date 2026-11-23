@@ -1868,7 +1868,7 @@ blockStartParser = do
       blockTypeParser =
         MP.choice
           $ map
-            (\t -> t <$ string' t) --
+            (\t -> t <$ MP.try (string' t >> MP.notFollowedBy (MP.satisfy isAsciiLetter))) --
             [ "src",
               "example",
               "export",
@@ -1926,6 +1926,7 @@ blockStartParser = do
   pure (blockName, finalKVs, blockType, srcLang)
   where
     isSrcLanguageChar c = not $ isSpace c --
+    isAsciiLetter c = isAsciiLower c || isAsciiUpper c
     isSpaceOrTab c = c == ' ' || c == '\t'
     headerArgumentsOnBeginLine :: String
     headerArgumentsOnBeginLine =
@@ -2340,17 +2341,16 @@ richBlockStartParser = do
     startDelimiter :: OrgParser Text
     startDelimiter = do
       _ <-
-        MP.notFollowedBy
-          $ MP.choice
-            [ string' "#+begin_example",
-              string' "#+begin_export",
-              string' "#+begin_quote",
-              string' "#+begin_src",
-              string' "#+begin_verse"
-            ]
-      MP.choice
-        [ string' "#+begin_" >> richBlockTypeParser
-        ]
+        MP.notFollowedBy --
+          . MP.choice
+          $ map
+            ( \blockType ->
+                MP.try $ do
+                  _ <- string' $ "#+begin_" <> blockType
+                  MP.notFollowedBy $ MP.satisfy (\c -> isAsciiLower c || isAsciiUpper c)
+            )
+            ["example", "export", "quote", "src", "verse"]
+      string' "#+begin_" >> richBlockTypeParser
 
 richBlockEndParser :: OrgParser Cell
 richBlockEndParser = do

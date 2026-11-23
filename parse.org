@@ -11665,7 +11665,7 @@ blockStartParser = do
       blockTypeParser =
         MP.choice
           $ map
-            (\t -> t <$ string' t) -- (ref:f:blockStartParser-blockType-lowercase)
+            (\t -> t <$ MP.try (string' t >> MP.notFollowedBy (MP.satisfy isAsciiLetter))) -- (ref:f:blockStartParser-blockType-lowercase)
             [ "src",
               "example",
               "export",
@@ -11723,6 +11723,7 @@ blockStartParser = do
   pure (blockName, finalKVs, blockType, srcLang)
   where
     isSrcLanguageChar c = not $ isSpace c -- (ref:f:blockStartParser-isSrcLanguageChar)
+    isAsciiLetter c = isAsciiLower c || isAsciiUpper c
     isSpaceOrTab c = c == ' ' || c == '\t'
     headerArgumentsOnBeginLine :: String
     headerArgumentsOnBeginLine =
@@ -13382,17 +13383,43 @@ richBlockStartParser = do
     startDelimiter :: OrgParser Text
     startDelimiter = do
       _ <-
-        MP.notFollowedBy
-          $ MP.choice
-            [ string' "#+begin_example",
-              string' "#+begin_export",
-              string' "#+begin_quote",
-              string' "#+begin_src",
-              string' "#+begin_verse"
-            ]
-      MP.choice
-        [ string' "#+begin_" >> richBlockTypeParser
-        ]
+        MP.notFollowedBy -- (ref:f:richBlockStartParser-not-a-block)
+          . MP.choice
+          $ map
+            ( \blockType ->
+                MP.try $ do
+                  _ <- string' $ "#+begin_" <> blockType
+                  MP.notFollowedBy $ MP.satisfy (\c -> isAsciiLower c || isAsciiUpper c)
+            )
+            ["example", "export", "quote", "src", "verse"]
+      string' "#+begin_" >> richBlockTypeParser
+#+end_src
+
+A rich block can have any type but those of a block
+[[(f:richBlockStartParser-not-a-block)]]. We compare the whole type, as
+[[f:blockStartParser]] reads the whole type of a block
+[[(f:blockStartParser-blockType-lowercase)]]. So a type that only starts like that
+of a block is that of a rich block, as in Orgmode. If we only looked at the
+start of the types, we would take ~#+begin_quotes~ for a quote block with ~s~
+after its type. It would then fail with the error about header arguments on the
+~#+begin_~ line. We still only look ahead with ~MP.notFollowedBy~, which fails
+where it started, at the start of the line. Had we read the type first, a block
+such as ~#+begin_src sh~ would fail here further into the line, and Megaparsec
+would report that error instead of the one from [[f:blockStartParser]] (see
+[[f:cellMetaParser]]). See [[t:0017-rich-blocks-type-like-block-type]].
+
+#+name: t:0017-rich-blocks-type-like-block-type
+#+begin_src haskell
+it "0017-rich-blocks-type-like-block-type" $ do
+  forM_ ["quotes", "examples", "verses", "exports", "srcs"] $ \richBlockType -> do
+    let cells =
+          fmap (.cells)
+            . L.parseOrgDoc
+            . (nilOidOrgDocPrefix <>)
+            $ T.unlines ["#+begin_" <> richBlockType, "Some prose.", "#+end_" <> richBlockType]
+    cells `shouldSatisfy` \case
+      Right (CRichBlock RichBlock {marker = RBStart} : _) -> True
+      _ -> False
 #+end_src
 
 We have to keep track of which rich block has started, if any, so far in the
@@ -18830,6 +18857,7 @@ Below are all of the individual test cases.
 <<t:0017-rich-blocks-basic>>
 <<t:0017-rich-blocks-complex>>
 <<t:0017-rich-blocks-never-closed>>
+<<t:0017-rich-blocks-type-like-block-type>>
 <<t:0017-rich-blocks-clean-ending>>
 <<t:0017-rich-blocks-clean-ending-malformed-middle>>
 <<t:0017-rich-blocks-clean-ending-multiple-endings>>

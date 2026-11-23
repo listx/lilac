@@ -4975,6 +4975,17 @@ spec = do
     "a \"#+begin_note\" block that starts here is never closed: no line after it starts with \"#+end_note\""
     0
 
+  it "0017-rich-blocks-type-like-block-type" $ do
+    forM_ ["quotes", "examples", "verses", "exports", "srcs"] $ \richBlockType -> do
+      let cells =
+            fmap (.cells)
+              . L.parseOrgDoc
+              . (nilOidOrgDocPrefix <>)
+              $ T.unlines ["#+begin_" <> richBlockType, "Some prose.", "#+end_" <> richBlockType]
+      cells `shouldSatisfy` \case
+        Right (CRichBlock RichBlock {marker = RBStart} : _) -> True
+        _ -> False
+
   shouldFailWithMessage
     "0017-rich-blocks-clean-ending"
     "active rich block has not been closed properly: \"#+begin_warning\""
