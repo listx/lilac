@@ -703,7 +703,8 @@ headingParser = do
   failIfHeadingNestsWithoutDirectParent currentHeadingLevel lenStars
   _ <- char ' '
   modify (\s -> s {insideHeading = True})
-  prose <- proseParser $ whitespaceCompressor onlySpaces
+  prose <- proseParser $ whitespaceCompressor spacesInsideHeading --
+  spacesToEndOfLine
   _ <- char '\n'
   failIfLeftoverActiveStyles
   when (pState.activeRichBlock /= "") $ do
@@ -743,6 +744,10 @@ headingParser = do
   where
     starsParser :: OrgParser Text
     starsParser = MP.takeWhile1P (Just "heading star") (\c -> c == '*')
+    spacesInsideHeading :: OrgParser Text
+    spacesInsideHeading = do
+      _ <- MP.try . MP.lookAhead $ onlySpaces >> MP.satisfy (\c -> c /= '\n' && c /= '\t')
+      onlySpaces
 
 failIfHeadingNestsWithoutDirectParent :: Int -> Int -> OrgParser ()
 failIfHeadingNestsWithoutDirectParent current found =

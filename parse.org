@@ -9466,7 +9466,8 @@ headingParser = do
   failIfHeadingNestsWithoutDirectParent currentHeadingLevel lenStars
   _ <- char ' '
   modify (\s -> s {insideHeading = True})
-  prose <- proseParser $ whitespaceCompressor onlySpaces
+  prose <- proseParser $ whitespaceCompressor spacesInsideHeading -- (ref:f:headingParser-spacesInsideHeading)
+  spacesToEndOfLine
   _ <- char '\n'
   failIfLeftoverActiveStyles
   when (pState.activeRichBlock /= "") $ do
@@ -9506,6 +9507,28 @@ headingParser = do
   where
     starsParser :: OrgParser Text
     starsParser = MP.takeWhile1P (Just "heading star") (\c -> c == '*')
+    spacesInsideHeading :: OrgParser Text
+    spacesInsideHeading = do
+      _ <- MP.try . MP.lookAhead $ onlySpaces >> MP.satisfy (\c -> c /= '\n' && c /= '\t')
+      onlySpaces
+#+end_src
+
+The text of a heading only reads the spaces that more text comes after
+[[(f:headingParser-spacesInsideHeading)]], and [[f:spacesToEndOfLine]] skips the rest,
+as ~spacesInsideProse~ does in [[f:tableCellParser]]. Otherwise the spaces at the end
+of ~* Foo  ~ would become a space at the end of its text. We would weave that
+space, and it would give the heading the link anchor ~h-1-Foo-~ instead of
+~h-1-Foo~. See
+[[t:0004-headings-spaces-at-end]].
+
+#+name: t:0004-headings-spaces-at-end
+#+begin_src haskell
+it "0004-headings-spaces-at-end" $ do
+  let doc heading =
+        L.parseOrgDoc
+          $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", heading]
+  doc "* Foo  bar \t " `shouldBe` doc "* Foo bar"
+  doc "* Foo bar" `shouldSatisfy` isRight
 #+end_src
 
 We fail if the heading level is not compliant with the setting of
@@ -18223,6 +18246,7 @@ Below are all of the individual test cases.
 <<t:0007-block-src-header-arguments>>
 <<t:0007-block-src-tabs>>
 <<t:0007-blocks-spaces-at-end-of-line>>
+<<t:0004-headings-spaces-at-end>>
 <<t:0007-blocks-inside-list-item>>
 <<t:0007-blocks-inside-list-item-named>>
 <<t:0007-block-src-lang-names>>

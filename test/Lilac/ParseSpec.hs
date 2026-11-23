@@ -1721,6 +1721,13 @@ spec = do
     doc " \t" `shouldBe` doc ""
     doc "" `shouldSatisfy` isRight
 
+  it "0004-headings-spaces-at-end" $ do
+    let doc heading =
+          L.parseOrgDoc
+            $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", heading]
+    doc "* Foo  bar \t " `shouldBe` doc "* Foo bar"
+    doc "* Foo bar" `shouldSatisfy` isRight
+
   shouldFailWithMessage
     "0007-blocks-inside-list-item"
     "a block cannot go inside a list item; end the list first, and start the block at the beginning of the line"
