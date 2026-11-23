@@ -147,7 +147,6 @@ import Relude
     snd,
     sort,
     take,
-    unlines,
     zip,
     (!!?),
     ($),
@@ -1037,8 +1036,10 @@ mkGTOC pathObjs
             then Right gtoc
             else
               Left
-                $ "Found bad entries in index blocks:\n"
-                <> (T.unpack . unlines $ map ("  " <>) finalState.badEntries)
+                . T.unpack
+                . T.intercalate "\n"
+                $ "Found bad entries in index blocks:"
+                : map ("  " <>) finalState.badEntries --
   | otherwise = Right . GTOC $ Node emptyGPath []
   where
     f :: (GPath, Object) -> State PathState GTOC
@@ -1100,6 +1101,8 @@ getChildPaths (path, obj) = foldlM f [] obj.orgDoc.cells
     addEntry startingPath (seen, children) entry
       | childPath == "index.org" =
           bad "an index cannot list itself" --
+      | "/" `T.isPrefixOf` childPath || ".." `elem` splitDirectories (T.unpack childPath) =
+          bad "it has to be a path inside the directory of its index, without \"..\"" --
       | Just gPath <- toGPath startingPath childPath =
           if Set.member gPath seen --
             then bad "it is listed more than once"

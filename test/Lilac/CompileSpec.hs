@@ -568,7 +568,8 @@ spec = do
               [ "Found bad entries in index blocks:",
                 "  \"dir1\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths/dir1/index.lobj",
                 "  \"README.org\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths/README.lobj",
-                ""
+                "  \"../up.org\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: it has to be a path inside the directory of its index, without \"..\"",
+                "  \"/abs.org\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: it has to be a path inside the directory of its index, without \"..\""
               ]
         )
     )
@@ -583,8 +584,7 @@ spec = do
               [ "Found bad entries in index blocks:",
                 "  \"index.org\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: an index cannot list itself",
                 "  \"dir1\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths-self/dir1/index.lobj",
-                "  \"README.org\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths-self/README.lobj",
-                ""
+                "  \"README.org\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths-self/README.lobj"
               ]
         )
     )
@@ -612,8 +612,7 @@ spec = do
             $ T.intercalate
               "\n"
               [ "Found bad entries in index blocks:",
-                "  \"./foo.org\" in test/Lilac/CompileSpec/0105/duplicate/index.lobj: it is listed more than once",
-                ""
+                "  \"./foo.org\" in test/Lilac/CompileSpec/0105/duplicate/index.lobj: it is listed more than once"
               ]
         )
     )

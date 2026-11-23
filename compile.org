@@ -176,7 +176,6 @@ import Relude
     snd,
     sort,
     take,
-    unlines,
     zip,
     (!!?),
     ($),
@@ -3811,8 +3810,10 @@ mkGTOC pathObjs
             then Right gtoc
             else
               Left
-                $ "Found bad entries in index blocks:\n"
-                <> (T.unpack . unlines $ map ("  " <>) finalState.badEntries)
+                . T.unpack
+                . T.intercalate "\n"
+                $ "Found bad entries in index blocks:"
+                : map ("  " <>) finalState.badEntries -- (ref:f:mkGTOC-badEntries)
   | otherwise = Right . GTOC $ Node emptyGPath []
   where
     f :: (GPath, Object) -> State PathState GTOC
@@ -3896,6 +3897,8 @@ getChildPaths (path, obj) = foldlM f [] obj.orgDoc.cells
     addEntry startingPath (seen, children) entry
       | childPath == "index.org" =
           bad "an index cannot list itself" -- (ref:f:getChildPaths-isIndexPath)
+      | "/" `T.isPrefixOf` childPath || ".." `elem` splitDirectories (T.unpack childPath) =
+          bad "it has to be a path inside the directory of its index, without \"..\"" -- (ref:f:getChildPaths-outside)
       | Just gPath <- toGPath startingPath childPath =
           if Set.member gPath seen -- (ref:f:getChildPaths-duplicate)
             then bad "it is listed more than once"
@@ -3961,6 +3964,17 @@ paths may only refer to direct children within the same directory.
 An entry may only be listed once [[(f:getChildPaths-duplicate)]]. Otherwise the
 document would show up twice in the site contents. See
 [[t:0105-gtoc-duplicate]].
+
+An entry can't lead out of the directory of its index, with a ~..~ or a leading
+~/~ [[(f:getChildPaths-outside)]]. The site contents are a tree of directories, in
+which each document has one place, and an entry such as ~..~ in ~sub/index.org~
+would list the index of the directory above it inside its own. We say so,
+because otherwise such an entry would fail with
+~the archive has no object sub/../index.lobj~, which suggests that a document is
+missing. See [[t:0105-gtoc-invalid-paths]].
+
+The bad entries are listed one per line [[(f:mkGTOC-badEntries)]], with no empty
+line after them, as in the other errors of [[f:mkArchive]].
 
 For each bad entry, we record a message [[(data:PathState-badEntries)]] that quotes
 the entry as the user wrote it and names the ~index~ object that it is in. The
@@ -4090,6 +4104,8 @@ This is an index file.
 ,#+begin_src txt
 dir1
 README.org
+../up.org
+/abs.org
 ,#+end_src
 #+end_src
 
@@ -4105,7 +4121,8 @@ expectGTOC
             [ "Found bad entries in index blocks:",
               "  \"dir1\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths/dir1/index.lobj",
               "  \"README.org\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths/README.lobj",
-              ""
+              "  \"../up.org\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: it has to be a path inside the directory of its index, without \"..\"",
+              "  \"/abs.org\" in test/Lilac/CompileSpec/0105/invalid-paths/index.lobj: it has to be a path inside the directory of its index, without \"..\""
             ]
       )
   )
@@ -4143,8 +4160,7 @@ expectGTOC
             [ "Found bad entries in index blocks:",
               "  \"index.org\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: an index cannot list itself",
               "  \"dir1\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths-self/dir1/index.lobj",
-              "  \"README.org\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths-self/README.lobj",
-              ""
+              "  \"README.org\" in test/Lilac/CompileSpec/0105/invalid-paths-self/index.lobj: the archive has no object test/Lilac/CompileSpec/0105/invalid-paths-self/README.lobj"
             ]
       )
   )
@@ -4251,8 +4267,7 @@ expectGTOC
           $ T.intercalate
             "\n"
             [ "Found bad entries in index blocks:",
-              "  \"./foo.org\" in test/Lilac/CompileSpec/0105/duplicate/index.lobj: it is listed more than once",
-              ""
+              "  \"./foo.org\" in test/Lilac/CompileSpec/0105/duplicate/index.lobj: it is listed more than once"
             ]
       )
   )
