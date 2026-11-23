@@ -655,6 +655,16 @@ spec = do
     fmap (.headingOids) (doc " \t")
       `shouldBe` Right [fromWords 0 1]
 
+  it "0004-properties-drawer-any-case" $ do
+    let doc start idKey end =
+          L.parseOrgDoc
+            . T.unlines
+            $ [start, idKey <> ":       00000000-0000-0000-0000-000000000000", end, ""]
+            <> ["* Foo", start, idKey <> ":       00000000-0000-0000-0000-000000000001", end]
+    doc ":properties:" ":id" ":end:" `shouldBe` doc ":PROPERTIES:" ":ID" ":END:"
+    fmap (.headingOids) (doc ":Properties:" ":Id" ":End:")
+      `shouldBe` Right [fromWords 0 1]
+
   shouldFailWithMessage
     "0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels"
     "indentation does not fit into existing levels"

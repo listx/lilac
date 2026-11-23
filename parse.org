@@ -10179,11 +10179,14 @@ it "0004-properties-drawer-spaces-at-end-of-line" $ do
 #+begin_src haskell
 propertiesEntryParser :: OrgParser (Text, Text)
 propertiesEntryParser = do
-  MP.notFollowedBy $ string ":END:"
+  MP.notFollowedBy $ string' ":END:"
   _ <- char ':'
   keyOffset <- MP.getOffset
-  key <- MP.label "property key" . MP.some $ MP.noneOf ['\n', ':', ' ']
-  failIfHeaderArgs keyOffset $ T.pack key -- (ref:f:propertiesEntryParser-header-args)
+  rawKey <- MP.label "property key" . MP.some $ MP.noneOf ['\n', ':', ' ']
+  let key
+        | T.toUpper (T.pack rawKey) == "ID" = "ID" -- (ref:f:propertiesEntryParser-ID)
+        | otherwise = T.pack rawKey
+  failIfHeaderArgs keyOffset key -- (ref:f:propertiesEntryParser-header-args)
   _ <- char ':'
   _ <- onlySpaces
   valueOffset <- MP.getOffset
@@ -10196,13 +10199,38 @@ propertiesEntryParser = do
   when (key == "ID" && isNothing (Lilac.Types.fromText value)) $ do
     MP.setOffset valueOffset
     fail $ "ID " <> show value <> " is not a UUID" -- (ref:f:propertiesEntryParser-validate-id)
-  pure (T.pack key, value)
+  pure (key, value)
   where
     isSpaceOrTab c = c == ' ' || c == '\t'
 #+end_src
 
-The main tricky bit is ~MP.notFollowedBy $ string ":END:"~; we need this because
+The main tricky bit is ~MP.notFollowedBy $ string' ":END:"~; we need this because
 otherwise we will think that the string ~:END:~ is just another property key.
+
+Orgmode reads the lines of a drawer, and the keys in it, in any case, so ~:id:~
+is the ID of its heading, and ~:properties:~ and ~:end:~ start and end the drawer.
+[[f:endLineParser]] already reads these two lines in any case (see
+[[f:propertiesParser]]), and so does the check for ~:END:~ above. We look up the ID
+of a heading or a document as ~ID~, so we store that key as ~ID~, however it is
+written [[(f:propertiesEntryParser-ID)]]. The other keys keep the case they are
+written in, because Lilac has no use for them. Otherwise a heading with ~:id:~
+would have no ID, and links to it would fail as if no heading had it. A document
+whose drawer is in lowercase would fail with
+~required document ID property not found~.
+See [[t:0004-properties-drawer-any-case]].
+
+#+name: t:0004-properties-drawer-any-case
+#+begin_src haskell
+it "0004-properties-drawer-any-case" $ do
+  let doc start idKey end =
+        L.parseOrgDoc
+          . T.unlines
+          $ [start, idKey <> ":       00000000-0000-0000-0000-000000000000", end, ""]
+          <> ["* Foo", start, idKey <> ":       00000000-0000-0000-0000-000000000001", end]
+  doc ":properties:" ":id" ":end:" `shouldBe` doc ":PROPERTIES:" ":ID" ":END:"
+  fmap (.headingOids) (doc ":Properties:" ":Id" ":End:")
+    `shouldBe` Right [fromWords 0 1]
+#+end_src
 
 An ~:ID:~ must be a UUID [[(f:propertiesEntryParser-validate-id)]], both for the
 document in [[f:docMetaParser]] and for a heading in [[f:headingParser]], because that
@@ -18489,6 +18517,7 @@ Below are all of the individual test cases.
 <<t:0004-properties-drawer-header-args>>
 <<t:0004-properties-trailing-spaces>>
 <<t:0004-properties-drawer-spaces-at-end-of-line>>
+<<t:0004-properties-drawer-any-case>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid>>
 <<t:0005-paragraph-indentation-mismatch-over-list-body>>

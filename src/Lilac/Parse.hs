@@ -818,11 +818,14 @@ propertiesParser =
 
 propertiesEntryParser :: OrgParser (Text, Text)
 propertiesEntryParser = do
-  MP.notFollowedBy $ string ":END:"
+  MP.notFollowedBy $ string' ":END:"
   _ <- char ':'
   keyOffset <- MP.getOffset
-  key <- MP.label "property key" . MP.some $ MP.noneOf ['\n', ':', ' ']
-  failIfHeaderArgs keyOffset $ T.pack key --
+  rawKey <- MP.label "property key" . MP.some $ MP.noneOf ['\n', ':', ' ']
+  let key
+        | T.toUpper (T.pack rawKey) == "ID" = "ID" --
+        | otherwise = T.pack rawKey
+  failIfHeaderArgs keyOffset key --
   _ <- char ':'
   _ <- onlySpaces
   valueOffset <- MP.getOffset
@@ -835,7 +838,7 @@ propertiesEntryParser = do
   when (key == "ID" && isNothing (Lilac.Types.fromText value)) $ do
     MP.setOffset valueOffset
     fail $ "ID " <> show value <> " is not a UUID" --
-  pure (T.pack key, value)
+  pure (key, value)
   where
     isSpaceOrTab c = c == ' ' || c == '\t'
 
