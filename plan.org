@@ -327,9 +327,11 @@ thirty-seventh audit, of the names of links, came next. Its findings are under
 [[id:c6252a18-587d-4819-bd19-2075f623f375][Audit of the names of links]]. A thirty-eighth audit, of the names of headings
 and documents on a page, came next. Its findings are under
 [[id:3ed91423-9a09-4932-badd-be6dfc5f8db9][Audit of the names of headings and documents]]. A thirty-ninth audit, of names
-in other places and of TODO keywords, came last. Its findings are under
-[[id:240ed433-c7cc-4416-9c20-e335c7110b2e][Audit of names in other places and of TODO keywords]], at the end of this
-section.
+in other places and of TODO keywords, came next. Its findings are under
+[[id:240ed433-c7cc-4416-9c20-e335c7110b2e][Audit of names in other places and of TODO keywords]]. A fortieth audit, of the
+release notes, of errors in captions, and of inline source blocks, came last. Its
+findings are under [[id:87eed41b-118c-4ca7-a88c-7393484cfd7a][Audit of errors in captions and of inline source blocks]], at
+the end of this section.
 
 ** Wrong output
 
@@ -2687,3 +2689,29 @@ Lilac skips ~TODO~ and ~DONE~ before it looks for ~COMMENT~ at the start of a
 heading. But a document can name its own TODO keywords, as in
 ~#+todo: NEXT | DONE~, and Orgmode then leaves ~* NEXT COMMENT Notes~ out of what
 it exports and tangles, while Lilac weaves and tangles it.
+
+** Audit of errors in captions and of inline source blocks
+:PROPERTIES:
+:ID:       87eed41b-118c-4ca7-a88c-7393484cfd7a
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (484 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It read the release notes of the coming version against the changes of the
+audits above, put the mistakes that those audits made fail into captions, and
+tried the inline source blocks and inline calls of Orgmode. Much of it already
+holds. No later change contradicts a release note, and the errors in a caption
+point at the mistake inside it. We reproduced every item below with a ~lilac~
+built from the commit that fixed the last of the items above.
+
+*** TODO parse: fail for inline source blocks and inline calls
+
+Orgmode has inline source blocks, such as ~src_sh{echo hi}~, and inline calls of
+blocks, such as ~call_square(4)~, which Lilac doesn't support, and the
+[[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so. Their ~_~ turns on an underline. So a paragraph with
+one of them fails with ~this "_" turns on a style that is not turned off again~,
+which doesn't say what is wrong. We weave a paragraph with two of them, as in
+~Run src_sh{a} and src_sh{b}.~, with ~sh{a} and src~ underlined, without a word.
