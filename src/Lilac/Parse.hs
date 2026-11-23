@@ -1900,6 +1900,17 @@ blockStartParser = do
   beginOffset <- MP.getOffset
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
+  case [(o, key) | (o, (key, _)) <- blockMetaEntries, key `elem` ["tangle", "shebang", "noweb"]] of --
+    ((o, key) : _) | blockType /= "src" -> do
+      MP.setOffset o
+      fail
+        . T.unpack
+        $ "the \":"
+        <> key
+        <> "\" header only works on a \"#+begin_src\" block, and this is a \"#+begin_"
+        <> blockType
+        <> "\" block"
+    _ -> pure ()
   langStart <- MP.optional . MP.try $ do
     _ <- MP.skipSome $ MP.satisfy isSpaceOrTab --
     langOffset <- MP.getOffset

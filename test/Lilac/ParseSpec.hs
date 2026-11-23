@@ -2235,6 +2235,11 @@ spec = do
     12
 
   shouldFailWithMessage
+    "0007-blocks-header-tangle-example"
+    "the \":tangle\" header only works on a \"#+begin_src\" block, and this is a \"#+begin_example\" block"
+    12
+
+  shouldFailWithMessage
     "0007-blocks-duplicate-tangle-paths-normalized"
     "tangle path \"some/path.sh\" is not unique"
     101

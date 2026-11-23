@@ -11697,6 +11697,17 @@ blockStartParser = do
   beginOffset <- MP.getOffset
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
+  case [(o, key) | (o, (key, _)) <- blockMetaEntries, key `elem` ["tangle", "shebang", "noweb"]] of -- (ref:f:blockStartParser-src-only)
+    ((o, key) : _) | blockType /= "src" -> do
+      MP.setOffset o
+      fail
+        . T.unpack
+        $ "the \":"
+        <> key
+        <> "\" header only works on a \"#+begin_src\" block, and this is a \"#+begin_"
+        <> blockType
+        <> "\" block"
+    _ -> pure ()
   langStart <- MP.optional . MP.try $ do
     _ <- MP.skipSome $ MP.satisfy isSpaceOrTab -- (ref:f:blockStartParser-tab)
     langOffset <- MP.getOffset
@@ -12040,6 +12051,31 @@ a
 shouldFailWithMessage
   "0007-blocks-header-shebang-without-tangle"
   "the \":shebang\" header needs a \":tangle\" header too, because only a tangled file gets a shebang line"
+  12
+#+end_src
+
+Only a source block can be tangled, as in Orgmode, and only a source block has
+Noweb references (see [[f:someBTokensParser]]). So ~:tangle~, ~:shebang~, and ~:noweb~
+are an error on any other block [[(f:blockStartParser-src-only)]]. Otherwise we
+would tangle an example, quote, verse, or export block with a ~:tangle~ header,
+while Orgmode leaves it out. We would also ignore ~:noweb~ on it. See
+[[ti:0007-blocks-header-tangle-example]].
+
+#+name: ti:0007-blocks-header-tangle-example
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-header-tangle-example
+#+begin_src org
+,#+name: foo
+,#+header: :tangle foo.txt
+,#+begin_example
+a
+,#+end_example
+#+end_src
+
+#+name: t:0007-blocks-header-tangle-example
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-header-tangle-example"
+  "the \":tangle\" header only works on a \"#+begin_src\" block, and this is a \"#+begin_example\" block"
   12
 #+end_src
 
@@ -18794,6 +18830,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-header-no-value>>
 <<t:0007-blocks-header-spaces>>
 <<t:0007-blocks-header-shebang-without-tangle>>
+<<t:0007-blocks-header-tangle-example>>
 <<t:0007-blocks-duplicate-tangle-paths-normalized>>
 <<t:0007-blocks-duplicate-tangle-paths-dot-dot>>
 <<t:0007-blocks-tangle-path-no-file>>
