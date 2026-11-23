@@ -329,9 +329,10 @@ and documents on a page, came next. Its findings are under
 [[id:3ed91423-9a09-4932-badd-be6dfc5f8db9][Audit of the names of headings and documents]]. A thirty-ninth audit, of names
 in other places and of TODO keywords, came next. Its findings are under
 [[id:240ed433-c7cc-4416-9c20-e335c7110b2e][Audit of names in other places and of TODO keywords]]. A fortieth audit, of the
-release notes, of errors in captions, and of inline source blocks, came last. Its
-findings are under [[id:87eed41b-118c-4ca7-a88c-7393484cfd7a][Audit of errors in captions and of inline source blocks]], at
-the end of this section.
+release notes, of errors in captions, and of inline source blocks, came next. Its
+findings are under [[id:87eed41b-118c-4ca7-a88c-7393484cfd7a][Audit of errors in captions and of inline source blocks]]. A
+forty-first audit, of macros, came last. Its findings are under
+[[id:4f1f6ee3-add7-4918-b9e7-94c6ea867d2a][Audit of macros]], at the end of this section.
 
 ** Wrong output
 
@@ -2715,3 +2716,28 @@ blocks, such as ~call_square(4)~, which Lilac doesn't support, and the
 one of them fails with ~this "_" turns on a style that is not turned off again~,
 which doesn't say what is wrong. We weave a paragraph with two of them, as in
 ~Run src_sh{a} and src_sh{b}.~, with ~sh{a} and src~ underlined, without a word.
+
+** Audit of macros
+:PROPERTIES:
+:ID:       4f1f6ee3-add7-4918-b9e7-94c6ea867d2a
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (485 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It put inline source blocks in table cells, headings, captions, the descriptions
+of links, glossary terms, and the title, and tried the macros of Orgmode against
+Orgmode 9.7. Much of it already holds. The error for an inline source block
+points at it in each of these places. We reproduced every item below with a
+~lilac~ built from the commit that fixed the last of the items above.
+
+*** TODO parse: fail for macros
+
+Orgmode expands macros, such as ~{{{title}}}~, ~{{{n}}}~, or ~{{{greet(World)}}}~
+for a macro that a ~#+macro:~ line defines. So Orgmode exports
+~Say {{{greet(World)}}}~ as ~Say Hello, World!~. But Lilac weaves them as they
+are, braces and all, without a word. It also takes a ~#+macro:~ line as a
+keyword that it has no use for.
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say that macros are not supported.
