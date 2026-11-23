@@ -1529,12 +1529,14 @@ readProjectConf path = do
   case parseProjectConf input of
     Left errMsg -> do
       fp <- P.decodeUtf path
-      die $ "Could not parse project configuration " <> show fp <> "\n" <> errMsg
+      die $ "could not parse the project configuration " <> show fp <> ":\n" <> errMsg
     Right projectConf -> pure projectConf
 #+end_src
 
 The message names the path, because the path can come from ~--project-conf~. So
-it need not be ~Lilac.toml~.
+it need not be ~Lilac.toml~. It starts in lowercase, as every other error of
+Lilac does, such as ~could not parse the bibliography~ (see
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:getBibliography][f:getBibliography]]).
 
 [[f:gitLsFiles]] gives the ~nonTangledPathspecs~ to Git after the pathspec ~.~,
 which already lists every file. So a pathspec only leaves a file out if it has
@@ -3786,6 +3788,14 @@ describe "lilac weave" $ do
       runIn dir "lilac" ["--verbose", "weave", "project.larc", "--out-dir", "out"]
     exitCode' `shouldBe` ExitSuccess
     toString output' `shouldContain` "Weaving project.larc"
+  it "names a project configuration that it cannot parse" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    writeFileText (dir </> "bad.toml") "name = 1\n"
+    (exitCode, output) <-
+      runIn dir "lilac" ["--project-conf", "bad.toml", "weave", "project.larc", "--out-dir", "out"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "could not parse the project configuration \"bad.toml\":\n"
   it "writes the CSS and JavaScript only when asked to" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir

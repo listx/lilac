@@ -579,7 +579,7 @@ readProjectConf path = do
   case parseProjectConf input of
     Left errMsg -> do
       fp <- P.decodeUtf path
-      die $ "Could not parse project configuration " <> show fp <> "\n" <> errMsg
+      die $ "could not parse the project configuration " <> show fp <> ":\n" <> errMsg
     Right projectConf -> pure projectConf
 
 parseProjectConf :: Text -> Either String ProjectConf

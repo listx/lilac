@@ -270,6 +270,14 @@ spec = around withProject $ do
         runIn dir "lilac" ["--verbose", "weave", "project.larc", "--out-dir", "out"]
       exitCode' `shouldBe` ExitSuccess
       toString output' `shouldContain` "Weaving project.larc"
+    it "names a project configuration that it cannot parse" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      writeFileText (dir </> "bad.toml") "name = 1\n"
+      (exitCode, output) <-
+        runIn dir "lilac" ["--project-conf", "bad.toml", "weave", "project.larc", "--out-dir", "out"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "could not parse the project configuration \"bad.toml\":\n"
     it "writes the CSS and JavaScript only when asked to" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
