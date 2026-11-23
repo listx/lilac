@@ -1637,6 +1637,25 @@ spec = do
         []
     )
 
+  it "0006-links-angle" $ do
+    let links :: Text -> Either Text [(Text, [Text])]
+        links line =
+          fmap
+            ( \doc ->
+                [ (T.pack (show uri), [styledText.body | styledText <- link.name])
+                | CParagraph (Prose tokens) <- doc.cells,
+                  PTokenLink link _ <- tokens,
+                  LinkTargetURI uri <- [link.target]
+                ]
+            )
+            . L.parseOrgDoc
+            $ T.unlines [nilOidOrgDocPrefix, line]
+    links "See <https://example.com/a b> now."
+      `shouldBe` Right [("https://example.com/a%20b", ["https://example.com/a b"])]
+    links "Mail<mailto:a@b.c>."
+      `shouldBe` Right [("mailto:a@b.c", ["mailto:a@b.c"])]
+    links "a < b and a <b> and <foo:bar>" `shouldBe` Right []
+
   shouldFailWithMessage
     "0006-links-web-invalid"
     "the target of this link is not a valid URL: https://x.y/a#b#c"

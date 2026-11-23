@@ -1164,6 +1164,10 @@ textParser styleMask
           . MP.notFollowedBy
           $ MP.takeWhile1P Nothing isAlphaChar
           >> string "://"
+        when (not pState.insideLinkDisplayName) --
+          . MP.notFollowedBy
+          $ char '<'
+          >> MP.choice (map (MP.try . string) protocolsWeb)
         c <- normalChar
         (c :) <$> normalCharsAfter c
     normalChar :: OrgParser Char
@@ -1445,6 +1449,7 @@ linkParser = do
     MP.choice
       [ MP.try oidLinkParser,
         protocolWebLinkParser, --
+        angleLinkParser, --
         MP.try fileLinkParser,
         MP.try footnoteLinkParser,
         MP.try rawLinkParser
@@ -1515,7 +1520,7 @@ protocolWebLinkParser = do
       [ MP.try $ string "]" >> pure [implicitNameStyledText],
         MP.try linkDisplayNameParser
       ]
-  case N.parseURI (T.unpack $ encodeTarget maybeUri) of --
+  case N.parseURI (T.unpack $ encodeWebTarget maybeUri) of --
     Nothing -> do
       MP.setOffset o
       fail $ "the target of this link is not a valid URL: " <> T.unpack maybeUri
@@ -1533,15 +1538,17 @@ protocolWebLinkParser = do
       protocol <- protocolParser
       rest <- MP.takeWhile1P (Just "name character") (/= ']')
       pure $ protocol <> rest
-    encodeTarget :: Text -> Text
-    encodeTarget =
-      T.pack
-        . encodeStrayPercents --
-        . N.escapeURIString N.isAllowedInURI --
-        . T.unpack
-        . T.intercalate " "
-        . map T.strip
-        . T.splitOn "\n"
+
+encodeWebTarget :: Text -> Text
+encodeWebTarget =
+  T.pack
+    . encodeStrayPercents --
+    . N.escapeURIString N.isAllowedInURI --
+    . T.unpack
+    . T.intercalate " "
+    . map T.strip
+    . T.splitOn "\n"
+  where
     encodeStrayPercents :: String -> String
     encodeStrayPercents = \case
       '%' : a : b : rest
@@ -1549,6 +1556,25 @@ protocolWebLinkParser = do
       '%' : rest -> "%25" <> encodeStrayPercents rest
       c : rest -> c : encodeStrayPercents rest
       [] -> []
+
+angleLinkParser :: OrgParser Link
+angleLinkParser = do
+  _ <- MP.hidden . MP.try . MP.lookAhead $ char '<' >> MP.choice (map (MP.try . string) protocolsWeb)
+  _ <- char '<'
+  o <- MP.getOffset
+  target <- MP.takeWhile1P (Just "angle link character") (\c -> c /= '>' && c /= '<' && c /= '\n')
+  _ <- char '>'
+  pState <- get
+  case N.parseURI . T.unpack $ encodeWebTarget target of
+    Nothing -> do
+      MP.setOffset o
+      fail $ "the target of this link is not a valid URL: " <> T.unpack target
+    Just uri ->
+      pure
+        Link
+          { target = LinkTargetURI uri,
+            name = [StyledText {body = target, style = pState.styleMask}]
+          }
 
 fileLinkParser :: OrgParser Link
 fileLinkParser = do

@@ -1139,6 +1139,8 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:linkDisplayNameParser>>
 <<f:failIfVerbatimOrCode>>
 <<f:protocolWebLinkParser>>
+<<f:encodeWebTarget>>
+<<f:angleLinkParser>>
 <<f:fileLinkParser>>
 <<f:registerFilePathErrors>>
 <<f:rawLinkParser>>
@@ -3291,6 +3293,10 @@ textParser styleMask
           . MP.notFollowedBy
           $ MP.takeWhile1P Nothing isAlphaChar
           >> string "://"
+        when (not pState.insideLinkDisplayName) -- (ref:f:textParser-angle-link)
+          . MP.notFollowedBy
+          $ char '<'
+          >> MP.choice (map (MP.try . string) protocolsWeb)
         c <- normalChar
         (c :) <$> normalCharsAfter c
     normalChar :: OrgParser Char
@@ -4488,6 +4494,7 @@ linkParser = do
     MP.choice
       [ MP.try oidLinkParser,
         protocolWebLinkParser, -- (ref:f:linkParser-protocolWebLinkParser)
+        angleLinkParser, -- (ref:f:linkParser-angleLinkParser)
         MP.try fileLinkParser,
         MP.try footnoteLinkParser,
         MP.try rawLinkParser
@@ -5427,7 +5434,7 @@ protocolWebLinkParser = do
       [ MP.try $ string "]" >> pure [implicitNameStyledText],
         MP.try linkDisplayNameParser
       ]
-  case N.parseURI (T.unpack $ encodeTarget maybeUri) of -- (ref:f:protocolWebLinkParser-encodeTarget)
+  case N.parseURI (T.unpack $ encodeWebTarget maybeUri) of -- (ref:f:protocolWebLinkParser-encodeTarget)
     Nothing -> do
       MP.setOffset o
       fail $ "the target of this link is not a valid URL: " <> T.unpack maybeUri
@@ -5445,15 +5452,20 @@ protocolWebLinkParser = do
       protocol <- protocolParser
       rest <- MP.takeWhile1P (Just "name character") (/= ']')
       pure $ protocol <> rest
-    encodeTarget :: Text -> Text
-    encodeTarget =
-      T.pack
-        . encodeStrayPercents -- (ref:f:protocolWebLinkParser-encodeStrayPercents)
-        . N.escapeURIString N.isAllowedInURI -- (ref:f:protocolWebLinkParser-escapeURIString)
-        . T.unpack
-        . T.intercalate " "
-        . map T.strip
-        . T.splitOn "\n"
+#+end_src
+
+#+name: f:encodeWebTarget
+#+begin_src haskell
+encodeWebTarget :: Text -> Text
+encodeWebTarget =
+  T.pack
+    . encodeStrayPercents -- (ref:f:protocolWebLinkParser-encodeStrayPercents)
+    . N.escapeURIString N.isAllowedInURI -- (ref:f:protocolWebLinkParser-escapeURIString)
+    . T.unpack
+    . T.intercalate " "
+    . map T.strip
+    . T.splitOn "\n"
+  where
     encodeStrayPercents :: String -> String
     encodeStrayPercents = \case
       '%' : a : b : rest
@@ -5468,17 +5480,73 @@ and other characters that a URL doesn't allow as they are, such as letters
 outside of ASCII (as in ~https://de.wikipedia.org/wiki/Bücher~), ~{~, ~|~, or ~^~.
 Browsers accept them too, and percent-encode them when they send the request.
 But ~parseURI~ rejects them, so we percent-encode them first
-[[(f:protocolWebLinkParser-encodeTarget)]]. First, a line break with the spaces
-around it becomes a single space, as in Orgmode. ~fill-paragraph~ in Emacs can
-put such a line break into a long link. Then ~escapeURIString~ encodes every
-character that a URL doesn't allow [[(f:protocolWebLinkParser-escapeURIString)]], as
-the bytes of its UTF-8 encoding. This encodes every space as ~%20~, so two spaces
-in a row stay two spaces. ~escapeURIString~ keeps every ~%~, because it can't tell one that starts a
+[[(f:protocolWebLinkParser-encodeTarget)]], with [[f:encodeWebTarget]]. First, a line
+break with the spaces around it becomes a single space, as in Orgmode.
+~fill-paragraph~ in Emacs can put such a line break into a long link. Then
+~escapeURIString~ encodes every character that a URL doesn't allow
+[[(f:protocolWebLinkParser-escapeURIString)]], as the bytes of its UTF-8 encoding.
+This encodes every space as ~%20~, so two spaces in a row stay two spaces. ~escapeURIString~ keeps every ~%~, because it can't tell one that starts a
 percent-encoded byte (as in ~%20~) from one that doesn't (as in ~100%~). So
 ~encodeStrayPercents~ [[(f:protocolWebLinkParser-encodeStrayPercents)]] encodes
 each ~%~ that isn't followed by two hex digits as ~%25~. A link without a display
 name still shows the target as it was written. See [[ti:0006-links-web-space]] and
 [[ti:0006-links-web-encode]].
+
+Orgmode also has [[https://orgmode.org/manual/Link-Format.html][angle links]], such as ~<https://example.com/a b>~. Orgmode reads
+them as links up to the ~>~, spaces and all, and weaves them without the angle
+brackets.
+[[f:angleLinkParser]] reads them [[(f:linkParser-angleLinkParser)]] for the same
+protocols as bracket links, and the plain text before one stops at the ~<~
+[[(f:textParser-angle-link)]], as it stops before a raw link. Otherwise we would
+weave them as text around a raw link. The page would then show the ~<~ and ~>~,
+and the link would end at the first space. ~<mailto:a@b.c>~ would be no link at
+all, because a raw link needs a ~://~. A ~<~ with something other than a link after it, as in ~a <
+b~, is text, and so is an angle link that runs over a line break. See
+[[t:0006-links-angle]].
+
+#+name: f:angleLinkParser
+#+begin_src haskell
+angleLinkParser :: OrgParser Link
+angleLinkParser = do
+  _ <- MP.hidden . MP.try . MP.lookAhead $ char '<' >> MP.choice (map (MP.try . string) protocolsWeb)
+  _ <- char '<'
+  o <- MP.getOffset
+  target <- MP.takeWhile1P (Just "angle link character") (\c -> c /= '>' && c /= '<' && c /= '\n')
+  _ <- char '>'
+  pState <- get
+  case N.parseURI . T.unpack $ encodeWebTarget target of
+    Nothing -> do
+      MP.setOffset o
+      fail $ "the target of this link is not a valid URL: " <> T.unpack target
+    Just uri ->
+      pure
+        Link
+          { target = LinkTargetURI uri,
+            name = [StyledText {body = target, style = pState.styleMask}]
+          }
+#+end_src
+
+#+name: t:0006-links-angle
+#+begin_src haskell
+it "0006-links-angle" $ do
+  let links :: Text -> Either Text [(Text, [Text])]
+      links line =
+        fmap
+          ( \doc ->
+              [ (T.pack (show uri), [styledText.body | styledText <- link.name])
+              | CParagraph (Prose tokens) <- doc.cells,
+                PTokenLink link _ <- tokens,
+                LinkTargetURI uri <- [link.target]
+              ]
+          )
+          . L.parseOrgDoc
+          $ T.unlines [nilOidOrgDocPrefix, line]
+  links "See <https://example.com/a b> now."
+    `shouldBe` Right [("https://example.com/a%20b", ["https://example.com/a b"])]
+  links "Mail<mailto:a@b.c>."
+    `shouldBe` Right [("mailto:a@b.c", ["mailto:a@b.c"])]
+  links "a < b and a <b> and <foo:bar>" `shouldBe` Right []
+#+end_src
 
 A target can still fail to be a URL after this, because a character that a URL
 allows is in the wrong place, as in a second ~#~. If [[f:linkParser]] wrapped
@@ -19681,6 +19749,7 @@ Below are all of the individual test cases.
 <<t:0006-links-web-protocols>>
 <<t:0006-links-web-space>>
 <<t:0006-links-web-encode>>
+<<t:0006-links-angle>>
 <<t:0006-links-web-invalid>>
 <<t:0006-links-oids>>
 <<t:0006-links-oids-lenient-whitespace>>
