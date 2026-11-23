@@ -323,8 +323,10 @@ thirty-fifth audit, of angle links and of brackets in links, came next. Its
 findings are under [[id:2d95fbe2-b1c1-4d2c-a085-60db3d052404][Audit of angle links and of brackets in links]]. A
 thirty-sixth audit, of links in tables and in styled text, came next. Its
 findings are under [[id:b9da8a39-8fad-4a26-a37e-755854274d4a][Audit of links in tables and in styled text]]. A
-thirty-seventh audit, of the names of links, came last. Its findings are under
-[[id:c6252a18-587d-4819-bd19-2075f623f375][Audit of the names of links]], at the end of this section.
+thirty-seventh audit, of the names of links, came next. Its findings are under
+[[id:c6252a18-587d-4819-bd19-2075f623f375][Audit of the names of links]]. A thirty-eighth audit, of the names of headings
+and documents on a page, came last. Its findings are under
+[[id:3ed91423-9a09-4932-badd-be6dfc5f8db9][Audit of the names of headings and documents]], at the end of this section.
 
 ** Wrong output
 
@@ -2629,3 +2631,29 @@ A link to a heading without a description, such as ~[[id:UUID]]~, shows the text
 of the heading as its name, but without its markup. So a link to
 ~* The \~x\~ tool~ shows ~The x tool~, though the heading itself shows ~x~ as
 code. A link to a document does show the markup of its title.
+
+** Audit of the names of headings and documents
+:PROPERTIES:
+:ID:       3ed91423-9a09-4932-badd-be6dfc5f8db9
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (484 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It wove two documents with markup in their titles and headings that link to each
+other, and looked at each place that names a heading or a document: the table of
+contents, the backlinks, the links back from footnotes, the breadcrumbs, and the
+site contents. Much of it already holds. The table of contents and the site
+contents keep the markup, and the breadcrumbs show the path of the document, as
+their prose says. We reproduced every item below with a ~lilac~ built from the
+commit that fixed the last of the items above.
+
+*** TODO weave: keep the markup of a heading in backlinks
+
+The backlinks of a page, and the link back from a footnote to the paragraph that
+uses it, name a heading (or a paragraph by its heading) as plain text. So we
+name a backlink from under ~* The \~x\~ tool~ ~¶ in § 1 The x tool~, without the
+code. The table of contents, a link to the heading, and the name of a
+glossary term in backlinks keep their markup.
