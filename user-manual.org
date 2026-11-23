@@ -315,6 +315,19 @@ tab comes right after the ~<<~ or right before the ~>>~, as in Orgmode. So
 as it is, write it as ~@<<~, as in Ramsey's Noweb. To get a literal ~@<<~, write
 ~@@<<~. Orgmode doesn't know these escapes, so they only work with Lilac.
 
+When Noweb references are on lines next to each other, as in
+
+#+header: :noweb off
+#+begin_src haskell
+<<f:foo>>
+<<f:bar>>
+#+end_src
+
+Lilac puts an empty line between the lines of ~f:foo~ and those of ~f:bar~ when it
+tangles them, as though an empty line were between the references. This way,
+each block stands apart in the tangled file. Orgmode doesn't do this, so the
+same block tangled with Orgmode has fewer empty lines.
+
 ** Indentation in blocks
 
 Lilac tangles and weaves the lines of a block as they are written, with all of
@@ -407,6 +420,11 @@ The features below are not supported (and are not planned to be supported).
     and ~:noexport:~, and the ~#+exclude_tags:~ and ~#+select_tags:~ keywords,
     fail to compile, because Orgmode leaves headings out of what it exports with
     them, while Lilac would weave those headings.
+
+  - [[https://orgmode.org/manual/Export-Settings.html][Export settings]] of the ~#+options:~ line, such as ~num:nil~ or ~toc:nil~, and the
+    ~:UNNUMBERED:~ property of a heading. Lilac doesn't read them, and weaves every
+    document in the same way: each heading has a number, and the table of
+    contents is in the sidebar.
 
   - [[https://orgmode.org/manual/Comment-Lines.html][Commented headings]]. A heading that starts with ~COMMENT~, as in ~* COMMENT
     Notes~ (or after a TODO keyword or a priority, as in ~* TODO COMMENT Notes~),
