@@ -1727,7 +1727,19 @@ failIfBlockHeadersWithoutBlock = do
   _ <- MP.try . MP.lookAhead $ metaParser >> string' "#+header:"
   _ <- metaParser
   _ <- MP.some $ lexeme blockMetaEntryParser --
-  fail "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
+  o <- MP.getOffset
+  richBlockType <- --
+    MP.optional . MP.try $ string' "#+begin_" >> MP.takeWhile1P Nothing (\c -> isAsciiLower c || isAsciiUpper c)
+  case richBlockType of
+    Just richType -> do
+      MP.setOffset $ o + T.length "#+begin_"
+      fail
+        . T.unpack
+        $ "a rich block such as \"#+begin_"
+        <> T.toLower richType
+        <> "\" can't have \"#+header:\" lines; only a block such as \"#+begin_src\" takes them"
+    Nothing ->
+      fail "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
 
 failIfKeywordsWithoutCell :: OrgParser Cell
 failIfKeywordsWithoutCell = do

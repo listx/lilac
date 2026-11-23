@@ -2239,6 +2239,10 @@ spec = do
     "the \":tangle\" header only works on a \"#+begin_src\" block, and this is a \"#+begin_example\" block"
     12
 
+  it "0007-blocks-headers-before-rich-block" $ do
+    L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+header: :collapsed true", "#+begin_Note", "x", "#+end_note"])
+      `shouldSatisfy` either (T.isInfixOf "a rich block such as \"#+begin_note\" can't have \"#+header:\" lines") (const False)
+
   shouldFailWithMessage
     "0007-blocks-duplicate-tangle-paths-normalized"
     "tangle path \"some/path.sh\" is not unique"

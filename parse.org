@@ -12122,7 +12122,34 @@ failIfBlockHeadersWithoutBlock = do
   _ <- MP.try . MP.lookAhead $ metaParser >> string' "#+header:"
   _ <- metaParser
   _ <- MP.some $ lexeme blockMetaEntryParser -- (ref:f:failIfBlockHeadersWithoutBlock-headers)
-  fail "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
+  o <- MP.getOffset
+  richBlockType <- -- (ref:f:failIfBlockHeadersWithoutBlock-rich-block)
+    MP.optional . MP.try $ string' "#+begin_" >> MP.takeWhile1P Nothing (\c -> isAsciiLower c || isAsciiUpper c)
+  case richBlockType of
+    Just richType -> do
+      MP.setOffset $ o + T.length "#+begin_"
+      fail
+        . T.unpack
+        $ "a rich block such as \"#+begin_"
+        <> T.toLower richType
+        <> "\" can't have \"#+header:\" lines; only a block such as \"#+begin_src\" takes them"
+    Nothing ->
+      fail "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
+#+end_src
+
+A rich block, such as ~#+begin_note~, takes no block headers either. When one
+comes after the headers [[(f:failIfBlockHeadersWithoutBlock-rich-block)]], we say
+so, and point just past its ~#+begin_~. That is where [[f:blockStartParser]] failed,
+when it looked ahead for the type of a block. Megaparsec reports the error that
+comes last in the input (see [[f:cellMetaParser]]). So if we pointed any earlier,
+our error would lose to that one, which is
+~expecting "example", "export", "quote", "src", or "verse"~. See [[t:0007-blocks-headers-before-rich-block]].
+
+#+name: t:0007-blocks-headers-before-rich-block
+#+begin_src haskell
+it "0007-blocks-headers-before-rich-block" $ do
+  L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+header: :collapsed true", "#+begin_Note", "x", "#+end_note"])
+    `shouldSatisfy` either (T.isInfixOf "a rich block such as \"#+begin_note\" can't have \"#+header:\" lines") (const False)
 #+end_src
 
 #+name: ti:0007-blocks-headers-without-block
@@ -18831,6 +18858,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-header-spaces>>
 <<t:0007-blocks-header-shebang-without-tangle>>
 <<t:0007-blocks-header-tangle-example>>
+<<t:0007-blocks-headers-before-rich-block>>
 <<t:0007-blocks-duplicate-tangle-paths-normalized>>
 <<t:0007-blocks-duplicate-tangle-paths-dot-dot>>
 <<t:0007-blocks-tangle-path-no-file>>
