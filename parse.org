@@ -14281,6 +14281,13 @@ For ordered lists we want to see the number and closing parenthesis.
 orderedHeadParser :: OrgParser (Maybe Int)
 orderedHeadParser = do
   num <- MP.takeWhile1P (Just "ordered list number") isDigit
+  isDot <- MP.option False . MP.try . MP.lookAhead $ True <$ (char '.' >> MP.oneOf [' ', '\n']) -- (ref:f:orderedHeadParser-dot)
+  when isDot
+    . fail
+    $ "Lilac only takes "
+    <> show (num <> ")")
+    <> " as the bullet of an ordered list, not "
+    <> show (num <> ".")
   _ <- char ')'
   let n = readMaybe (T.unpack num) :: Maybe Int
   when (isNothing n) $ do
@@ -14289,6 +14296,11 @@ orderedHeadParser = do
 #+end_src
 
 We check if the number looks like an ~Int~ with ~readMaybe~.
+
+Orgmode also takes ~1.~ as the bullet of an ordered list, and Lilac doesn't. For a
+~.~ after the number, with a space or the end of the line after it, we say so
+[[(f:orderedHeadParser-dot)]]. Otherwise it would fail with
+~expecting ')' or ordered list number~ alone. See [[ti:0009-ordered-list-head-needs-parenthesis]].
 
 For both cases we also parse leading indentation and also an additional space at
 the end to separate the list head from the body. This is what
@@ -14327,7 +14339,8 @@ listHeadIndentLevelParser = do
     seeingContentAfterListHead :: Level -> OrgParser Bool
     seeingContentAfterListHead level = do
       _ <- char ' '
-      MP.notFollowedBy (char ' ')
+      extraSpace <- MP.option False . MP.lookAhead $ True <$ char ' '
+      when extraSpace $ fail "only one space can come after the bullet of a list item" -- (ref:f:listHeadIndentLevelParser-one-space)
       modify
         (\s -> s {continuationIndent = getContinuationIndentForLevel level})
       pState <- get
@@ -14343,6 +14356,24 @@ listHeadIndentLevelParser = do
         _ -> pure False
       put pState
       pure nextCellIsGlossaryTerm
+#+end_src
+
+Only one space can come after the bullet [[(f:listHeadIndentLevelParser-one-space)]],
+so that the text of an item always starts in the same place. We say so for a
+second space, which would otherwise fail with just ~unexpected space~. See [[ti:0009-list-head-two-spaces]].
+
+#+name: ti:0009-list-head-two-spaces
+#+header: :tangle test/Lilac/ParseSpec/0009-list-head-two-spaces
+#+begin_src org
+  -  Two spaces after the bullet.
+#+end_src
+
+#+name: t:0009-list-head-two-spaces
+#+begin_src haskell
+shouldFailWithMessage
+  "0009-list-head-two-spaces"
+  "only one space can come after the bullet of a list item"
+  4
 #+end_src
 
 The ~minimalIndentation~ [[(f:listHeadIndentLevelParser-minimalIndentation)]] expects
@@ -14661,9 +14692,9 @@ Ordered lists require a closing parenthesis ~)~ after the number.
 
 #+name: t:0009-ordered-list-head-needs-parenthesis
 #+begin_src haskell
-shouldFailWithError
+shouldFailWithMessage
   "0009-ordered-list-head-needs-parenthesis"
-  (utoks "." <> etoks ")" <> elabel "ordered list number")
+  "Lilac only takes \"1)\" as the bullet of an ordered list, not \"1.\""
   3
 #+end_src
 
@@ -18506,6 +18537,7 @@ Below are all of the individual test cases.
 <<t:0009-ordered-lists-require-increment>>
 <<t:0009-ordered-lists-start-from-1>>
 <<t:0009-ordered-list-head-needs-parenthesis>>
+<<t:0009-list-head-two-spaces>>
 <<t:0009-ordered-list-head-cannot-use-letters>>
 <<t:0009-paragraph-can-close-deeper-levels>>
 <<t:0009-paragraph-can-separate-mixed-lists>>

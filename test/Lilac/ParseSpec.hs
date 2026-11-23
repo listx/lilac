@@ -2549,10 +2549,15 @@ spec = do
     "starting list head number must be 1; got 20"
     19
 
-  shouldFailWithError
+  shouldFailWithMessage
     "0009-ordered-list-head-needs-parenthesis"
-    (utoks "." <> etoks ")" <> elabel "ordered list number")
+    "Lilac only takes \"1)\" as the bullet of an ordered list, not \"1.\""
     3
+
+  shouldFailWithMessage
+    "0009-list-head-two-spaces"
+    "only one space can come after the bullet of a list item"
+    4
 
   shouldFailWithMessage
     "0009-ordered-list-head-cannot-use-letters"

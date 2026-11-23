@@ -2481,7 +2481,8 @@ listHeadIndentLevelParser = do
     seeingContentAfterListHead :: Level -> OrgParser Bool
     seeingContentAfterListHead level = do
       _ <- char ' '
-      MP.notFollowedBy (char ' ')
+      extraSpace <- MP.option False . MP.lookAhead $ True <$ char ' '
+      when extraSpace $ fail "only one space can come after the bullet of a list item" --
       modify
         (\s -> s {continuationIndent = getContinuationIndentForLevel level})
       pState <- get
@@ -2501,6 +2502,13 @@ listHeadIndentLevelParser = do
 orderedHeadParser :: OrgParser (Maybe Int)
 orderedHeadParser = do
   num <- MP.takeWhile1P (Just "ordered list number") isDigit
+  isDot <- MP.option False . MP.try . MP.lookAhead $ True <$ (char '.' >> MP.oneOf [' ', '\n']) --
+  when isDot
+    . fail
+    $ "Lilac only takes "
+    <> show (num <> ")")
+    <> " as the bullet of an ordered list, not "
+    <> show (num <> ".")
   _ <- char ')'
   let n = readMaybe (T.unpack num) :: Maybe Int
   when (isNothing n) $ do
