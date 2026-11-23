@@ -368,8 +368,8 @@ skipNewlinesAndComments =
     blockCommentParser :: OrgParser ()
     blockCommentParser =
       void
-        $ string' "#+begin_comment\n"
-        >> MP.manyTill MP.anySingle (string' "#+end_comment\n") --
+        $ endLineParser "#+begin_comment"
+        >> MP.manyTill MP.anySingle (endLineParser "#+end_comment") --
 
 commentLineStart :: OrgParser ()
 commentLineStart =
@@ -1869,9 +1869,9 @@ blockStartParser = do
     beginOffset
     ("a \"#+begin_" <> blockType <> "\" block")
     ("no line after it is \"#+end_" <> blockType <> "\"")
-    ( let endLine = "#+end_" <> blockType <> "\n"
-       in MP.try (string' endLine)
-            <|> MP.try (MP.skipManyTill MP.anySingle (string' $ "\n" <> endLine))
+    ( let endLine = endLineParser $ "#+end_" <> blockType --
+       in endLine
+            <|> MP.try (MP.skipManyTill MP.anySingle (MP.try $ char '\n' >> endLine))
     )
   pure (blockName, finalKVs, blockType, srcLang)
   where
@@ -1892,6 +1892,15 @@ failIfNeverClosed beginOffset what missing endParser = do
       $ what
       <> " that starts here is never closed: "
       <> missing
+
+spacesToEndOfLine :: OrgParser ()
+spacesToEndOfLine = void $ MP.takeWhileP (Just "space") (\c -> c == ' ' || c == '\t')
+
+endLineParser :: Text -> OrgParser ()
+endLineParser line = MP.try $ do
+  _ <- string' line
+  spacesToEndOfLine
+  void $ char '\n'
 
 bTokenParser :: Bool -> Bool -> Bool -> OrgParser BToken
 bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
@@ -1930,19 +1939,16 @@ zeroBTokensParser blockType = do
   _ <- MP.choice [noBlankLine, blankLine]
   pure []
   where
-    noBlankLine = string' $ T.concat ["#+end_", blockType, "\n"]
-    blankLine = string' $ T.concat ["\n#+end_", blockType, "\n"]
+    noBlankLine = endLineParser $ "#+end_" <> blockType
+    blankLine = MP.try $ char '\n' >> noBlankLine
 
 someBTokensParser :: Text -> Bool -> Bool -> OrgParser [BToken]
 someBTokensParser blockType nowebOn lineLabelOn =
   MP.someTill
     (bTokenParser (blockType == "src") nowebOn lineLabelOn)
-    ( string'
-        $ T.concat
-          [ "\n#+end_", --
-            blockType,
-            "\n"
-          ]
+    ( MP.try
+        $ char '\n' --
+        >> endLineParser ("#+end_" <> blockType)
     )
 
 nowebEscapeParser :: OrgParser Text
@@ -2278,6 +2284,7 @@ richBlockStartParser = do
         MP.takeWhile1P
           (Just "rich block type")
           (\c -> isAsciiLower c || isAsciiUpper c)
+      spacesToEndOfLine --
       _ <- string "\n"
       pure $ T.toLower richBlockType --
     startDelimiter :: OrgParser Text
@@ -2303,7 +2310,7 @@ richBlockEndParser = do
     _ <- MP.try $ string' "#+end_" --
     MP.setOffset $ o + T.length "#+"
     fail "there is no rich block to end here (no \"#+begin_...\" above it that is still open)"
-  _ <- string' $ T.concat ["#+end_", pState.activeRichBlock, "\n"]
+  endLineParser $ "#+end_" <> pState.activeRichBlock --
   modify (\s -> s {activeRichBlock = ""})
   pure
     . CRichBlock
@@ -2578,7 +2585,7 @@ mathFragmentNumberedParser = do
     MP.someTill
       (MP.label "LaTeX standalone numbered math input" MP.anySingle)
       (string "\\end{equation}")
-
+  spacesToEndOfLine --
   modify (\s -> s {equationNumber = number})
   pure
     MathFragment
@@ -2607,6 +2614,7 @@ mathFragmentUnnumberedParser = do
     MP.someTill
       (MP.label "LaTeX standalone unnumbered math input" MP.anySingle)
       (string "\\]")
+  spacesToEndOfLine
   anonNumber <- case lookup "name" metaKVs of
     Just _ -> pure Nothing
     Nothing -> do
@@ -2661,6 +2669,7 @@ figureParser = do
       Right res -> pure res
   put pStateNew
   link <- fileLinkParser --
+  spacesToEndOfLine
   let newFigureNumber = pStateNew.figureNumber + 1
       figureNumberMeta = ("__figure_number", T.show newFigureNumber)
   case link.target of
@@ -2689,7 +2698,8 @@ figureParser = do
     _ -> fail "'file:...' required for link to figures" --
   where
     endOfCell :: OrgParser () --
-    endOfCell =
+    endOfCell = do
+      spacesToEndOfLine --
       MP.choice
         [ void . MP.try $ string "\n\n",
           char '\n' >> MP.eof
@@ -2805,6 +2815,7 @@ tableLineParser :: OrgParser [Prose]
 tableLineParser = do
   _ <- string "|-"
   _ <- MP.takeWhile1P (Just "table line characters") isTableLineChar
+  spacesToEndOfLine --
   _ <- char '\n'
   pState <- get
   _ <-

@@ -1146,6 +1146,8 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:firstParentOid>>
 <<f:blockStartParser>>
 <<f:failIfNeverClosed>>
+<<f:spacesToEndOfLine>>
+<<f:endLineParser>>
 <<f:bTokenParser>>
 <<f:zeroBTokensParser>>
 <<f:someBTokensParser>>
@@ -1361,8 +1363,8 @@ skipNewlinesAndComments =
     blockCommentParser :: OrgParser ()
     blockCommentParser =
       void
-        $ string' "#+begin_comment\n"
-        >> MP.manyTill MP.anySingle (string' "#+end_comment\n") -- (ref:blockCommentParser)
+        $ endLineParser "#+begin_comment"
+        >> MP.manyTill MP.anySingle (endLineParser "#+end_comment") -- (ref:blockCommentParser)
 #+end_src
 
 The three arguments to ~L.space~ [[(L.space-arguments)]] (where ~L~ stands for
@@ -11358,9 +11360,9 @@ blockStartParser = do
     beginOffset
     ("a \"#+begin_" <> blockType <> "\" block")
     ("no line after it is \"#+end_" <> blockType <> "\"")
-    ( let endLine = "#+end_" <> blockType <> "\n"
-       in MP.try (string' endLine)
-            <|> MP.try (MP.skipManyTill MP.anySingle (string' $ "\n" <> endLine))
+    ( let endLine = endLineParser $ "#+end_" <> blockType -- (ref:f:blockStartParser-endLineParser)
+       in endLine
+            <|> MP.try (MP.skipManyTill MP.anySingle (MP.try $ char '\n' >> endLine))
     )
   pure (blockName, finalKVs, blockType, srcLang)
   where
@@ -11430,6 +11432,65 @@ the parser of the block. The error points at the start of the block, after
 we have already consumed its ~#+begin_...~ line, so [[f:cellParser]] reports it
 instead of trying its other parsers (see [[f:failIfBlockInsideListItem]] for the
 same trick).
+
+Spaces and tabs at the end of a line can't be seen in most editors, and Orgmode
+ignores them. So wherever a line has to end, we let [[f:spacesToEndOfLine]] skip
+them first.
+
+#+name: f:spacesToEndOfLine
+#+begin_src haskell
+spacesToEndOfLine :: OrgParser ()
+spacesToEndOfLine = void $ MP.takeWhileP (Just "space") (\c -> c == ' ' || c == '\t')
+#+end_src
+
+The lines that end a block are the ones where this matters most.
+[[f:endLineParser]] reads such a line, as in ~#+end_src~, up to and including its
+newline. Suppose that we only ignored spaces at the end of the ~#+begin_...~ line
+[[(f:blockStartParser-trailing-spaces)]]. Then a block whose ~#+end_src~ has a space
+after it would fail with ~never closed: no line after it is "#+end_src"~,
+although the line is there. A rich block or a comment block would fail with a
+message about ~#+lilac_maxHeadingLevel:~. We use [[f:endLineParser]] for the end of
+a block
+[[(f:blockStartParser-endLineParser)]] [[(f:someBTokensParser-leading-newline)]], for
+both ends of a comment block [[(blockCommentParser)]], and for the end of a rich
+block [[(f:richBlockEndParser-endLineParser)]]. The other lines that have to end
+right after what they hold skip the spaces with [[f:spacesToEndOfLine]]: the start
+of a rich block [[(f:richBlockStartParser-spacesToEndOfLine)]], the end of
+standalone math [[(f:mathFragmentNumberedParser-spacesToEndOfLine)]], a
+horizontal line of a table [[(f:tableLineParser-spacesToEndOfLine)]], and the link
+of a figure [[(f:figureParser-spacesToEndOfLine)]]. See
+[[t:0007-blocks-spaces-at-end-of-line]], which writes its document in Haskell,
+because the [[id:fd28007a-3f93-4393-979b-30b0d18416ff::.editorconfig][EditorConfig]] of this project doesn't let a file have spaces at the end
+of its lines.
+
+#+name: f:endLineParser
+#+begin_src haskell
+endLineParser :: Text -> OrgParser ()
+endLineParser line = MP.try $ do
+  _ <- string' line
+  spacesToEndOfLine
+  void $ char '\n'
+#+end_src
+
+#+name: t:0007-blocks-spaces-at-end-of-line
+#+begin_src haskell
+it "0007-blocks-spaces-at-end-of-line" $ do
+  let doc spaces =
+        L.parseOrgDoc
+          . T.unlines
+          $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", ""]
+          <> [ line <> spaces
+             | line <- ["#+begin_src sh", "#+end_src", "#+begin_example", "#+end_example"]
+             ]
+          <> ["", "#+begin_note" <> spaces, "Some prose.", "#+end_note" <> spaces]
+          <> ["", "#+begin_comment" <> spaces, "Not woven.", "#+end_comment" <> spaces]
+          <> ["", "\\begin{equation}", "x", "\\end{equation}" <> spaces]
+          <> ["", "\\[", "y", "\\]" <> spaces]
+          <> ["", "| a |", "|---|" <> spaces, "| b |"]
+          <> ["", "#+name: fig:a", "#+type: figure", "[[file:a.png]]" <> spaces]
+  doc " \t" `shouldBe` doc ""
+  doc "" `shouldSatisfy` isRight
+#+end_src
 
 #+name: ti:0007-blocks-never-closed
 #+header: :tangle test/Lilac/ParseSpec/0007-blocks-never-closed
@@ -11679,8 +11740,8 @@ zeroBTokensParser blockType = do
   _ <- MP.choice [noBlankLine, blankLine]
   pure []
   where
-    noBlankLine = string' $ T.concat ["#+end_", blockType, "\n"]
-    blankLine = string' $ T.concat ["\n#+end_", blockType, "\n"]
+    noBlankLine = endLineParser $ "#+end_" <> blockType
+    blankLine = MP.try $ char '\n' >> noBlankLine
 #+end_src
 
 If ~zeroBTokensParser~ fails, then that means there /is/ some content inside the
@@ -11693,12 +11754,9 @@ someBTokensParser :: Text -> Bool -> Bool -> OrgParser [BToken]
 someBTokensParser blockType nowebOn lineLabelOn =
   MP.someTill
     (bTokenParser (blockType == "src") nowebOn lineLabelOn)
-    ( string'
-        $ T.concat
-          [ "\n#+end_", -- (ref:f:someBTokensParser-leading-newline)
-            blockType,
-            "\n"
-          ]
+    ( MP.try
+        $ char '\n' -- (ref:f:someBTokensParser-leading-newline)
+        >> endLineParser ("#+end_" <> blockType)
     )
 #+end_src
 
@@ -12887,6 +12945,7 @@ richBlockStartParser = do
         MP.takeWhile1P
           (Just "rich block type")
           (\c -> isAsciiLower c || isAsciiUpper c)
+      spacesToEndOfLine -- (ref:f:richBlockStartParser-spacesToEndOfLine)
       _ <- string "\n"
       pure $ T.toLower richBlockType -- (ref:f:richBlockStartParser-toLower)
     startDelimiter :: OrgParser Text
@@ -12920,7 +12979,7 @@ richBlockEndParser = do
     _ <- MP.try $ string' "#+end_" -- (ref:f:richBlockEndParser-none-open)
     MP.setOffset $ o + T.length "#+"
     fail "there is no rich block to end here (no \"#+begin_...\" above it that is still open)"
-  _ <- string' $ T.concat ["#+end_", pState.activeRichBlock, "\n"]
+  endLineParser $ "#+end_" <> pState.activeRichBlock -- (ref:f:richBlockEndParser-endLineParser)
   modify (\s -> s {activeRichBlock = ""})
   pure
     . CRichBlock
@@ -15820,6 +15879,7 @@ figureParser = do
       Right res -> pure res
   put pStateNew
   link <- fileLinkParser -- (ref:f:figureParser-link)
+  spacesToEndOfLine
   let newFigureNumber = pStateNew.figureNumber + 1
       figureNumberMeta = ("__figure_number", T.show newFigureNumber)
   case link.target of
@@ -15848,7 +15908,8 @@ figureParser = do
     _ -> fail "'file:...' required for link to figures" -- (ref:f:figureParser-file-link-requirement)
   where
     endOfCell :: OrgParser () -- (ref:f:figureParser-endOfCell-definition)
-    endOfCell =
+    endOfCell = do
+      spacesToEndOfLine -- (ref:f:figureParser-spacesToEndOfLine)
       MP.choice
         [ void . MP.try $ string "\n\n",
           char '\n' >> MP.eof
@@ -16210,6 +16271,7 @@ tableLineParser :: OrgParser [Prose]
 tableLineParser = do
   _ <- string "|-"
   _ <- MP.takeWhile1P (Just "table line characters") isTableLineChar
+  spacesToEndOfLine -- (ref:f:tableLineParser-spacesToEndOfLine)
   _ <- char '\n'
   pState <- get
   _ <-
@@ -17197,7 +17259,7 @@ mathFragmentNumberedParser = do
     MP.someTill
       (MP.label "LaTeX standalone numbered math input" MP.anySingle)
       (string "\\end{equation}")
-
+  spacesToEndOfLine -- (ref:f:mathFragmentNumberedParser-spacesToEndOfLine)
   modify (\s -> s {equationNumber = number})
   pure
     MathFragment
@@ -17239,6 +17301,7 @@ mathFragmentUnnumberedParser = do
     MP.someTill
       (MP.label "LaTeX standalone unnumbered math input" MP.anySingle)
       (string "\\]")
+  spacesToEndOfLine
   anonNumber <- case lookup "name" metaKVs of
     Just _ -> pure Nothing
     Nothing -> do
@@ -18159,6 +18222,7 @@ Below are all of the individual test cases.
 <<t:0007-block-src-without-lang>>
 <<t:0007-block-src-header-arguments>>
 <<t:0007-block-src-tabs>>
+<<t:0007-blocks-spaces-at-end-of-line>>
 <<t:0007-blocks-inside-list-item>>
 <<t:0007-blocks-inside-list-item-named>>
 <<t:0007-block-src-lang-names>>

@@ -1704,6 +1704,23 @@ spec = do
     doc "#+begin_src\tsh\t" `shouldBe` doc "#+begin_src sh"
     doc "#+begin_src sh" `shouldSatisfy` isRight
 
+  it "0007-blocks-spaces-at-end-of-line" $ do
+    let doc spaces =
+          L.parseOrgDoc
+            . T.unlines
+            $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", ""]
+            <> [ line <> spaces
+               | line <- ["#+begin_src sh", "#+end_src", "#+begin_example", "#+end_example"]
+               ]
+            <> ["", "#+begin_note" <> spaces, "Some prose.", "#+end_note" <> spaces]
+            <> ["", "#+begin_comment" <> spaces, "Not woven.", "#+end_comment" <> spaces]
+            <> ["", "\\begin{equation}", "x", "\\end{equation}" <> spaces]
+            <> ["", "\\[", "y", "\\]" <> spaces]
+            <> ["", "| a |", "|---|" <> spaces, "| b |"]
+            <> ["", "#+name: fig:a", "#+type: figure", "[[file:a.png]]" <> spaces]
+    doc " \t" `shouldBe` doc ""
+    doc "" `shouldSatisfy` isRight
+
   shouldFailWithMessage
     "0007-blocks-inside-list-item"
     "a block cannot go inside a list item; end the list first, and start the block at the beginning of the line"
