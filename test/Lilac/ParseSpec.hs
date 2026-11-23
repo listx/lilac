@@ -309,6 +309,11 @@ spec = do
     "#+title: is given more than once"
     37
 
+  it "0002-doc-metadata-repeated-author" $ do
+    forM_ ["author", "date"] $ \key ->
+      L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+" <> key <> ": A", "#+" <> key <> ": B", "", "hello"])
+        `shouldSatisfy` either (T.isInfixOf $ "#+" <> key <> ": is given more than once") (const False)
+
   it "0002-doc-metadata-tab" $ do
     let doc line =
           L.parseOrgDoc

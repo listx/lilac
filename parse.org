@@ -1827,7 +1827,7 @@ docMetaParser = do
               ]
         )
   failIfRepeatedKey (\key -> "#+" <> key <> ":") -- (ref:f:docMetaParser-repeated)
-    $ filter ((`elem` ["title", "language", "cite_export"]) . fst . snd) metaKVsList
+    $ filter ((`elem` ["title", "language", "cite_export", "author", "date"]) . fst . snd) metaKVsList
   let (bibPathsText, remainingKVs) = collectValsFor "bibliography" $ map snd metaKVsList
       metaKVs = fromList remainingKVs
       bibPaths = map T.unpack bibPathsText
@@ -1862,6 +1862,18 @@ another title in Orgmode than in Lilac. A ~#+bibliography:~ can be given more
 than once, for each file of works that the document cites. We leave the other
 keywords alone, because Lilac doesn't read them, and Orgmode adds up the lines
 of some of them, such as ~#+options:~. See [[ti:0002-doc-metadata-repeated-title]].
+
+The same goes for ~#+author:~ and ~#+date:~, which [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveDocMeta][f:weaveDocMeta]] weaves under the
+title. Otherwise a second one would replace the first without a word, while
+Orgmode joins them. See [[t:0002-doc-metadata-repeated-author]].
+
+#+name: t:0002-doc-metadata-repeated-author
+#+begin_src haskell
+it "0002-doc-metadata-repeated-author" $ do
+  forM_ ["author", "date"] $ \key ->
+    L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+" <> key <> ": A", "#+" <> key <> ": B", "", "hello"])
+      `shouldSatisfy` either (T.isInfixOf $ "#+" <> key <> ": is given more than once") (const False)
+#+end_src
 
 #+name: ti:0002-doc-metadata-repeated-title
 #+header: :tangle test/Lilac/ParseSpec/0002-doc-metadata-repeated-title
@@ -18831,6 +18843,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-include>>
 <<t:0002-doc-metadata-header-args>>
 <<t:0002-doc-metadata-repeated-title>>
+<<t:0002-doc-metadata-repeated-author>>
 <<t:0002-doc-metadata-tab>>
 <<t:0002-doc-metadata-no-value>>
 <<t:0002-doc-metadata-title-markup>>

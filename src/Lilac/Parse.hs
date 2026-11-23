@@ -571,7 +571,7 @@ docMetaParser = do
               ]
         )
   failIfRepeatedKey (\key -> "#+" <> key <> ":") --
-    $ filter ((`elem` ["title", "language", "cite_export"]) . fst . snd) metaKVsList
+    $ filter ((`elem` ["title", "language", "cite_export", "author", "date"]) . fst . snd) metaKVsList
   let (bibPathsText, remainingKVs) = collectValsFor "bibliography" $ map snd metaKVsList
       metaKVs = fromList remainingKVs
       bibPaths = map T.unpack bibPathsText
