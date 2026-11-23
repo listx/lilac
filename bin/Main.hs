@@ -749,7 +749,7 @@ orWhenNotJson explanation explainOtherKind text =
 lilacTangle :: GlobalOpts -> TangleOpts -> IO ()
 lilacTangle globalOpts tangleOpts = do
   dieUnlessDirectory "tangle" tangleOpts.outDir --
-  archives <- mapM expandArchiveFile tangleOpts.inputs --
+  archives <- mapM expandArchiveFile $ ordNub tangleOpts.inputs --
   dieForTanglePathsOfSeveralDocuments archives --
   mapM_ tangleArchiveFile archives
   where
@@ -876,7 +876,7 @@ lilacWeave globalOpts weaveOpts = do
   when weaveOpts.writeJs writeJsFile
   unless (null weaveOpts.inputs) $ do
     projectConf <- readProjectConf globalOpts.projectConf --
-    mapM_ (weaveArchiveFile projectConf weaveOpts.outDir) $ weaveOpts.inputs
+    mapM_ (weaveArchiveFile projectConf weaveOpts.outDir) $ ordNub weaveOpts.inputs --
   where
     writeCssFile = do
       cssPath <- do

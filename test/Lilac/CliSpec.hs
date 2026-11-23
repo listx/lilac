@@ -206,6 +206,12 @@ spec = around withProject $ do
       buildFoo dir
       runInOk dir "lilac" ["tangle", "project.larc"]
       readFileBS (dir </> "hello.txt") `shouldReturn` "hello\n"
+    it "tangles an archive that is given twice only once" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc", "./project.larc"]
+      exitCode `shouldBe` ExitSuccess
+      T.count "Tangled:" output `shouldBe` 1
     it "shows the current directory as the default --out-dir" $ \dir -> do
       for_ ["tangle", "weave", "lint"] $ \subcommand -> do
         (exitCode, output) <- runIn dir "lilac" [subcommand, "--help"]

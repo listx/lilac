@@ -1240,12 +1240,17 @@ write only some of the files. If we expanded and wrote one archive at a time, an
 error in the second archive would come after the files of the first one were
 written.
 
+We only tangle an archive once, even if it is named twice, as [[f:lilacArchive]]
+only reads an object once. Otherwise we would tangle it again, and report
+~Tangled:~ and the files a second time, with every file skipped.
+[[f:lilacWeave]] does the same [[(f:lilacWeave-ordNub)]].
+
 #+name: f:lilacTangle
 #+begin_src haskell
 lilacTangle :: GlobalOpts -> TangleOpts -> IO ()
 lilacTangle globalOpts tangleOpts = do
   dieUnlessDirectory "tangle" tangleOpts.outDir -- (ref:f:lilacTangle-dieUnlessDirectory)
-  archives <- mapM expandArchiveFile tangleOpts.inputs -- (ref:f:lilacTangle-expand-all)
+  archives <- mapM expandArchiveFile $ ordNub tangleOpts.inputs -- (ref:f:lilacTangle-expand-all)
   dieForTanglePathsOfSeveralDocuments archives -- (ref:f:lilacTangle-dieForTanglePathsOfSeveralDocuments)
   mapM_ tangleArchiveFile archives
   where
@@ -1878,7 +1883,7 @@ lilacWeave globalOpts weaveOpts = do
   when weaveOpts.writeJs writeJsFile
   unless (null weaveOpts.inputs) $ do
     projectConf <- readProjectConf globalOpts.projectConf -- (ref:f:lilacWeave-read-conf)
-    mapM_ (weaveArchiveFile projectConf weaveOpts.outDir) $ weaveOpts.inputs
+    mapM_ (weaveArchiveFile projectConf weaveOpts.outDir) $ ordNub weaveOpts.inputs -- (ref:f:lilacWeave-ordNub)
   where
     writeCssFile = do
       cssPath <- do
@@ -3780,6 +3785,12 @@ describe "lilac tangle" $ do
     buildFoo dir
     runInOk dir "lilac" ["tangle", "project.larc"]
     readFileBS (dir </> "hello.txt") `shouldReturn` "hello\n"
+  it "tangles an archive that is given twice only once" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc", "./project.larc"]
+    exitCode `shouldBe` ExitSuccess
+    T.count "Tangled:" output `shouldBe` 1
   it "shows the current directory as the default --out-dir" $ \dir -> do
     for_ ["tangle", "weave", "lint"] $ \subcommand -> do
       (exitCode, output) <- runIn dir "lilac" [subcommand, "--help"]
