@@ -507,7 +507,7 @@ keywordSeparatorParser label = do
       spacesToEndOfLine
       True <$ char '\n'
   when hasNoValue $ fail "a keyword needs a value after its \":\"" --
-  MP.label label (() <$ string ": ") <|> tabSeparator
+  MP.label label (() <$ string ": ") <|> tabSeparator <|> noSpace
   where
     tabSeparator :: OrgParser ()
     tabSeparator = do
@@ -515,6 +515,12 @@ keywordSeparatorParser label = do
       _ <- MP.hidden $ string ":\t"
       MP.setOffset $ o + 1
       fail "a keyword line cannot have a tab after its \":\"; use a space instead" --
+    noSpace :: OrgParser ()
+    noSpace = do
+      o <- MP.getOffset
+      _ <- MP.hidden $ char ':'
+      MP.setOffset $ o + 1
+      fail "a keyword line needs a space after its \":\"" --
 
 parseTitle :: Text -> Either (Int, String) Prose
 parseTitle title =

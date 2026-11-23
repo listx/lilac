@@ -1509,6 +1509,22 @@ because other parsers recognize some keyword lines by their exact start, such as
 ~#+name: ~ (see [[(avoidParsingBlockMetadata)]]), and would all have to change. See
 [[t:0002-doc-metadata-tab]].
 
+In the same way, a keyword with something else right after its ~:~, as in
+~#+title:Hello~, fails with an error that says that it needs a space there
+[[(f:keywordSeparatorParser-no-space)]]. Otherwise it would fail with
+~unexpected ":H"~ and
+~expecting (doc meta) keyword letter or (doc meta) separator~. Orgmode reads such
+a line, but we don't, for the same reason as for the tab. See
+[[t:0002-doc-metadata-no-space]].
+
+#+name: t:0002-doc-metadata-no-space
+#+begin_src haskell
+it "0002-doc-metadata-no-space" $ do
+  forM_ ["#+title:Hello", "#+print_glossary:local"] $ \line ->
+    L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines [line, "", "text"])
+      `shouldSatisfy` either (T.isInfixOf "a keyword line needs a space after its \":\"") (const False)
+#+end_src
+
 #+name: f:keywordSeparatorParser
 #+begin_src haskell
 keywordSeparatorParser :: String -> OrgParser ()
@@ -1519,7 +1535,7 @@ keywordSeparatorParser label = do
       spacesToEndOfLine
       True <$ char '\n'
   when hasNoValue $ fail "a keyword needs a value after its \":\"" -- (ref:f:keywordSeparatorParser-no-value)
-  MP.label label (() <$ string ": ") <|> tabSeparator
+  MP.label label (() <$ string ": ") <|> tabSeparator <|> noSpace
   where
     tabSeparator :: OrgParser ()
     tabSeparator = do
@@ -1527,6 +1543,12 @@ keywordSeparatorParser label = do
       _ <- MP.hidden $ string ":\t"
       MP.setOffset $ o + 1
       fail "a keyword line cannot have a tab after its \":\"; use a space instead" -- (ref:f:keywordSeparatorParser-tab)
+    noSpace :: OrgParser ()
+    noSpace = do
+      o <- MP.getOffset
+      _ <- MP.hidden $ char ':'
+      MP.setOffset $ o + 1
+      fail "a keyword line needs a space after its \":\"" -- (ref:f:keywordSeparatorParser-no-space)
 #+end_src
 
 #+name: t:0002-doc-metadata-tab
@@ -18903,6 +18925,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-repeated-title>>
 <<t:0002-doc-metadata-repeated-author>>
 <<t:0002-doc-metadata-tab>>
+<<t:0002-doc-metadata-no-space>>
 <<t:0002-doc-metadata-no-value>>
 <<t:0002-doc-metadata-title-markup>>
 <<t:0002-doc-metadata-title-link>>

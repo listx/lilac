@@ -321,6 +321,11 @@ spec = do
     forM_ ["#+title:\tHello", "#+name:\tfoo"] $ \line ->
       doc line `shouldSatisfy` either (T.isInfixOf "cannot have a tab after its \":\"") (const False)
 
+  it "0002-doc-metadata-no-space" $ do
+    forM_ ["#+title:Hello", "#+print_glossary:local"] $ \line ->
+      L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines [line, "", "text"])
+        `shouldSatisfy` either (T.isInfixOf "a keyword line needs a space after its \":\"") (const False)
+
   it "0002-doc-metadata-no-value" $ do
     let doc ls =
           L.parseOrgDoc
