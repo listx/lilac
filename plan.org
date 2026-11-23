@@ -281,8 +281,10 @@ Lilac says against what it does, came next. Its findings are under
 [[id:97f004b0-9c3c-4e27-90fc-731e73f29a9b][Audit of what Lilac says against what it does]]. A sixteenth audit, of the edges
 of the syntax and of the subcommands, came next. Its findings are under
 [[id:b1b6985a-bea6-4352-beac-004688c8877a][Audit of the edges of the syntax and of the subcommands]]. A seventeenth audit, of
-the woven pages and the output of the other subcommands, came last. Its findings
-are under [[id:bf123aeb-ae79-427f-b02a-299d21e5d2e0][Audit of the woven pages and of what the subcommands print]], at the
+the woven pages and the output of the other subcommands, came next. Its findings
+are under [[id:bf123aeb-ae79-427f-b02a-299d21e5d2e0][Audit of the woven pages and of what the subcommands print]]. An
+eighteenth audit, of how the parts of a document go together, came last. Its
+findings are under [[id:ff8df182-b492-4f82-9d0c-996bc569e14e][Audit of how the parts of a document go together]], at the
 end of this section.
 
 ** Wrong output
@@ -1840,3 +1842,104 @@ breaks, and a ~#+begin_export html~ block goes into the page as it is. Lilac
 weaves all three like an example block, as monospaced text that is not parsed,
 and the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so. Say it with the other differences from
 Orgmode, and point to rich blocks for prose in a box.
+
+** Audit of how the parts of a document go together
+:PROPERTIES:
+:ID:       ff8df182-b492-4f82-9d0c-996bc569e14e
+:END:
+
+We did this audit on 2026-11-23, after we fixed all of the items above.
+~make tangle~, ~make test~ (446 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+The earlier audits mostly tried one kind of cell at a time, so this one put them
+together: tables, equations, and citations in list items, rich blocks, captions,
+and footnotes; line labels and Noweb references in every kind of block; block
+headers together, as in a hidden root block; and properties drawers and the
+keywords above a cell with the small mistakes of the earlier audits. It also
+compared what Lilac does with what Orgmode 9.7 does for the same text. Much of
+it already holds. The woven pages are well-formed, and have no ~id~ twice. The
+expansion of nested Noweb references, and of line labels kept with
+~:line-label tangle~, is right. A heading with code, math, a link, and a footnote
+is woven and listed in the table of contents as it should be. We reproduced
+every item below with a ~lilac~ built from the commit that fixed the last of the
+items above. The items come roughly in
+order of severity.
+
+*** TODO weave: weave the line labels of example, quote, verse, and export blocks
+
+A ~(ref:x)~ in a ~#+begin_example~ block (or a quote, verse, or export block) is a
+line label, and ~[[(x)]]~ compiles and archives. But [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveBlockBody][f:weaveBlockBody]] only weaves
+the links of a block with a language, and weaves the body of the others with
+~toHtml~, which drops the ~\NUL~ that marks the place of the label. So the label is
+missing from the page, and every link to it goes to an anchor that doesn't
+exist. Orgmode also reads line labels in example blocks.
+
+*** TODO parse: allow spaces at the end of the lines of a properties drawer
+
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:propertiesParser][f:propertiesParser]] wants ~:PROPERTIES:~ and ~:END:~ right before the newline. Under
+a heading, a ~:PROPERTIES:~ with a space after it makes the drawer a paragraph,
+without an error, so the heading has no ID, and a link to it fails with ~no
+document or heading has this ID~. At the top of the document, it fails with
+~required document ID property not found~, though the ID is there, and an ~:END:~
+with a space after it fails with ~unexpected ":END: "~. Orgmode allows the spaces,
+and so does Lilac for the other lines that start and end something.
+
+*** TODO parse: read the keys of a properties drawer in any case
+
+Orgmode reads the keys of a properties drawer in any case, so ~:id:~ is the ID of
+its heading. Lilac only looks up ~ID~, so a heading with ~:id:~ has no ID, and a
+link to it fails with ~no document or heading has this ID~.
+
+*** TODO parse: fail for a key that a properties drawer gives more than once
+
+A properties drawer with two ~:ID:~ lines compiles, and the last one is the ID, as
+if the first weren't there. Lilac fails for a keyword or a block header that is
+given more than once, because one of the values would be dropped without a word.
+
+*** TODO parse: fail for a keyword above a cell that doesn't use it
+
+A ~#+caption:~ above a block, a rich block, or an equation compiles, but we don't
+weave it, and [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:blockStartParser][f:blockStartParser]] even drops it from the metadata. The same goes
+for ~#+type:~, ~#+width:~, and ~#+height:~ above anything but a figure, as in a
+table with ~#+width: 50%~. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that Lilac fails for the block
+headers that it doesn't understand, because they would otherwise be ignored
+without a word, and these keywords are ignored in the same way.
+
+*** TODO parse: read a rich block whose type starts like the type of a block
+
+~#+begin_quotes~, ~#+begin_examples~, and ~#+begin_verses~ fail with ~Lilac does not
+read header arguments (or anything else after the language)~, because
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:blockStartParser][f:blockStartParser]] reads ~quote~, ~example~, or ~verse~ as the type, and the rest
+of the word as something after it. Orgmode reads all three as special blocks, as
+Lilac does for ~#+begin_sources~.
+
+*** TODO parse: fail for a word after ~#+begin_example~, ~#+begin_quote~, or ~#+begin_verse~
+
+~#+begin_example haskell~ compiles, takes ~haskell~ as the language of the block,
+and weaves it with Haskell syntax highlighting. In Orgmode, what comes after
+~#+begin_example~ is switches (such as ~-n~), and quote and verse blocks take
+nothing at all. Only ~#+begin_src~ takes a language, and ~#+begin_export~ a
+backend.
+
+*** TODO archive: fail for a ~file:~ link to a Lilac document
+
+We weave ~[[file:other.org][other]]~, where ~other.org~ is a document of the
+archive, as a link to ~other.org~ next to the page. But ~lilac weave~ doesn't
+write that file, so the link leads to a 404. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that Lilac only links to documents
+by their ID, and the prose of [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveFileLinkTarget][f:weaveFileLinkTarget]] speaks of a ~file:~ link "to
+something that isn't a Lilac document", but nothing stops such a link. Fail for
+it, and give the ID link to use instead.
+
+*** TODO archive, weave: list each broken link once, in the order of the other errors
+
+~Found broken links~ lists the links of a document from its last to its first,
+and ~Found broken file paths~ does the same, and lists a path once for each link
+to it. The errors about Noweb references list theirs sorted, and once each.
+
+*** TODO doc: say that drawers other than the properties drawer are woven as text
+
+Lilac only reads the ~:PROPERTIES:~ drawer. We weave any other drawer, such as a
+~:LOGBOOK:~ drawer under a heading, as a paragraph, with its ~:LOGBOOK:~ and
+~:END:~ lines as text, while Orgmode leaves drawers out of exported HTML by
+default. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so.
