@@ -333,9 +333,11 @@ release notes, of errors in captions, and of inline source blocks, came next. It
 findings are under [[id:87eed41b-118c-4ca7-a88c-7393484cfd7a][Audit of errors in captions and of inline source blocks]]. A
 forty-first audit, of macros, came next. Its findings are under
 [[id:4f1f6ee3-add7-4918-b9e7-94c6ea867d2a][Audit of macros]]. A forty-second audit, of other inline syntax of Orgmode, came
-next. Its findings are under [[id:f79b1186-aee0-49e0-8c9b-da72c500645b][Audit of other inline syntax]]. A forty-third audit,
-of the lines of Orgmode that are not paragraphs, came last. Its findings are under
-[[id:9fef9dca-a1b3-4e7b-9715-c2d73317d04f][Audit of lines that are not paragraphs]], at the end of this section.
+next; its findings are under [[id:f79b1186-aee0-49e0-8c9b-da72c500645b][Audit of other inline syntax]]. A forty-third audit,
+of the lines of Orgmode that are not paragraphs, came next. Its findings are under
+[[id:9fef9dca-a1b3-4e7b-9715-c2d73317d04f][Audit of lines that are not paragraphs]]. A forty-fourth audit, of list items and
+of the checks of the audit above, came last. Its findings are under
+[[id:d885ad14-1b53-4e59-8de6-a7a8e437e5b8][Audit of list items and of the last checks]], at the end of this section.
 
 ** Wrong output
 
@@ -2822,3 +2824,26 @@ is not turned off again~, because of its ~=>~. We weave a planning line such as
 ~SCHEDULED: <2026-01-01 Thu>~ there as a paragraph. Orgmode leaves both
 out of what it exports, and the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] only says to leave planning lines
 out of documents that are woven.
+
+** Audit of list items and of the last checks
+:PROPERTIES:
+:ID:       d885ad14-1b53-4e59-8de6-a7a8e437e5b8
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (488 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It put fixed-width lines in rich blocks, footnote definitions, and glossary
+terms, a clock line in a ~:LOGBOOK:~ drawer, and tried the counters of ordered
+list items. Much of it already holds. A fixed-width line fails in each of these
+places, and we weave a ~:LOGBOOK:~ drawer as text, as the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says.
+We reproduced every item below with a ~lilac~ built from the commit that fixed
+the last of the items above.
+
+*** TODO parse: fail for the counter of an ordered list item
+
+In Orgmode, ~1) [@5] five~ starts an ordered list at 5, and the ~[@5]~ is not
+exported. Lilac numbers the items from 1, and fails for a number that is out of
+order. But it weaves ~[@5]~ as text at the start of the item, without a word.
