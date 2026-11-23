@@ -1154,6 +1154,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:fileLinkParser>>
 <<f:registerFilePathErrors>>
 <<f:rawLinkParser>>
+<<f:inlineSourceBlockParser>>
 <<f:mathFragmentInlineParser>>
 <<f:paragraphParser>>
 <<f:failIfUnexpectedNonGlossaryTerm>>
@@ -3270,7 +3271,8 @@ textParser styleMask
       o <- MP.getOffset
       word <-
         MP.choice
-          [ MP.try $ slashSeparatedWords,
+          [ inlineSourceBlockParser, -- (ref:f:textParser-inlineSourceBlockParser)
+            MP.try $ slashSeparatedWords,
             MP.label "normal characters" normalChars,
             escapedSymbolParser styleMask, -- (ref:call-escapedSymbolParser)
             tabParser -- (ref:f:textParser-tab)
@@ -3362,6 +3364,59 @@ textParser styleMask
       _ <- MP.hidden $ char '\t'
       MP.setOffset o
       fail "prose cannot have a tab in it; use spaces instead"
+#+end_src
+
+Orgmode has [[https://orgmode.org/manual/Structure-of-Code-Blocks.html][inline source blocks]], such as ~src_sh{echo hi}~, and [[https://orgmode.org/manual/Evaluating-Code-Blocks.html][inline calls]] of
+blocks, such as ~call_square(4)~, which Lilac doesn't support. Without a check,
+their ~_~ would turn on an underline. A paragraph with one of them would fail
+with an error about a style that is never turned off, which doesn't say what is
+wrong. We would weave a paragraph with two of them with an underline from the
+first ~_~ to the second, without a word. [[f:inlineSourceBlockParser]] finds them at the start of
+a word [[(f:textParser-inlineSourceBlockParser)]], and reports an error that says
+that they are not supported. As for a caption (see [[f:parseCaption]]), it
+registers the error instead of failing, because a failure here would only make
+[[f:textParser]] try its other parsers. It then reads the ~src_~ or ~call_~ and the
+name after it as text, so that the ~_~ doesn't turn on an underline as well. See
+[[t:0005-styled-strings-inline-source-block]].
+
+#+name: f:inlineSourceBlockParser
+#+begin_src haskell
+inlineSourceBlockParser :: OrgParser Text
+inlineSourceBlockParser = do
+  o <- MP.getOffset
+  text <-
+    MP.hidden . MP.try $ do
+      prefix <- string "src_" <|> string "call_"
+      name <- MP.takeWhile1P Nothing (\c -> c `notElem` (" \t\n[]{}()" :: String))
+      _ <- MP.lookAhead . MP.oneOf $ if prefix == "src_" then ['{', '['] else ['(', '[']
+      pure $ prefix <> name
+  MP.registerParseError
+    . MP.FancyError o
+    . Set.singleton
+    . MP.ErrorFail
+    $ "inline source blocks, such as \"src_sh{echo hi}\", and inline calls, such as \"call_square(4)\", are not supported;"
+    <> " write the code as ~code~, or in a source block"
+  pure text
+#+end_src
+
+#+name: t:0005-styled-strings-inline-source-block
+#+begin_src haskell
+it "0005-styled-strings-inline-source-block" $ do
+  let parse :: Text -> Either Text OrgDoc
+      parse line = L.parseOrgDoc $ T.unlines [nilOidOrgDocPrefix, line]
+      message :: Text
+      message = "inline source blocks, such as \"src_sh{echo hi}\", and inline calls, such as \"call_square(4)\", are not supported"
+  forM_
+    [ "Run src_sh{echo hi} now.",
+      "Run src_python[:results output]{print(1)} now.",
+      "Call call_square(4) now.",
+      "Run src_sh{a} and src_sh{b} now."
+    ]
+    $ \line -> parse line `shouldSatisfy` either (T.isInfixOf message) (const False)
+  parse "Run src_sh{a} and src_sh{b} now."
+    `shouldSatisfy` either (T.isPrefixOf "6:5:") (const False)
+  forM_ ["The src\\_dir{x} and call\\_me(x).", "The ~src_sh{x}~ code."] $ \line ->
+    parse line `shouldSatisfy` isRight
 #+end_src
 
 The only whitespace between words is spaces and newlines, which ~proseParser~
@@ -19859,6 +19914,7 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-compression>>
 <<t:0005-styled-strings-escape-marker>>
 <<t:0005-styled-strings-unknown-escape>>
+<<t:0005-styled-strings-inline-source-block>>
 <<t:0005-styled-strings-empty-pair>>
 <<t:0005-styled-strings-unicode-spaces>>
 <<t:0005-styled-strings-tab>>

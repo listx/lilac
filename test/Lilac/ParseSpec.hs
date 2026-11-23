@@ -985,6 +985,23 @@ spec = do
     "a backslash can only come before one of *, /, _, =, ~, or \\ (to write that character), \"n\" (to write a newline), or \"vert{}\" (to write a \"|\")"
     7
 
+  it "0005-styled-strings-inline-source-block" $ do
+    let parse :: Text -> Either Text OrgDoc
+        parse line = L.parseOrgDoc $ T.unlines [nilOidOrgDocPrefix, line]
+        message :: Text
+        message = "inline source blocks, such as \"src_sh{echo hi}\", and inline calls, such as \"call_square(4)\", are not supported"
+    forM_
+      [ "Run src_sh{echo hi} now.",
+        "Run src_python[:results output]{print(1)} now.",
+        "Call call_square(4) now.",
+        "Run src_sh{a} and src_sh{b} now."
+      ]
+      $ \line -> parse line `shouldSatisfy` either (T.isInfixOf message) (const False)
+    parse "Run src_sh{a} and src_sh{b} now."
+      `shouldSatisfy` either (T.isPrefixOf "6:5:") (const False)
+    forM_ ["The src\\_dir{x} and call\\_me(x).", "The ~src_sh{x}~ code."] $ \line ->
+      parse line `shouldSatisfy` isRight
+
   shouldParseWith
     "0005-styled-strings-empty-pair"
     $ nilOrgDoc

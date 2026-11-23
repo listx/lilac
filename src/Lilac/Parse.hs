@@ -1137,7 +1137,8 @@ textParser styleMask
       o <- MP.getOffset
       word <-
         MP.choice
-          [ MP.try $ slashSeparatedWords,
+          [ inlineSourceBlockParser, --
+            MP.try $ slashSeparatedWords,
             MP.label "normal characters" normalChars,
             escapedSymbolParser styleMask, --
             tabParser --
@@ -1715,6 +1716,23 @@ rawLinkParser = do
       | otherwise = c : takeBalanced depth cs
     isTrailing :: Char -> Bool
     isTrailing c = isPunctuation c && c `notElem` ['/', ')'] --
+
+inlineSourceBlockParser :: OrgParser Text
+inlineSourceBlockParser = do
+  o <- MP.getOffset
+  text <-
+    MP.hidden . MP.try $ do
+      prefix <- string "src_" <|> string "call_"
+      name <- MP.takeWhile1P Nothing (\c -> c `notElem` (" \t\n[]{}()" :: String))
+      _ <- MP.lookAhead . MP.oneOf $ if prefix == "src_" then ['{', '['] else ['(', '[']
+      pure $ prefix <> name
+  MP.registerParseError
+    . MP.FancyError o
+    . Set.singleton
+    . MP.ErrorFail
+    $ "inline source blocks, such as \"src_sh{echo hi}\", and inline calls, such as \"call_square(4)\", are not supported;"
+    <> " write the code as ~code~, or in a source block"
+  pure text
 
 mathFragmentInlineParser :: OrgParser Text -> OrgParser MathFragment
 mathFragmentInlineParser spaceConsumer = do
