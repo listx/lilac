@@ -292,9 +292,10 @@ in several files, came next. Its findings are under [[id:94305473-9b6b-449a-a5df
 little in them, and of errors in several files]]. A twenty-first audit, of the
 starter project and of what each page shows, came next. Its findings are under
 [[id:7e5cbda2-45a9-4aae-993a-14aafb1d5b7f][Audit of the starter project and of what each page shows]]. A twenty-second
-audit, of the fixes of the last audits and of file links, came last. Its
-findings are under [[id:bccbaed2-56a9-429d-9f13-c2a3d683a89d][Audit of the fixes of the last audits, and of file links]],
-at the end of this section.
+audit, of the fixes of the last audits and of file links, came next. Its
+findings are under [[id:bccbaed2-56a9-429d-9f13-c2a3d683a89d][Audit of the fixes of the last audits, and of file links]].
+A twenty-third audit, of the kinds of links, came last. Its findings are under
+[[id:05f19b4f-46de-46ea-ad00-11f97903bb65][Audit of the kinds of links]], at the end of this section.
 
 ** Wrong output
 
@@ -2107,3 +2108,26 @@ Orgmode allows a search option after the path of a ~file:~ link, as in
 letter or (doc meta) separator~, and ~#+print_glossary:local~ with ~expecting
 separator~. Orgmode reads both. A tab after the ~:~ already fails with a message
 that says to use a space.
+
+** Audit of the kinds of links
+:PROPERTIES:
+:ID:       05f19b4f-46de-46ea-ad00-11f97903bb65
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (467 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It tried a link of each type that Orgmode 9.7 knows, with and without a
+description, both in brackets and as raw links. Much of it already holds. We read
+web links, ~mailto:~, ~tel:~, ~file:~, ~id:~, and links to the names of cells as
+such. We reproduced every item below with a ~lilac~ built from the commit that
+fixed the last of the items above.
+
+*** TODO archive: say that a link of a type that Lilac doesn't know is not a link to a cell
+
+Orgmode has more types of links than Lilac, such as ~doi:~, ~elisp:~, ~shell:~,
+~info:~, and ~attachment:~. Lilac takes ~[[doi:10.1/x]]~ as a link to a cell named
+~doi:10.1/x~. So ~lilac archive~ fails with ~Found broken links~ and
+~id:...::doi:10.1/x~, which doesn't say that ~doi:~ is a type of link. A cell can
+have such a name, as in ~f:foo~, so only the error can say it.
