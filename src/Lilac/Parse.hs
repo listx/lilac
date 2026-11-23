@@ -1447,15 +1447,27 @@ linkParser = do
   failIfVerbatimOrCode
   failIfInlineFootnote
 
-  link <-
-    MP.choice
-      [ MP.try oidLinkParser,
-        protocolWebLinkParser, --
-        angleLinkParser, --
-        MP.try fileLinkParser,
-        MP.try footnoteLinkParser,
-        MP.try rawLinkParser
-      ]
+  o <- MP.getOffset
+  (linkText, link) <-
+    MP.match
+      $ MP.choice
+        [ MP.try oidLinkParser,
+          protocolWebLinkParser, --
+          angleLinkParser, --
+          MP.try fileLinkParser,
+          MP.try footnoteLinkParser,
+          MP.try rawLinkParser
+        ]
+  pState <- get
+  when pState.insideTableCell --
+    . forM_ (T.findIndex (== '|') linkText)
+    $ \i ->
+      MP.registerParseError
+        . MP.FancyError (o + i)
+        . Set.singleton
+        . MP.ErrorFail
+        $ "a \"|\" ends a table cell, even inside a link, as in Orgmode;"
+        <> " write \"%7C\" for a \"|\" in the target of a link, and \"\\vert{}\" in its description"
 
   modify
     ( \s ->

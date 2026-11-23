@@ -4492,15 +4492,27 @@ linkParser = do
   failIfVerbatimOrCode
   failIfInlineFootnote
 
-  link <-
-    MP.choice
-      [ MP.try oidLinkParser,
-        protocolWebLinkParser, -- (ref:f:linkParser-protocolWebLinkParser)
-        angleLinkParser, -- (ref:f:linkParser-angleLinkParser)
-        MP.try fileLinkParser,
-        MP.try footnoteLinkParser,
-        MP.try rawLinkParser
-      ]
+  o <- MP.getOffset
+  (linkText, link) <-
+    MP.match
+      $ MP.choice
+        [ MP.try oidLinkParser,
+          protocolWebLinkParser, -- (ref:f:linkParser-protocolWebLinkParser)
+          angleLinkParser, -- (ref:f:linkParser-angleLinkParser)
+          MP.try fileLinkParser,
+          MP.try footnoteLinkParser,
+          MP.try rawLinkParser
+        ]
+  pState <- get
+  when pState.insideTableCell -- (ref:f:linkParser-pipe)
+    . forM_ (T.findIndex (== '|') linkText)
+    $ \i ->
+      MP.registerParseError
+        . MP.FancyError (o + i)
+        . Set.singleton
+        . MP.ErrorFail
+        $ "a \"|\" ends a table cell, even inside a link, as in Orgmode;"
+        <> " write \"%7C\" for a \"|\" in the target of a link, and \"\\vert{}\" in its description"
 
   modify
     ( \s ->
@@ -4510,6 +4522,29 @@ linkParser = do
     )
 
   pure link
+#+end_src
+
+In a table cell, a ~|~ ends the cell, even inside a link, as in Orgmode, which
+splits a row into cells before it looks for links. Code, verbatim text, and math
+already stop at the ~|~ (see [[f:tableCellParser]]). A link can't stop in the
+middle, so we report an error at a ~|~ in its text [[(f:linkParser-pipe)]], and
+say how to write one. As for a caption (see [[f:parseCaption]]), we register the
+error instead of failing, because the parser that read the link has gone past
+the ~|~. Otherwise we would read ~[[https://x.y/a|b]]~ in a cell as a link to
+~https://x.y/a%7Cb~ in one cell, while Orgmode splits it into the two cells
+~[[https://x.y/a~ and ~b]]~. See [[t:0012-tables-link-pipe]].
+
+#+name: t:0012-tables-link-pipe
+#+begin_src haskell
+it "0012-tables-link-pipe" $ do
+  let parse :: Text -> Either Text OrgDoc
+      parse row = L.parseOrgDoc $ T.unlines [nilOidOrgDocPrefix, row]
+      message :: Text
+      message = "a \"|\" ends a table cell, even inside a link, as in Orgmode"
+  forM_ ["| [[https://x.y/a|b]] | c |", "| [[https://x.y][a|b]] | c |", "| <https://x.y/a|b> | c |"] $ \row ->
+    parse row `shouldSatisfy` either (T.isInfixOf message) (const False)
+  parse "| [[https://x.y/a%7Cb][a\\vert{}b]] | <https://x.y/a%7Cb> | c |" `shouldSatisfy` isRight
+  parse "See [[https://x.y/a|b]]." `shouldSatisfy` isRight
 #+end_src
 
 The call to [[f:failIfVerbatimOrCode]] fails the parser if either the [[f:isVerbatim][verbatim or
@@ -19799,6 +19834,7 @@ Below are all of the individual test cases.
 <<t:0006-links-web-space>>
 <<t:0006-links-web-encode>>
 <<t:0006-links-angle>>
+<<t:0012-tables-link-pipe>>
 <<t:0006-links-web-escaped-bracket>>
 <<t:0006-links-web-invalid>>
 <<t:0006-links-oids>>

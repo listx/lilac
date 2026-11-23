@@ -1656,6 +1656,16 @@ spec = do
       `shouldBe` Right [("mailto:a@b.c", ["mailto:a@b.c"])]
     links "a < b and a <b> and <foo:bar>" `shouldBe` Right []
 
+  it "0012-tables-link-pipe" $ do
+    let parse :: Text -> Either Text OrgDoc
+        parse row = L.parseOrgDoc $ T.unlines [nilOidOrgDocPrefix, row]
+        message :: Text
+        message = "a \"|\" ends a table cell, even inside a link, as in Orgmode"
+    forM_ ["| [[https://x.y/a|b]] | c |", "| [[https://x.y][a|b]] | c |", "| <https://x.y/a|b> | c |"] $ \row ->
+      parse row `shouldSatisfy` either (T.isInfixOf message) (const False)
+    parse "| [[https://x.y/a%7Cb][a\\vert{}b]] | <https://x.y/a%7Cb> | c |" `shouldSatisfy` isRight
+    parse "See [[https://x.y/a|b]]." `shouldSatisfy` isRight
+
   it "0006-links-web-escaped-bracket" $ do
     let targets :: Text -> Either Text [Text]
         targets line =
