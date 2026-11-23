@@ -477,7 +477,7 @@ docMetaEntryParser = do
     T.dropWhileEnd (\c -> c == ' ' || c == '\t') --
       <$> MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
   when (key == "property") $ failIfHeaderArgs valueOffset value --
-  when (key == "title") $ case parseTitle value of --
+  when (key `elem` ["title", "author", "date"]) $ case parseTitle value of --
     Left (titleOffset, err) -> MP.setOffset (valueOffset + titleOffset) >> fail err
     Right _ -> pure ()
   pure (key, value)
@@ -543,7 +543,7 @@ parseTitle title =
       MP.eof
       when (any (not . isStyledText) prose.unProse) $ do
         MP.setOffset 0
-        fail "a title can only have text and style markers, not links, citations, or math" --
+        fail "a title, an author, or a date can only have text and style markers, not links, citations, or math" --
       pure $ compressProse prose
     isStyledText = \case
       PTokenStyledText _ -> True

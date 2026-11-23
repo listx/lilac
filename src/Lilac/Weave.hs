@@ -543,7 +543,7 @@ weaveDocMeta m = do
   where
     f k element = case lookup k m of
       Nothing -> pure ()
-      Just x -> element $ toHtml x
+      Just x -> element . weaveProse $ titleProse x --
 
 titleProse :: Text -> Prose
 titleProse title = case parseTitle title of

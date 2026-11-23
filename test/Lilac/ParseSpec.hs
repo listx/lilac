@@ -371,13 +371,23 @@ spec = do
 
   shouldFailWithMessage
     "0002-doc-metadata-title-link"
-    "a title can only have text and style markers, not links, citations, or math"
+    "a title, an author, or a date can only have text and style markers, not links, citations, or math"
     9
 
   shouldFailWithMessage
     "0002-doc-metadata-title-open-style"
     "this \"/\" turns on a style that is not turned off again; write \"\\/\" for a plain \"/\""
     11
+
+  it "0002-doc-metadata-author-markup" $ do
+    let parse :: Text -> Either Text OrgDoc
+        parse line = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines [line, "", "Hello."]
+    parse "#+author: *A.* U. Thor" `shouldSatisfy` isRight
+    parse "#+date: <2026-11-24 Tue>" `shouldSatisfy` isRight
+    parse "#+author: A /b c"
+      `shouldSatisfy` either (T.isInfixOf "this \"/\" turns on a style that is not turned off again") (const False)
+    parse "#+date: [[https://x.y][today]]"
+      `shouldSatisfy` either (T.isInfixOf "a title, an author, or a date can only have text and style markers") (const False)
 
   shouldFailWithMessage
     "0002-meta-include"

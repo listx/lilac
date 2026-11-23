@@ -1191,7 +1191,9 @@ sortFootnoteCells object =
 ** Document metadata
 
 [[f:weaveDocMeta]] weaves document metadata such as the title, author, and date.
-We weave the title with its markup [[(f:weaveDocMeta-title)]] (see [[f:titleProse]]).
+We weave the title with its markup [[(f:weaveDocMeta-title)]] (see [[f:titleProse]]),
+and also the author and the date [[(f:weaveDocMeta-author-date)]], which
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]] checks in the same way.
 
 #+name: f:weaveDocMeta
 #+begin_src haskell
@@ -1208,7 +1210,7 @@ weaveDocMeta m = do
   where
     f k element = case lookup k m of
       Nothing -> pure ()
-      Just x -> element $ toHtml x
+      Just x -> element . weaveProse $ titleProse x -- (ref:f:weaveDocMeta-author-date)
 #+end_src
 
 The title of a document can have markup, as in ~#+title: The \~lilac\~ tool~, as in

@@ -1506,7 +1506,7 @@ docMetaEntryParser = do
     T.dropWhileEnd (\c -> c == ' ' || c == '\t') -- (ref:f:docMetaEntryParser-trailing-spaces)
       <$> MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
   when (key == "property") $ failIfHeaderArgs valueOffset value -- (ref:f:docMetaEntryParser-header-args)
-  when (key == "title") $ case parseTitle value of -- (ref:f:docMetaEntryParser-title)
+  when (key `elem` ["title", "author", "date"]) $ case parseTitle value of -- (ref:f:docMetaEntryParser-title)
     Left (titleOffset, err) -> MP.setOffset (valueOffset + titleOffset) >> fail err
     Right _ -> pure ()
   pure (key, value)
@@ -1715,6 +1715,26 @@ in the [[id:01da95fe-ba23-4481-9833-428423392f5f::data:Object][data:Object]] for
 the ~<title>~ of the page, which can't have a link either. See
 [[ti:0002-doc-metadata-title-markup]] and [[ti:0002-doc-metadata-title-link]].
 
+Orgmode reads the ~#+author:~ and ~#+date:~ of a document as markup too, so we
+check them in the same way [[(f:docMetaEntryParser-title)]], and weave them with
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:titleProse][f:titleProse]] (see [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveDocMeta][f:weaveDocMeta]]). If we wove them as plain
+text, ~#+author: *A.* Thor~ would show its ~*~ signs, while the same markup in the
+title is bold. See [[t:0002-doc-metadata-author-markup]].
+
+#+name: t:0002-doc-metadata-author-markup
+#+begin_src haskell
+it "0002-doc-metadata-author-markup" $ do
+  let parse :: Text -> Either Text OrgDoc
+      parse line = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines [line, "", "Hello."]
+  parse "#+author: *A.* U. Thor" `shouldSatisfy` isRight
+  parse "#+date: <2026-11-24 Tue>" `shouldSatisfy` isRight
+  parse "#+author: A /b c"
+    `shouldSatisfy` either (T.isInfixOf "this \"/\" turns on a style that is not turned off again") (const False)
+  parse "#+date: [[https://x.y][today]]"
+    `shouldSatisfy` either (T.isInfixOf "a title, an author, or a date can only have text and style markers") (const False)
+#+end_src
+
+
 #+name: f:parseTitle
 #+begin_src haskell
 parseTitle :: Text -> Either (Int, String) Prose
@@ -1735,7 +1755,7 @@ parseTitle title =
       MP.eof
       when (any (not . isStyledText) prose.unProse) $ do
         MP.setOffset 0
-        fail "a title can only have text and style markers, not links, citations, or math" -- (ref:f:parseTitle-styled-text)
+        fail "a title, an author, or a date can only have text and style markers, not links, citations, or math" -- (ref:f:parseTitle-styled-text)
       pure $ compressProse prose
     isStyledText = \case
       PTokenStyledText _ -> True
@@ -1779,7 +1799,7 @@ Hello.
 #+begin_src haskell
 shouldFailWithMessage
   "0002-doc-metadata-title-link"
-  "a title can only have text and style markers, not links, citations, or math"
+  "a title, an author, or a date can only have text and style markers, not links, citations, or math"
   9
 #+end_src
 
@@ -19493,6 +19513,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-title-markup>>
 <<t:0002-doc-metadata-title-link>>
 <<t:0002-doc-metadata-title-open-style>>
+<<t:0002-doc-metadata-author-markup>>
 <<t:0002-meta-include>>
 <<t:0002-doc-metadata-exclude-tags>>
 <<t:0004-headings>>
