@@ -1,5 +1,6 @@
 (function() {
     let reloading = false;
+    let connectedBefore = false;
     const path = window.location.pathname;
     const wsUrl = (window.location.protocol === 'https:' ? 'wss://' : 'ws://')
                   + window.location.host
@@ -74,6 +75,11 @@
         ws.onopen = () => {
             console.log("Lilac: WebSocket connected. Monitoring path:", path);
             ws.send(path); //
+            if (connectedBefore) { //
+                console.log("Lilac: Reconnected; reloading in case the site changed.");
+                trigger();
+            }
+            connectedBefore = true;
 
             //
             const heartbeat = setInterval(() => {

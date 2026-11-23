@@ -383,9 +383,14 @@ WebSocket:
      the WebSocket connection due to inactivity.
 
   3) When the WebSocket is closed for any reason other than a reload, we
-     attempt to open it again instead of reloading the whole page
-     [[(js:live-reload-reconnect)]]. Such a close can come from network issues,
-     or from the server when it expected a path but got something else.
+     attempt to open it again every 2 seconds [[(js:live-reload-reconnect)]].
+     Such a close can come from network issues, from the server stopping, or
+     from the server when it expected a path but got something else. Once the
+     WebSocket is open again, we reload the page
+     [[(js:live-reload-reload-on-reconnect)]]. The server may have been stopped
+     to rebuild the site, and it can't tell us what changed while it was down.
+     If we only connected again, the page would keep showing the old version
+     until the next change.
 
   4) When there's an error with the WebSocket itself, we close it ourselves
      [[(js:live-reload-close)]].
@@ -398,6 +403,7 @@ WebSocket:
 #+begin_src js
 (function() {
     let reloading = false;
+    let connectedBefore = false;
     const path = window.location.pathname;
     const wsUrl = (window.location.protocol === 'https:' ? 'wss://' : 'ws://')
                   + window.location.host
@@ -419,6 +425,11 @@ WebSocket:
         ws.onopen = () => {
             console.log("Lilac: WebSocket connected. Monitoring path:", path);
             ws.send(path); // (ref:js:live-reload-send-path)
+            if (connectedBefore) { // (ref:js:live-reload-reload-on-reconnect)
+                console.log("Lilac: Reconnected; reloading in case the site changed.");
+                trigger();
+            }
+            connectedBefore = true;
 
             // (ref:js:live-reload-heartbeat)
             const heartbeat = setInterval(() => {
