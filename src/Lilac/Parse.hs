@@ -329,6 +329,7 @@ import Relude
     (<),
     (<$),
     (<$>),
+    (<*),
     (<*>),
     (<=),
     (<>),
@@ -2120,7 +2121,8 @@ failIfBlockHeadersWithoutBlock :: OrgParser Cell
 failIfBlockHeadersWithoutBlock = do
   _ <- MP.try . MP.lookAhead $ metaParser >> string' "#+header:"
   _ <- metaParser
-  _ <- MP.some $ lexeme blockMetaEntryParser --
+  _ <- MP.some $ blockMetaEntryParser <* keywordLineEndParser 0 --
+  failIfCellIndented --
   o <- MP.getOffset
   richBlockType <- --
     MP.optional . MP.try $ string' "#+begin_" >> MP.takeWhile1P Nothing isRichBlockTypeChar
@@ -2143,6 +2145,7 @@ failIfKeywordsWithoutCell = do
     MP.notFollowedBy $ string "\\[" <|> string "\\begin{equation}"
     pure keyAndValue
   _ <- metaParser --
+  failIfCellIndented --
   atEnd <- MP.atEnd
   fail --
     $ (if atEnd then "the document ends" else "this comes")
@@ -2150,6 +2153,14 @@ failIfKeywordsWithoutCell = do
     <> show ("#+" <> key <> ":")
     <> " line, but only a block, table, figure, or equation can come after one;"
     <> " the keywords of the document itself, such as \"#+title:\", go at its top"
+
+failIfCellIndented :: OrgParser ()
+failIfCellIndented = do
+  o <- MP.getOffset
+  spaces <- MP.lookAhead $ MP.takeWhileP Nothing (== ' ')
+  when (not $ T.null spaces) $ do
+    MP.setOffset $ o + T.length spaces
+    fail "invalid indentation; the cell after these keywords must start where they start"
 
 failIfBlockInsideListItem :: OrgParser Cell
 failIfBlockInsideListItem = do
@@ -2282,7 +2293,7 @@ blockStartParser = do
               "verse"
             ]
       blockMetaParser =
-        many $ (,) <$> MP.getOffset <*> lexeme blockMetaEntryParser
+        many $ (,) <$> MP.getOffset <*> (blockMetaEntryParser <* keywordLineEndParser 0) --
   _ <-
     MP.try
       . MP.lookAhead
@@ -3242,7 +3253,7 @@ metaEntriesParser = do
   metaEntries <- many $ do
     o <- MP.getOffset
     line <- MP.lookAhead $ MP.takeWhileP Nothing (/= '\n')
-    keyAndValue@(key, _) <- lexeme metaEntryParser
+    keyAndValue@(key, _) <- metaEntryParser <* keywordLineEndParser 1 --
     let keyLength = T.length "#+" + T.length key + T.length ":"
         spaces = T.length . T.takeWhile (== ' ') $ T.drop keyLength line
     pure (o, o + keyLength + spaces, keyAndValue) --
@@ -3253,6 +3264,16 @@ metaEntriesParser = do
     Just cellName -> assertUniqueCellName cellName
     Nothing -> pure ()
   pure metaEntries
+
+keywordLineEndParser :: Int -> OrgParser ()
+keywordLineEndParser newlinesLeft = do
+  lineEnd <- MP.getOffset
+  (skipped, _) <- MP.match skipNewlinesAndComments
+  when (T.count "\n" skipped > newlinesLeft) $ do
+    MP.setOffset $ lineEnd + newlinesLeft
+    fail
+      $ "the keywords of a cell must be right above it, without an empty line or a comment between them,"
+      <> " because Orgmode doesn't take them for the cell then"
 
 cellMetaParser :: Text -> [Text] -> OrgParser (Map Text Text)
 cellMetaParser cell usedKeys =

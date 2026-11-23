@@ -2565,6 +2565,21 @@ spec = do
     "this comes after a \"#+name:\" line, but only a block, table, figure, or equation can come after one; the keywords of the document itself, such as \"#+title:\", go at its top"
     57
 
+  it "0007-keywords-before-indented-cell" $ do
+    forM_ ["#+name: foo", "#+header: :tangle x.txt", "#+caption: A table."] $ \keyword -> do
+      L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines [keyword, "  #+begin_src txt", "  x", "  #+end_src"])
+        `shouldSatisfy` either (T.isInfixOf "invalid indentation; the cell after these keywords must start where they start") (const False)
+    L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+caption: A table.", "  | a |"])
+      `shouldSatisfy` either (T.isInfixOf "invalid indentation; the cell after these keywords must start where they start") (const False)
+
+  it "0007-keywords-before-empty-line" $ do
+    forM_ [[""], ["# A comment."]] $ \gap ->
+      forM_ [["#+name: foo"], ["#+header: :tangle x.txt"], ["#+name: foo", "#+header: :tangle x.txt"]] $ \keywords ->
+        L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines (keywords <> gap <> ["#+begin_src txt", "x", "#+end_src"]))
+          `shouldSatisfy` either (T.isInfixOf "the keywords of a cell must be right above it") (const False)
+    L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+caption: A table.", "", "| a |"])
+      `shouldSatisfy` either (T.isInfixOf "the keywords of a cell must be right above it") (const False)
+
   shouldFailWithMessage
     "0007-keywords-at-end"
     "the document ends after a \"#+title:\" line, but only a block, table, figure, or equation can come after one; the keywords of the document itself, such as \"#+title:\", go at its top"

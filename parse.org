@@ -1068,6 +1068,7 @@ import Relude
     (<),
     (<$),
     (<$>),
+    (<*),
     (<*>),
     (<=),
     (<>),
@@ -1171,6 +1172,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<blockHeaderKeys>>
 <<f:failIfBlockHeadersWithoutBlock>>
 <<f:failIfKeywordsWithoutCell>>
+<<f:failIfCellIndented>>
 <<f:failIfBlockInsideListItem>>
 <<f:assertUniqueTanglePath>>
 <<f:normaliseTanglePath>>
@@ -1220,6 +1222,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:figureParser>>
 <<f:metaParser>>
 <<f:metaEntriesParser>>
+<<f:keywordLineEndParser>>
 <<f:cellMetaParser>>
 <<f:cellMetaEntriesParser>>
 <<f:parseCaption>>
@@ -11850,7 +11853,7 @@ metaEntriesParser = do
   metaEntries <- many $ do
     o <- MP.getOffset
     line <- MP.lookAhead $ MP.takeWhileP Nothing (/= '\n')
-    keyAndValue@(key, _) <- lexeme metaEntryParser
+    keyAndValue@(key, _) <- metaEntryParser <* keywordLineEndParser 1 -- (ref:f:metaEntriesParser-gap)
     let keyLength = T.length "#+" + T.length key + T.length ":"
         spaces = T.length . T.takeWhile (== ' ') $ T.drop keyLength line
     pure (o, o + keyLength + spaces, keyAndValue) -- (ref:f:metaEntriesParser-valueOffset)
@@ -11861,6 +11864,45 @@ metaEntriesParser = do
     Just cellName -> assertUniqueCellName cellName
     Nothing -> pure ()
   pure metaEntries
+#+end_src
+
+In Orgmode, the keywords of a cell, such as ~#+name:~ or ~#+header:~, have to be on
+the lines right above it. After an empty line, they are keywords of their own,
+and before a comment line, they belong to the comment. So Orgmode doesn't tangle
+a block with ~#+header: :tangle foo.hs~ and an empty line above it. If we skipped
+empty lines and comments after each keyword, as between cells, Lilac would
+tangle such a block, and name such a table, unlike Orgmode.
+
+So we fail at the line after a keyword if more than that one line ends before
+the next keyword or cell. We do this with [[f:keywordLineEndParser]], both for the
+keywords [[(f:metaEntriesParser-gap)]] and for the block headers
+[[(f:blockStartParser-gap)]]. [[f:metaEntryParser]] stops before the newline at the
+end of its line, so one newline is left to skip after it. But
+[[f:blockMetaEntryParser]] reads that newline itself, so none is left. See
+[[t:0007-keywords-before-empty-line]].
+
+#+name: f:keywordLineEndParser
+#+begin_src haskell
+keywordLineEndParser :: Int -> OrgParser ()
+keywordLineEndParser newlinesLeft = do
+  lineEnd <- MP.getOffset
+  (skipped, _) <- MP.match skipNewlinesAndComments
+  when (T.count "\n" skipped > newlinesLeft) $ do
+    MP.setOffset $ lineEnd + newlinesLeft
+    fail
+      $ "the keywords of a cell must be right above it, without an empty line or a comment between them,"
+      <> " because Orgmode doesn't take them for the cell then"
+#+end_src
+
+#+name: t:0007-keywords-before-empty-line
+#+begin_src haskell
+it "0007-keywords-before-empty-line" $ do
+  forM_ [[""], ["# A comment."]] $ \gap ->
+    forM_ [["#+name: foo"], ["#+header: :tangle x.txt"], ["#+name: foo", "#+header: :tangle x.txt"]] $ \keywords ->
+      L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines (keywords <> gap <> ["#+begin_src txt", "x", "#+end_src"]))
+        `shouldSatisfy` either (T.isInfixOf "the keywords of a cell must be right above it") (const False)
+  L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+caption: A table.", "", "| a |"])
+    `shouldSatisfy` either (T.isInfixOf "the keywords of a cell must be right above it") (const False)
 #+end_src
 
 A cell can only have one value for each key, so [[f:failIfRepeatedKey]] fails for a
@@ -12952,7 +12994,7 @@ blockStartParser = do
               "verse"
             ]
       blockMetaParser =
-        many $ (,) <$> MP.getOffset <*> lexeme blockMetaEntryParser
+        many $ (,) <$> MP.getOffset <*> (blockMetaEntryParser <* keywordLineEndParser 0) -- (ref:f:blockStartParser-gap)
   _ <-
     MP.try
       . MP.lookAhead
@@ -13400,7 +13442,8 @@ failIfBlockHeadersWithoutBlock :: OrgParser Cell
 failIfBlockHeadersWithoutBlock = do
   _ <- MP.try . MP.lookAhead $ metaParser >> string' "#+header:"
   _ <- metaParser
-  _ <- MP.some $ lexeme blockMetaEntryParser -- (ref:f:failIfBlockHeadersWithoutBlock-headers)
+  _ <- MP.some $ blockMetaEntryParser <* keywordLineEndParser 0 -- (ref:f:failIfBlockHeadersWithoutBlock-headers)
+  failIfCellIndented -- (ref:f:failIfBlockHeadersWithoutBlock-indented)
   o <- MP.getOffset
   richBlockType <- -- (ref:f:failIfBlockHeadersWithoutBlock-rich-block)
     MP.optional . MP.try $ string' "#+begin_" >> MP.takeWhile1P Nothing isRichBlockTypeChar
@@ -13479,6 +13522,7 @@ failIfKeywordsWithoutCell = do
     MP.notFollowedBy $ string "\\[" <|> string "\\begin{equation}"
     pure keyAndValue
   _ <- metaParser -- (ref:f:failIfKeywordsWithoutCell-metaParser)
+  failIfCellIndented -- (ref:f:failIfKeywordsWithoutCell-indented)
   atEnd <- MP.atEnd
   fail -- (ref:f:failIfKeywordsWithoutCell-fail)
     $ (if atEnd then "the document ends" else "this comes")
@@ -13486,6 +13530,37 @@ failIfKeywordsWithoutCell = do
     <> show ("#+" <> key <> ":")
     <> " line, but only a block, table, figure, or equation can come after one;"
     <> " the keywords of the document itself, such as \"#+title:\", go at its top"
+#+end_src
+
+A cell below keywords may also be there, but indented, as in Orgmode, where
+blocks and tables can be indented. An indented cell is an error of its own (see
+[[f:detectInvalidIndentation]]). But below keywords, the cell parsers would fail
+as they look ahead. These two errors would then say that no block or other cell
+comes after the keywords, which is not true. So [[f:failIfCellIndented]] fails
+first if the line after the keywords is indented
+[[(f:failIfBlockHeadersWithoutBlock-indented)]] [[(f:failIfKeywordsWithoutCell-indented)]],
+at its first character, which is further into the input than any error of the
+cell parsers. See [[t:0007-keywords-before-indented-cell]].
+
+#+name: f:failIfCellIndented
+#+begin_src haskell
+failIfCellIndented :: OrgParser ()
+failIfCellIndented = do
+  o <- MP.getOffset
+  spaces <- MP.lookAhead $ MP.takeWhileP Nothing (== ' ')
+  when (not $ T.null spaces) $ do
+    MP.setOffset $ o + T.length spaces
+    fail "invalid indentation; the cell after these keywords must start where they start"
+#+end_src
+
+#+name: t:0007-keywords-before-indented-cell
+#+begin_src haskell
+it "0007-keywords-before-indented-cell" $ do
+  forM_ ["#+name: foo", "#+header: :tangle x.txt", "#+caption: A table."] $ \keyword -> do
+    L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines [keyword, "  #+begin_src txt", "  x", "  #+end_src"])
+      `shouldSatisfy` either (T.isInfixOf "invalid indentation; the cell after these keywords must start where they start") (const False)
+  L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+caption: A table.", "  | a |"])
+    `shouldSatisfy` either (T.isInfixOf "invalid indentation; the cell after these keywords must start where they start") (const False)
 #+end_src
 
 #+name: ti:0007-keywords-before-paragraph
@@ -19095,8 +19170,8 @@ indented as a list item.
 #+begin_src org
   1) foo
 
-     ,#+name: tbl:famous-equations
      # This is a comment. The lexeme skips it.
+     ,#+name: tbl:famous-equations
      ,#+bar: baz
      | Name            | Equation            | Link |
      |-----------------+---------------------+------|
@@ -20516,6 +20591,8 @@ Below are all of the individual test cases.
 <<t:0007-blocks-duplicate-tangle-paths-anonymous>>
 <<t:0007-blocks-headers-without-block>>
 <<t:0007-keywords-before-paragraph>>
+<<t:0007-keywords-before-indented-cell>>
+<<t:0007-keywords-before-empty-line>>
 <<t:0007-keywords-at-end>>
 <<t:0007-blocks-never-closed>>
 <<t:0010-standalone-math-never-closed>>
