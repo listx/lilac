@@ -283,9 +283,11 @@ of the syntax and of the subcommands, came next. Its findings are under
 [[id:b1b6985a-bea6-4352-beac-004688c8877a][Audit of the edges of the syntax and of the subcommands]]. A seventeenth audit, of
 the woven pages and the output of the other subcommands, came next. Its findings
 are under [[id:bf123aeb-ae79-427f-b02a-299d21e5d2e0][Audit of the woven pages and of what the subcommands print]]. An
-eighteenth audit, of how the parts of a document go together, came last. Its
-findings are under [[id:ff8df182-b492-4f82-9d0c-996bc569e14e][Audit of how the parts of a document go together]], at the
-end of this section.
+eighteenth audit, of how the parts of a document go together, came next. Its
+findings are under [[id:ff8df182-b492-4f82-9d0c-996bc569e14e][Audit of how the parts of a document go together]]. A
+nineteenth audit, of links between documents and of what blocks take, came
+last. Its findings are under [[id:3c186c65-e2bc-4d36-a1d8-29ce2c489c7c][Audit of links between documents, and of what
+blocks take]], at the end of this section.
 
 ** Wrong output
 
@@ -1943,3 +1945,58 @@ Lilac only reads the ~:PROPERTIES:~ drawer. We weave any other drawer, such as a
 ~:LOGBOOK:~ drawer under a heading, as a paragraph, with its ~:LOGBOOK:~ and
 ~:END:~ lines as text, while Orgmode leaves drawers out of exported HTML by
 default. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so.
+
+** Audit of links between documents, and of what blocks take
+:PROPERTIES:
+:ID:       3c186c65-e2bc-4d36-a1d8-29ce2c489c7c
+:END:
+
+We did this audit on 2026-11-23, after we fixed all of the items above.
+~make tangle~, ~make test~ (456 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It wove a project with documents in a subdirectory that link to each other's
+blocks, line labels, tables, figures, rich blocks, equations, and headings, and
+that print a global glossary, and checked every link of the pages. It also
+tried each block header and keyword on each kind of block, and each subcommand
+with an archive that is given twice. Much of it already holds. Every link
+between the documents leads to its anchor. Noweb references to another
+document expand with their prefix and their line labels. The backlinks of a
+document count the links from the others. We reproduced every item below with a
+~lilac~ built from the commit that fixed the last of the items above. The items come roughly in order of severity.
+
+*** TODO parse: fail for ~:tangle~, ~:shebang~, and ~:noweb~ on a block that isn't a source block
+
+~#+header: :tangle ex.txt~ above a ~#+begin_example~ block (or a quote, verse, or
+export block) tangles the block, and ~:shebang~ makes the file executable. In
+Orgmode, only source blocks are tangled. ~:noweb~ does nothing on these blocks,
+because Lilac only reads Noweb references in source blocks.
+
+*** TODO parse: say that a rich block can't have block headers
+
+A ~#+header:~ line above ~#+begin_note~ fails with ~unexpected "note<newline>x"~ and
+~expecting "example", "export", "quote", "src", or "verse"~, which doesn't say that
+rich blocks take no headers. Above a table or an equation, the error says that
+the headers need a block after them.
+
+*** TODO parse: point an error in a caption at the caption
+
+A ~#+caption:~ with a mistake in it, such as a ~*~ that is never closed, fails at
+the first line of its table or figure, with the error of the caption inside the
+message, as in ~1:3:~ and the caption alone as line 1. The error of a mistake in
+the ~#+title:~ points into the title.
+
+*** TODO parse: say what ~#+print_glossary:~ needs when it has nothing after it
+
+~#+print_glossary:~ with nothing after it fails with ~unexpected newline~ and
+~expecting "global", "local", or space~, and with a tab after it with ~unexpected
+"<tab>local"~. Other keywords say that they need a value, or that they can't have
+a tab after the ~:~, and ~#+print_glossary: localx~ already says that only ~local~ or
+~global~ can come after it.
+
+*** TODO tangle, weave: take an archive that is given twice only once
+
+~lilac tangle a.larc a.larc~ tangles the archive twice, and prints the report of
+each time, the second with every file skipped. ~lilac weave~ weaves it twice.
+~lilac compile~, ~lilac archive~, and ~lilac lint~ take a file that is given twice
+only once.
