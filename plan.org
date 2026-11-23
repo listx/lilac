@@ -276,7 +276,9 @@ math]]. A twelfth audit, of building a project over time, came next. Its finding
 are under [[id:89869027-0dd8-4098-9bc0-4ba9c57f385a][Audit of building a project over time]]. A thirteenth audit, of unusual
 text and file names, came next. Its findings are under
 [[id:76d453e3-df71-43c0-821d-76b37de4879e][Audit of unusual text and file names]]. A fourteenth audit, of ~lilac serve~, came
-last. Its findings are under [[id:ab9bbb55-16e2-4a5e-9be3-836210619073][Audit of lilac serve]], at the end of this section.
+next. Its findings are under [[id:ab9bbb55-16e2-4a5e-9be3-836210619073][Audit of lilac serve]]. A fifteenth audit, of what
+Lilac says against what it does, came last. Its findings are under
+[[id:97f004b0-9c3c-4e27-90fc-731e73f29a9b][Audit of what Lilac says against what it does]], at the end of this section.
 
 ** Wrong output
 
@@ -1521,3 +1523,87 @@ and when the server is back, it connects without reloading. If the site changed
 while the server was down, as when it was stopped to rebuild everything, the page
 keeps showing the old version until the next change. Reload the page when it
 connects again, because the server can't know what it missed.
+
+** Audit of what Lilac says against what it does
+:PROPERTIES:
+:ID:       97f004b0-9c3c-4e27-90fc-731e73f29a9b
+:END:
+
+We did this audit on 2026-11-23, after we fixed all of the items above.
+~make tangle~, ~make test~ (416 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It took the rules that Lilac states, in the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]], in the help text of
+each subcommand, and in the prose next to the code, and tried each of them with
+a small document or project: the list syntax, the escapes, the block headers,
+~lilac init~, ~--root-relative-prefix~, and the subcommands that take more than
+one archive. It also compared the subcommands with each other, for where they
+print their errors. Much of it already holds. ~#+include~ and ~#+setupfile~ fail
+with a clear message, and the values of the block headers are checked. An
+unindented list is a paragraph, and ~[ ]~ and an ordered ~a :: b~ are plain
+text. ~#+language:~ sets the language of the page, and ~--root-relative-prefix~
+is used for every link to a page or to the CSS and JavaScript. We reproduced
+every item below with a ~lilac~ built from the commit that fixed the last of the
+items above. The items come roughly in order of
+severity.
+
+*** TODO tangle: check the tangle paths of all archives before writing any file
+
+A tangle path that two documents of one archive both use fails in ~lilac
+archive~ (see [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]]). But ~lilac tangle a.larc b.larc~
+tangles each archive on its own. So when a document in each of them tangles
+~x.txt~, the file is written twice, and the one of ~b.larc~ wins without a word.
+It also means that the prose of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] is wrong for more than one archive.
+It says that no file is written if any block can't be expanded. But the files
+of ~a.larc~ are written before the blocks of ~b.larc~ are expanded. Expand the
+blocks of every archive first, fail for a path that more than one document
+tangles, and only then write the files. The same document in two archives is
+fine, as it is for ~lilac lint~.
+
+*** TODO parse: fail for a ~:shebang~ that is not a shebang line
+
+~:shebang /bin/sh~, without the ~#!~, compiles, and ~lilac tangle~ puts ~/bin/sh~ on
+the first line of the file and makes it executable. If you run such a file from
+a shell, the shell falls back to reading it itself. It then runs ~/bin/sh~ as a
+command, and so starts a new shell that waits for input, instead of running the
+script.
+Fail for a value that doesn't start with ~#!~.
+
+*** TODO lint: report the files that don't match on standard error
+
+Every other check of Lilac that fails prints its message on standard error, but
+~lilac lint~ prints ~Tangled files and tracked files do not match.~ and the list
+of files on standard output. So ~lilac lint a.larc >/dev/null~ fails without
+saying why, and a script that keeps standard output for data mixes the report
+into it.
+
+*** TODO parse: say that list items need an empty line between them
+
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that list items are separated by an empty line, and that
+most mistakes in a list are reported as errors. But two items with no empty line
+between them, as in ~  - foo~ and then ~  - bar~, fail with ~unexpected '-'~ and
+~expecting space~, which points at the second bullet and asks for more
+indentation. Say that an empty line has to come before the next item.
+
+*** TODO parse: say that ~-~ is the only bullet of an unordered list
+
+Orgmode also takes ~+~ and ~*~ as bullets. In Lilac, ~  + foo~ and ~  * foo~ fail with
+~invalid indentation~, which sends the author looking at the two spaces in front
+of a bullet that is the real problem. Say that Lilac only takes ~-~.
+
+*** TODO parse: list the escapes that a backslash can start
+
+For a backslash before anything that is not an escape, as in ~\alpha~ (which the
+[[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says is an error), Lilac fails with ~expecting "begin{", "vert{}",
+'[', or 'n'~. That leaves out the style markers and the backslash, which are the
+escapes that are used the most, and lists ~begin{~ and ~[~, which are not escapes
+at all but the starts of math that prose can't have (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:escapedSymbolParser][f:escapedSymbolParser]]). Say which escapes there are, and how to write a
+backslash.
+
+*** TODO parse: say that a block header needs a value
+
+~#+header: :shebang~ or ~#+header: :tangle~ with nothing after it fails with
+~unexpected newline~ and ~expecting (block meta) keyword letter or space~, as
+though the name of the header were not finished. Say that the header needs a
+value.
