@@ -18186,10 +18186,7 @@ tableParser = do
       }
   where
     tableRowStart :: OrgParser () -- (ref:f:tableParser-tableRowStart)
-    tableRowStart = do
-      line <- char '|' >> MP.takeWhileP Nothing (/= '\n')
-      when (not $ "|" `T.isSuffixOf` T.stripEnd line)
-        $ fail "not a table row"
+    tableRowStart = void $ char '|'
 #+end_src
 
 A table starts at a row of cells, or at a horizontal line
@@ -18198,12 +18195,15 @@ at a row of cells, we would weave a table with a horizontal line above its
 first row as a paragraph, without any error. See
 [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::ti:0300-weave-table-leading-line][ti:0300-weave-table-leading-line]] for how such a table is woven.
 
-To see a row of cells there, we only look at the shape of its line, which must
-start and end with a ~|~ (~tableRowStart~ [[(f:tableParser-tableRowStart)]]). You
-may think that we could parse the whole row in the look-ahead instead. But then
-a mistake in the first row, such as a style that a cell doesn't turn off (see
-[[f:tableCellParser]]), would make the look-ahead fail. We would then parse the
-table again as a paragraph, without the error.
+To see a row of cells there, we only look at the ~|~ at the start of its line
+(~tableRowStart~ [[(f:tableParser-tableRowStart)]]), because Orgmode reads every
+line that starts with a ~|~ as a row of a table. You may think that we could
+parse the whole row in the look-ahead instead. But then a mistake in the first
+row, such as a style that a cell doesn't turn off (see [[f:tableCellParser]]),
+would make the look-ahead fail. We would then parse the table again as a
+paragraph, without the error. If we also looked for a ~|~ at the end of the line,
+we would weave a line such as ~| a | b~ as a paragraph, without a word.
+[[f:tableRowParser]] fails for such a line instead.
 
 The [[f:captionParser]] parses the caption text from a ~#+caption: ...~ into prose.
 This way the caption can support other text styles, links, and even math
@@ -18317,7 +18317,8 @@ tableRowParser :: OrgParser [Prose]
 tableRowParser = do
   rowOffset <- MP.getOffset
   _ <- char '|'
-  _ <- onlySpaces
+  failIfNoPipeAtEnd -- (ref:f:tableRowParser-failIfNoPipeAtEnd)
+  _ <- MP.optional onlySpaces -- (ref:f:tableRowParser-optional-spaces)
   tableCells <- MP.some $ emptyTableCellParser <|> tableCellParser
   failIfCookiesAmongText rowOffset tableCells -- (ref:f:tableRowParser-failIfCookiesAmongText)
   _ <- char '\n'
@@ -18328,11 +18329,42 @@ tableRowParser = do
       $ MP.count pState.continuationIndent (char ' ')
   pure tableCells
   where
+    failIfNoPipeAtEnd :: OrgParser ()
+    failIfNoPipeAtEnd = do
+      o <- MP.getOffset
+      line <- T.stripEnd <$> MP.lookAhead (MP.takeWhileP Nothing (/= '\n'))
+      when (not $ "|" `T.isSuffixOf` line) $ do
+        MP.setOffset $ o + T.length line
+        fail "a table row needs a \"|\" at its end, after its last cell"
     emptyTableCellParser :: OrgParser Prose -- (ref:f:tableRowParser-emptyTableCellParser)
     emptyTableCellParser = do
       _ <- char '|'
       _ <- MP.optional onlySpaces
       pure $ Prose []
+#+end_src
+
+Orgmode adds the ~|~ at the end of a row when it aligns the table, but reads a
+row without it too. We need it to see where the last cell ends, so
+~failIfNoPipeAtEnd~ [[(f:tableRowParser-failIfNoPipeAtEnd)]] fails for a row without
+it, at the end of the line. Otherwise such a row would fail with
+~unexpected newline~ after the first row of a table. As the first row, we would
+weave it as a paragraph (see [[f:tableParser]]). As in Orgmode, the first cell
+doesn't need a space after the ~|~ [[(f:tableRowParser-optional-spaces)]], as in
+~|a | b |~. Otherwise that would fail with ~expecting space~. See [[ti:0012-tables-pipe-after-word]] and
+[[ti:0012-tables-no-pipe-at-end]].
+
+#+name: ti:0012-tables-no-pipe-at-end
+#+header: :tangle test/Lilac/ParseSpec/0012-tables-no-pipe-at-end
+#+begin_src org
+| a | b
+#+end_src
+
+#+name: t:0012-tables-no-pipe-at-end
+#+begin_src haskell
+shouldFailWithMessage
+  "0012-tables-no-pipe-at-end"
+  "a table row needs a \"|\" at its end, after its last cell"
+  7
 #+end_src
 
 The ~emptyTableCellParser~ [[(f:tableRowParser-emptyTableCellParser)]] parses an empty
@@ -18509,6 +18541,7 @@ shouldParseWithState
 #+header: :tangle test/Lilac/ParseSpec/0012-tables-pipe-after-word
 #+begin_src org
 | a|b/c|d |
+|e|f |   |
 #+end_src
 
 #+name: t:0012-tables-pipe-after-word
@@ -18526,7 +18559,10 @@ shouldParseWithState
                 fromList
                   [ ((1, 1), Prose [ptext "a" []]),
                     ((1, 2), Prose [ptext "b/c" []]),
-                    ((1, 3), Prose [ptext "d" []])
+                    ((1, 3), Prose [ptext "d" []]),
+                    ((2, 1), Prose [ptext "e" []]),
+                    ((2, 2), Prose [ptext "f" []]),
+                    ((2, 3), Prose [])
                   ]
             }
       ]
@@ -20457,6 +20493,7 @@ Below are all of the individual test cases.
 <<t:0012-tables-code-across-cells>>
 <<t:0012-tables-code-vert>>
 <<t:0012-tables-pipe-after-word>>
+<<t:0012-tables-no-pipe-at-end>>
 <<t:0013-footnotes-broken-link>>
 <<t:0013-footnotes-inline>>
 <<t:0013-footnotes-inline-named-definition>>

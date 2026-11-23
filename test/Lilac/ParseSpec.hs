@@ -3882,7 +3882,10 @@ spec = do
                   fromList
                     [ ((1, 1), Prose [ptext "a" []]),
                       ((1, 2), Prose [ptext "b/c" []]),
-                      ((1, 3), Prose [ptext "d" []])
+                      ((1, 3), Prose [ptext "d" []]),
+                      ((2, 1), Prose [ptext "e" []]),
+                      ((2, 2), Prose [ptext "f" []]),
+                      ((2, 3), Prose [])
                     ]
               }
         ]
@@ -3891,6 +3894,11 @@ spec = do
     defaultOrgParserState
       { tableNumber = 1
       }
+
+  shouldFailWithMessage
+    "0012-tables-no-pipe-at-end"
+    "a table row needs a \"|\" at its end, after its last cell"
+    7
 
   shouldFailWithMessage
     "0013-footnotes-broken-link"

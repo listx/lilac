@@ -3347,10 +3347,7 @@ tableParser = do
       }
   where
     tableRowStart :: OrgParser () --
-    tableRowStart = do
-      line <- char '|' >> MP.takeWhileP Nothing (/= '\n')
-      when (not $ "|" `T.isSuffixOf` T.stripEnd line)
-        $ fail "not a table row"
+    tableRowStart = void $ char '|'
 
 tableFormulaParser :: OrgParser ()
 tableFormulaParser = do
@@ -3390,7 +3387,8 @@ tableRowParser :: OrgParser [Prose]
 tableRowParser = do
   rowOffset <- MP.getOffset
   _ <- char '|'
-  _ <- onlySpaces
+  failIfNoPipeAtEnd --
+  _ <- MP.optional onlySpaces --
   tableCells <- MP.some $ emptyTableCellParser <|> tableCellParser
   failIfCookiesAmongText rowOffset tableCells --
   _ <- char '\n'
@@ -3401,6 +3399,13 @@ tableRowParser = do
       $ MP.count pState.continuationIndent (char ' ')
   pure tableCells
   where
+    failIfNoPipeAtEnd :: OrgParser ()
+    failIfNoPipeAtEnd = do
+      o <- MP.getOffset
+      line <- T.stripEnd <$> MP.lookAhead (MP.takeWhileP Nothing (/= '\n'))
+      when (not $ "|" `T.isSuffixOf` line) $ do
+        MP.setOffset $ o + T.length line
+        fail "a table row needs a \"|\" at its end, after its last cell"
     emptyTableCellParser :: OrgParser Prose --
     emptyTableCellParser = do
       _ <- char '|'
