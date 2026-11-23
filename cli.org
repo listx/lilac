@@ -2425,16 +2425,23 @@ the Git repository.
 ,#+begin_src makefile
 LILAC ?= lilac
 
-org_files := $(shell find . -path ./site -prune -o -path ./vendor -prune \
-	-o -path './.*' -prune -o -type f -name '*.org' -print \
+project_files = find . -path ./site -prune -o -path ./vendor -prune \
+	-o -path './.*' -prune -o -type f
+image_names = \( -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' \
+	-o -name '*.gif' -o -name '*.svg' -o -name '*.webp' \)
+
+unsafe_files := $(shell $(project_files) \( -name '*.org' -o $(image_names) \) \
+	-print | grep -e '[ :$$%;&|()"\]' -e "'" -e '/-' | sed 's/.*/"&"/')
+ifneq ($(unsafe_files),)
+$(error Make can't handle a file name with a space or one of :$$%;&|()"'\ in it, or one that starts with -, so rename these files: $(unsafe_files))
+endif
+
+org_files := $(shell $(project_files) -name '*.org' -print \
 	| sed 's|^\./||' | LC_ALL=C sort)
 
 obj_files = $(org_files:%.org=%.lobj)
 
-image_files := $(shell find . -path ./site -prune -o -path ./vendor -prune \
-	-o -path './.*' -prune -o -type f \( -name '*.png' -o -name '*.jpg' \
-	-o -name '*.jpeg' -o -name '*.gif' -o -name '*.svg' -o -name '*.webp' \) \
-	-print)
+image_files := $(shell $(project_files) $(image_names) -print)
 
 archive_file = hello-world.larc
 
@@ -2474,7 +2481,16 @@ clean:
 The ~org_files~ are all of the Org files of the project, in this directory and
 below it, except in ~site~, ~vendor~, and hidden directories (such as ~.git~).
 Every one of them is compiled, so each must be a Lilac document with an ~:ID:~ of
-its own. To leave a directory out, add a ~-path~ for it, as for ~site~.
+its own. To leave a directory out, add a ~-path~ for it to ~project_files~, as for
+~site~.
+
+Make can't quote file names. It splits a list of them at spaces, and gives ~:~, ~$~,
+and ~%~ meanings of their own, and the shell that runs each recipe does the same
+for ~;~, ~&~, ~|~, parentheses, quotes, and the backslash. A name that starts with ~-~
+looks like an option to ~lilac~ and ~touch~. So if an Org file or an image has a
+name like that, ~make~ stops before it does anything else, and names the files in
+~unsafe_files~. Lilac itself can handle these names, so it is only the ~Makefile~
+that needs them renamed.
 
 The archive depends only on the objects, because ~lilac archive~ reads nothing
 else. The ~weave~ and ~lint~ rules read ~Lilac.toml~, so they depend on ~tangle~,
@@ -2485,7 +2501,7 @@ those files to the prerequisites of ~weave~ too, because ~lilac weave~ reads the
 the ~image_files~, the images in the project (found the same way as the
 ~org_files~). Otherwise a changed image would leave ~make~ with nothing to do, and
 ~site~ would keep the old copy. If a figure of yours shows a file of another kind,
-add a ~-name~ for it.
+add a ~-name~ for it to ~image_names~.
 
 ,** Adding a document
 
@@ -3346,6 +3362,9 @@ with the rest of the same edit. Here a citation needs the new ~citationStyle~ an
 files. So the new ones would never be tangled, and every later ~make~ would fail
 in the same way (see [[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside the documents]]).
 
+A file name that ~make~ can't handle makes it stop before anything else, and name
+the file [[(t:cli-init-unsafe-names)]].
+
 #+name: t:cli-init
 #+begin_src haskell
 describe "lilac init" $ do
@@ -3384,6 +3403,12 @@ describe "lilac init" $ do
     runInOk dir "make" ["tangle", "weave"]
     foo <- readFileBS (dir </> "site" </> "foo.html")
     (decodeUtf8 foo :: String) `shouldContain` "A Book"
+  it "names the files whose names make can't handle" $ \dir -> do
+    for_ ["a b.org", "-x.org", "it's.png"] $ \name -> writeFileText (dir </> name) "x" -- (ref:t:cli-init-unsafe-names)
+    (exitCode, output) <- runIn dir "make" ["tangle"]
+    exitCode `shouldBe` ExitFailure 2
+    for_ ["\"./a b.org\"", "\"./-x.org\"", "\"./it's.png\""]
+      $ \name -> toString output `shouldContain` name
 #+end_src
 
 ** ~lilac compile~

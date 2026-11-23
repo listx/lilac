@@ -91,6 +91,12 @@ spec = around withProject $ do
       runInOk dir "make" ["tangle", "weave"]
       foo <- readFileBS (dir </> "site" </> "foo.html")
       (decodeUtf8 foo :: String) `shouldContain` "A Book"
+    it "names the files whose names make can't handle" $ \dir -> do
+      for_ ["a b.org", "-x.org", "it's.png"] $ \name -> writeFileText (dir </> name) "x" --
+      (exitCode, output) <- runIn dir "make" ["tangle"]
+      exitCode `shouldBe` ExitFailure 2
+      for_ ["\"./a b.org\"", "\"./-x.org\"", "\"./it's.png\""]
+        $ \name -> toString output `shouldContain` name
 
   describe "lilac compile" $ do
     it "writes an object next to the document" $ \dir -> do
