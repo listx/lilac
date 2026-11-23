@@ -136,6 +136,19 @@ spec = around withProject $ do
       runInOk dir "lilac" ["archive", "index.lobj", "foo.lobj", "./foo.lobj", "--out-file", "project.larc"]
 
   describe "lilac archive" $ do
+    it "makes the directory of --out-file" $ \dir -> do
+      writeFooOrg dir helloBlock
+      runInOk dir "lilac" ["compile", "index.org", "foo.org"]
+      runInOk dir "lilac" ["archive", "index.lobj", "foo.lobj", "--out-file", "out/project.larc"]
+      doesFileExist (dir </> "out" </> "project.larc") `shouldReturn` True
+    it "names an --out-file that it cannot write" $ \dir -> do
+      writeFooOrg dir helloBlock
+      runInOk dir "lilac" ["compile", "index.org", "foo.org"]
+      (exitCode, output) <-
+        runIn dir "lilac" ["archive", "index.lobj", "--out-file", "Lilac.toml/project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "could not write \"Lilac.toml/project.larc\""
+      toString output `shouldNotContain` "HasCallStack"
     it "writes the archive to --out-file" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir

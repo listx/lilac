@@ -8,7 +8,7 @@ import Control.Concurrent.STM
     newTVarIO,
   )
 import Control.Exception (SomeException, catch, evaluate, finally, throwIO)
-import Data.Aeson (FromJSON, ToJSON, eitherDecodeStrictText, encodeFile)
+import Data.Aeson (FromJSON, ToJSON, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict qualified as M
@@ -206,6 +206,7 @@ import Relude
     take,
     takeMVar,
     toList,
+    toStrict,
     toString,
     uncurry,
     unless,
@@ -649,10 +650,8 @@ lilacCompile _globalOpts compileOpts = do
           pure (obj, inputPath)
     writeObjToPath :: (ToJSON a) => (a, OsPath) -> IO ()
     writeObjToPath (obj, inputPath) = do
-      outPath <- do
-        let base = P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj"
-        P.decodeUtf base
-      encodeFile outPath obj
+      let outPath = P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj"
+      LU.writeBytesRobustly outPath . toStrict $ encode obj --
 
 lilacArchive :: ArchiveOpts -> IO ()
 lilacArchive archiveOpts = do
@@ -665,8 +664,7 @@ lilacArchive archiveOpts = do
         die
           $ "Found Noweb references that form cycles, between these blocks:\n"
           <> intercalate "\n\n" (map (showCycle archive) cycles) --
-      outPath <- P.decodeUtf archiveOpts.outFile
-      encodeFile outPath archive
+      LU.writeBytesRobustly archiveOpts.outFile . toStrict $ encode archive --
   where
     showCycle :: Archive -> Tree LinkOid -> String
     showCycle archive = intercalate "\n" . map (showBlock archive) . toList

@@ -3,6 +3,7 @@ module Lilac.Util
     readFileOrDie,
     readFileRobustly,
     writeFileRobustly,
+    writeBytesRobustly,
     copyFileIfChanged,
   )
 where
@@ -65,9 +66,12 @@ readFileRobustly path
     readHandler _ = pure ""
 
 writeFileRobustly :: OsPath -> Text -> IO ()
-writeFileRobustly path contentToWrite = do
+writeFileRobustly path = writeBytesRobustly path . TE.encodeUtf8
+
+writeBytesRobustly :: OsPath -> ByteString -> IO ()
+writeBytesRobustly path bytes = do
   catch (D.createDirectoryIfMissing True $ P.takeDirectory path) writeHandler --
-  catch (P.IO.writeFile' path $ TE.encodeUtf8 contentToWrite) writeHandler
+  catch (P.IO.writeFile' path bytes) writeHandler
   where
     writeHandler :: IOError -> IO ()
     writeHandler e = die $ "could not write " <> show path <> ": " <> show e
