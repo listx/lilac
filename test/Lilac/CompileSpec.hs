@@ -174,9 +174,10 @@ spec = do
     ( toString
         $ T.intercalate
           "\n"
-          [ "Found Noweb references to something other than a block:",
+          [ "Found Noweb references to something other than a source block:",
             "  id:00000000-0000-0000-0000-00000000d050 in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
             "  id:00000000-0000-0000-0000-00000000d050::eq in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
+            "  id:00000000-0000-0000-0000-00000000d050::ex in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
             "  id:00000000-0000-0000-0000-00000000d050::tbl in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)"
           ]
     )

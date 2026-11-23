@@ -923,7 +923,7 @@ mkArchive pathObjs = do
             else ""
     | nowebLinksToNonBlocks /= [] ->
         Left
-          $ "Found Noweb references to something other than a block:\n"
+          $ "Found Noweb references to something other than a source block:\n"
           <> intercalate
             "\n"
             (map showNowebLink nowebLinksToNonBlocks)
@@ -1120,7 +1120,7 @@ expectArchiveError
         ]
   )
 #+end_src
-A Noweb link must also lead to a block, and not to some other kind of cell
+A Noweb link must also lead to a source block, and not to some other kind of cell
 [[(f:mkArchive-nowebLinksToNonBlocks)]] (see [[f:findNowebLinksToNonBlocks]]). This
 check gets all objects, because it works with the same offsets as the symbols,
 as we explain below.
@@ -1750,23 +1750,29 @@ expectArchiveOk
   ]
 #+end_src
 
-** Noweb links to cells that are not blocks
+** Noweb links to cells that are not source blocks
 
-Blocks are not the only cells that can have a name. Tables, figures, and
-equations can have one too, and all of them end up in the symbols (see
-[[f:mkSymbols]]). So does every document and every heading with an ID. A Noweb link
+Source blocks are not the only cells that can have a name. Other blocks (such as
+example blocks), tables, figures, and equations can have one too, and all of
+them end up in the symbols (see [[f:mkSymbols]]). So does every document and every heading with an ID. A Noweb link
 to any of these is not a broken link as far as [[f:findBrokenLinks]] is concerned,
 but there is nothing to expand it with. When we tangle, such a link would
 quietly turn into nothing (see [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandBlock][f:expandBlock]]), and the tangled file would be
 missing some text.
 
 [[f:findNowebLinksToNonBlocks]] looks at every Noweb link in every block. It
-reports the ones whose target is not a block, along with the path of the object
-and the name of the block that the link is in. We leave out links without a
-target, because [[f:findBrokenLinks]] reports those. To tell if a target is a block, we
-first collect the ~GCI~ of every block [[(f:findNowebLinksToNonBlocks-blockGCIs)]],
-with the same offsets that the symbols use. The ~GCI~ of a document is negative,
-so it is never among them.
+reports the ones whose target is not a source block, along with the path of the
+object and the name of the block that the link is in. We leave out links without
+a target, because [[f:findBrokenLinks]] reports those. To tell if a target is a
+source block, we first collect the ~GCI~ of every source block
+[[(f:findNowebLinksToNonBlocks-blockGCIs)]], with the same offsets that the symbols
+use. The ~GCI~ of a document is negative, so it is never among them.
+
+If we took an example, quote, verse, or export block like a source block here,
+we would expand a Noweb link to a named ~#+begin_example~ block with its text. Orgmode only expands Noweb links to source blocks, and expands a link to
+an example block to nothing, as it does for a table. Only a source block can be
+tangled in Lilac too (see [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:blockStartParser-src-only)][the parser]]), so we only count source blocks
+[[(f:findNowebLinksToNonBlocks-src)]].
 
 #+name: f:findNowebLinksToNonBlocks
 #+begin_src haskell
@@ -1789,14 +1795,16 @@ findNowebLinksToNonBlocks pathObjs symbols =
       fromList -- (ref:f:findNowebLinksToNonBlocks-blockGCIs)
         [ GCI $ offset + i
         | (offset, (_, obj)) <- prependOffsets pathObjs,
-          (i, CBlock _) <- zip [0 ..] obj.orgDoc.cells
+          (i, CBlock block) <- zip [0 ..] obj.orgDoc.cells,
+          lookup "__block_type" block.meta == Just "src" -- (ref:f:findNowebLinksToNonBlocks-src)
         ]
 #+end_src
 
 *** Tests
 
-Below, ~<<tbl>>~ links to a table, ~<<eq>>~ to an equation, and the last link to
-the document itself. Only ~<<b>>~ links to a block.
+Below, ~<<tbl>>~ links to a table, ~<<eq>>~ to an equation, ~<<ex>>~ to an example
+block, and the last link to the document itself. Only ~<<b>>~ links to a source
+block.
 
 #+name: ti:0405-noweb-links-to-non-blocks
 #+header: :tangle test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks
@@ -1812,6 +1820,7 @@ the document itself. Only ~<<b>>~ links to a block.
 <<b>>
 <<tbl>>
 <<eq>>
+<<ex>>
 <<id:00000000-0000-0000-0000-00000000d050>>
 ,#+end_src
 
@@ -1829,6 +1838,11 @@ b
 \[
 x
 \]
+
+,#+name: ex
+,#+begin_example
+ex
+,#+end_example
 #+end_src
 
 #+name: t:0405-noweb-links-to-non-blocks
@@ -1838,9 +1852,10 @@ expectArchiveError
   ( toString
       $ T.intercalate
         "\n"
-        [ "Found Noweb references to something other than a block:",
+        [ "Found Noweb references to something other than a source block:",
           "  id:00000000-0000-0000-0000-00000000d050 in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
           "  id:00000000-0000-0000-0000-00000000d050::eq in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
+          "  id:00000000-0000-0000-0000-00000000d050::ex in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)",
           "  id:00000000-0000-0000-0000-00000000d050::tbl in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-non-blocks)"
         ]
   )

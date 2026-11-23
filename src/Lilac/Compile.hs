@@ -325,7 +325,7 @@ mkArchive pathObjs = do
             else ""
     | nowebLinksToNonBlocks /= [] ->
         Left
-          $ "Found Noweb references to something other than a block:\n"
+          $ "Found Noweb references to something other than a source block:\n"
           <> intercalate
             "\n"
             (map showNowebLink nowebLinksToNonBlocks)
@@ -594,7 +594,8 @@ findNowebLinksToNonBlocks pathObjs symbols =
       fromList --
         [ GCI $ offset + i
         | (offset, (_, obj)) <- prependOffsets pathObjs,
-          (i, CBlock _) <- zip [0 ..] obj.orgDoc.cells
+          (i, CBlock block) <- zip [0 ..] obj.orgDoc.cells,
+          lookup "__block_type" block.meta == Just "src" --
         ]
 
 findLinksToHiddenIndexBlocks ::
