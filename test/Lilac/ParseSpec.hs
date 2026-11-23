@@ -2099,6 +2099,11 @@ spec = do
     "the value of block header \":shebang\" must start with \"#!\", as in \"#!/bin/sh\", not \"/bin/sh\""
     44
 
+  shouldFailWithMessage
+    "0007-blocks-header-no-value"
+    "the block header \":tangle\" needs a value"
+    11
+
   it "0007-blocks-header-spaces" $ do
     let block :: [Text]
         block = ["#+begin_src sh", "a", "#+end_src"]

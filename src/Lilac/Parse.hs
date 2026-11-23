@@ -1610,6 +1610,15 @@ blockMetaEntryParser = do
   _ <- string' "#+header: :"
   keyOffset <- MP.getOffset
   key <- MP.takeWhile1P (Just "(block meta) keyword letter") isKeywordLetter
+  hasNoValue <-
+    MP.option False . MP.try . MP.lookAhead $ do
+      _ <- MP.takeWhileP Nothing isSpaceOrTab
+      True <$ char '\n'
+  when hasNoValue $ do
+    MP.setOffset keyOffset
+    fail $ case find ((== key) . fst) blockHeaderKeys of
+      Nothing -> unknownHeader key
+      Just _ -> "the block header " <> show (":" <> key) <> " needs a value" --
   _ <- char ' '
   _ <- MP.takeWhileP Nothing isSpaceOrTab --
   o <- MP.getOffset
@@ -1620,12 +1629,7 @@ blockMetaEntryParser = do
   afterLine <- MP.getOffset
   MP.setOffset keyOffset
   allowedValues <- case find ((== key) . fst) blockHeaderKeys of --
-    Nothing ->
-      fail
-        $ "unknown block header "
-        <> show (":" <> key)
-        <> "; the known headers are "
-        <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
+    Nothing -> fail $ unknownHeader key
     Just (_, allowed) -> pure allowed
   MP.setOffset o
   when (not (null allowedValues) && notElem rawValue allowedValues) --
@@ -1662,6 +1666,12 @@ blockMetaEntryParser = do
   assertUniqueTanglePath key value o --
   pure (key, value)
   where
+    unknownHeader :: Text -> String
+    unknownHeader key =
+      "unknown block header "
+        <> show (":" <> key)
+        <> "; the known headers are "
+        <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] --
     isSpaceOrTab c = c == ' ' || c == '\t'
     leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)

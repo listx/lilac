@@ -10588,6 +10588,15 @@ blockMetaEntryParser = do
   _ <- string' "#+header: :"
   keyOffset <- MP.getOffset
   key <- MP.takeWhile1P (Just "(block meta) keyword letter") isKeywordLetter
+  hasNoValue <-
+    MP.option False . MP.try . MP.lookAhead $ do
+      _ <- MP.takeWhileP Nothing isSpaceOrTab
+      True <$ char '\n'
+  when hasNoValue $ do
+    MP.setOffset keyOffset
+    fail $ case find ((== key) . fst) blockHeaderKeys of
+      Nothing -> unknownHeader key
+      Just _ -> "the block header " <> show (":" <> key) <> " needs a value" -- (ref:blockMetaEntryParser-no-value)
   _ <- char ' '
   _ <- MP.takeWhileP Nothing isSpaceOrTab -- (ref:blockMetaEntryParser-leading-spaces)
   o <- MP.getOffset
@@ -10598,12 +10607,7 @@ blockMetaEntryParser = do
   afterLine <- MP.getOffset
   MP.setOffset keyOffset
   allowedValues <- case find ((== key) . fst) blockHeaderKeys of -- (ref:blockMetaEntryParser-blockHeaderKeys)
-    Nothing ->
-      fail
-        $ "unknown block header "
-        <> show (":" <> key)
-        <> "; the known headers are "
-        <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
+    Nothing -> fail $ unknownHeader key
     Just (_, allowed) -> pure allowed
   MP.setOffset o
   when (not (null allowedValues) && notElem rawValue allowedValues) -- (ref:blockMetaEntryParser-allowedValues)
@@ -10640,6 +10644,12 @@ blockMetaEntryParser = do
   assertUniqueTanglePath key value o -- (ref:blockMetaEntryParser-assertUniqueTanglePath)
   pure (key, value)
   where
+    unknownHeader :: Text -> String
+    unknownHeader key =
+      "unknown block header "
+        <> show (":" <> key)
+        <> "; the known headers are "
+        <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] -- (ref:blockMetaEntryParser-isKeywordLetter)
     isSpaceOrTab c = c == ' ' || c == '\t'
     leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
@@ -10731,6 +10741,31 @@ shouldFailWithMessage
   "0007-blocks-header-several-per-line"
   "only one header may be given per \"#+header:\" line"
   18
+#+end_src
+
+Every header needs a value. Without a check, a header with nothing after it, as
+in ~#+header: :tangle~, would fail with ~unexpected newline~ and
+~expecting (block meta) keyword letter or space~, as though the name of the
+header went on. So we
+look for the end of the line right after the name, and say that the header needs
+a value [[(blockMetaEntryParser-no-value)]], or that it is unknown, as below. See
+[[ti:0007-blocks-header-no-value]].
+
+#+name: ti:0007-blocks-header-no-value
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-header-no-value
+#+begin_src org
+,#+header: :tangle
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-header-no-value
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-header-no-value"
+  "the block header \":tangle\" needs a value"
+  11
 #+end_src
 
 A ~:shebang~ header takes any value, but [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlock][f:expandRootBlock]] puts it on the first
@@ -18148,6 +18183,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-header-bad-value>>
 <<t:0007-blocks-header-several-per-line>>
 <<t:0007-blocks-header-shebang-without-hash-bang>>
+<<t:0007-blocks-header-no-value>>
 <<t:0007-blocks-header-spaces>>
 <<t:0007-blocks-header-shebang-without-tangle>>
 <<t:0007-blocks-duplicate-tangle-paths-normalized>>
