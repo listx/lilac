@@ -666,11 +666,19 @@ cellParser = do
 detectInvalidIndentation :: OrgParser Cell
 detectInvalidIndentation = do
   _ <- MP.hidden $ onlySpaces
+  bullet <- MP.optional . MP.try . MP.lookAhead $ do
+    c <- MP.oneOf ['+', '*'] --
+    _ <- char ' '
+    pure c
   void
     $ MP.fancyFailure --
     . Set.singleton
     . MP.ErrorFail
-    $ "invalid indentation" --
+    $ case bullet of
+      Just '*' ->
+        "a heading cannot have spaces before its \"*\", and Lilac only takes \"-\" as the bullet of an unordered list"
+      Just c -> "Lilac only takes \"-\" as the bullet of an unordered list, not " <> show [c]
+      Nothing -> "invalid indentation" --
   pure $ CListItem [] --
 
 headingParser :: OrgParser Cell

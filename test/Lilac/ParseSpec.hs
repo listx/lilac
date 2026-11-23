@@ -2273,7 +2273,7 @@ spec = do
 
   shouldFailWithMessage
     "0008-indentation-headings"
-    "invalid indentation"
+    "a heading cannot have spaces before its \"*\", and Lilac only takes \"-\" as the bullet of an unordered list"
     1
 
   shouldFailWithMessage
@@ -2465,6 +2465,11 @@ spec = do
     "0009-lists-require-precise-indentation"
     "list item: invalid indentation"
     15
+
+  shouldFailWithMessage
+    "0009-lists-plus-bullet"
+    "Lilac only takes \"-\" as the bullet of an unordered list, not \"+\""
+    2
 
   shouldFailWithMessage
     "0009-ordered-lists-require-increment"

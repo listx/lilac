@@ -2112,11 +2112,19 @@ to see such indentation and fail the overall parser.
 detectInvalidIndentation :: OrgParser Cell
 detectInvalidIndentation = do
   _ <- MP.hidden $ onlySpaces
+  bullet <- MP.optional . MP.try . MP.lookAhead $ do
+    c <- MP.oneOf ['+', '*'] -- (ref:f:detectInvalidIndentation-bullet)
+    _ <- char ' '
+    pure c
   void
     $ MP.fancyFailure -- (ref:f:detectInvalidIndentation-MP.fancyFailure)
     . Set.singleton
     . MP.ErrorFail
-    $ "invalid indentation" -- (ref:f:detectInvalidIndentation-errorMsg)
+    $ case bullet of
+      Just '*' ->
+        "a heading cannot have spaces before its \"*\", and Lilac only takes \"-\" as the bullet of an unordered list"
+      Just c -> "Lilac only takes \"-\" as the bullet of an unordered list, not " <> show [c]
+      Nothing -> "invalid indentation" -- (ref:f:detectInvalidIndentation-errorMsg)
   pure $ CListItem [] -- (ref:f:detectInvalidIndentation-CListItem)
 #+end_src
 
@@ -2134,6 +2142,16 @@ failures. Note also that the ~pure $ CListItem []~
 [[(f:detectInvalidIndentation-MP.takeWhile1P)]] succeeds (the ~MP.fancyFailure~
 [[(f:detectInvalidIndentation-MP.fancyFailure)]] will not be executed if ~takeWhile1P~
 fails).
+
+Orgmode also takes ~+~ and ~*~ as the bullets of an unordered list, but Lilac only
+takes ~-~. An item with one of the others, as in ~  + foo~, is indentation that no
+other parser takes. So without a check, it would fail here with
+~invalid indentation~, which would send the author looking at the spaces in front
+of the bullet. So when the
+indentation is followed by such a bullet [[(f:detectInvalidIndentation-bullet)]], we
+say what is wrong with it instead. A ~*~ after spaces may also be a heading that
+was indented by mistake, so for it we say both. See [[ti:0009-lists-plus-bullet]]
+and [[ti:0008-indentation-headings]].
 
 The ~bracketBalance~ is set to 0 [[(f:cellParser-bracketBalance-reset)]] in
 [[f:cellParser]] after a cell is parsed, because we're not interested in cross-cell
@@ -9349,7 +9367,7 @@ text (see the [[id:c8616126-215d-49be-8874-c2aca7d93a54][discussion of prose tex
 #+begin_src haskell
 shouldFailWithMessage
   "0008-indentation-headings"
-  "invalid indentation"
+  "a heading cannot have spaces before its \"*\", and Lilac only takes \"-\" as the bullet of an unordered list"
   1
 #+end_src
 
@@ -14891,6 +14909,22 @@ shouldFailWithMessage
   15
 #+end_src
 
+Only ~-~ is a bullet of an unordered list (see [[f:detectInvalidIndentation]]).
+
+#+name: ti:0009-lists-plus-bullet
+#+header: :tangle test/Lilac/ParseSpec/0009-lists-plus-bullet
+#+begin_src org
+  + a
+#+end_src
+
+#+name: t:0009-lists-plus-bullet
+#+begin_src haskell
+shouldFailWithMessage
+  "0009-lists-plus-bullet"
+  "Lilac only takes \"-\" as the bullet of an unordered list, not \"+\""
+  2
+#+end_src
+
 List items must be separated by at least one blank line. In the test case below,
 there is no blank line before the ~1) b~, so it fails (see
 [[f:newlineAndIndentParser]]). Without this, we would read it as regular paragraph
@@ -18114,6 +18148,7 @@ Below are all of the individual test cases.
 <<t:0009-lists-cannot-be-mixed-on-their-own>>
 <<t:0009-lists-prohibited>>
 <<t:0009-lists-require-precise-indentation>>
+<<t:0009-lists-plus-bullet>>
 <<t:0009-ordered-lists-require-increment>>
 <<t:0009-ordered-lists-start-from-1>>
 <<t:0009-ordered-list-head-needs-parenthesis>>
