@@ -148,6 +148,7 @@ import Relude
     concatMap,
     elem,
     filter,
+    filterM,
     fmap,
     foldl',
     foldlM,
@@ -1325,26 +1326,23 @@ findBrokenLinks ::
   Map LinkOid GCI ->
   [(GPath, LinkOid)]
 findBrokenLinks pathObjs symbols =
-  foldl' getBrokenLink [] allExternalOids
-  where
-    getBrokenLink ::
-      [(GPath, LinkOid)] ->
-      (GPath, LinkOid) ->
-      [(GPath, LinkOid)]
-    getBrokenLink acc (gPath, linkOid) = case lookup linkOid symbols of
-      Just _ -> acc
-      Nothing -> (gPath, linkOid) : acc -- (ref:f:findBrokenLinks-add-broken-link)
-    allExternalOids :: [(GPath, LinkOid)]
-    allExternalOids =
-      foldl'
-        (\acc (gPath, obj) -> (zip (repeat gPath) obj.externalOids) <> acc)
-        []
-        pathObjs
+  Set.toList -- (ref:f:findBrokenLinks-sorted)
+    $ Set.fromList
+      [ (gPath, linkOid)
+      | (gPath, obj) <- pathObjs,
+        linkOid <- obj.externalOids,
+        not $ member linkOid symbols -- (ref:f:findBrokenLinks-add-broken-link)
+      ]
 #+end_src
 
 The key is to see if any of the links cannot be resolved by looking it up in the
 symbols map. If it's not there, then we mark it as broken
 [[(f:findBrokenLinks-add-broken-link)]].
+
+The broken links come sorted, and each only once [[(f:findBrokenLinks-sorted)]], as
+in the other errors of [[f:mkArchive]], such as those of [[f:findBrokenNowebLinks]].
+Otherwise they would come in reverse, so that a link to ~zzz~ would come before
+one to ~aaa~.
 
 *** Tests
 :PROPERTIES:
@@ -1437,12 +1435,12 @@ expectArchiveError
       $ T.intercalate
         "\n"
         [ "Found broken links:",
-          "  id:00000000-0000-0000-0000-00000000d010::term (test/Lilac/CompileSpec/0401-broken-links-prose-cells)",
-          "  id:00000000-0000-0000-0000-00000000d010::table-cell (test/Lilac/CompileSpec/0401-broken-links-prose-cells)",
-          "  id:00000000-0000-0000-0000-00000000d010::table-caption (test/Lilac/CompileSpec/0401-broken-links-prose-cells)",
-          "  id:00000000-0000-0000-0000-00000000d010::footnote (test/Lilac/CompileSpec/0401-broken-links-prose-cells)",
+          "  id:00000000-0000-0000-0000-00000000d010::definition (test/Lilac/CompileSpec/0401-broken-links-prose-cells)",
           "  id:00000000-0000-0000-0000-00000000d010::figure-caption (test/Lilac/CompileSpec/0401-broken-links-prose-cells)",
-          "  id:00000000-0000-0000-0000-00000000d010::definition (test/Lilac/CompileSpec/0401-broken-links-prose-cells)"
+          "  id:00000000-0000-0000-0000-00000000d010::footnote (test/Lilac/CompileSpec/0401-broken-links-prose-cells)",
+          "  id:00000000-0000-0000-0000-00000000d010::table-caption (test/Lilac/CompileSpec/0401-broken-links-prose-cells)",
+          "  id:00000000-0000-0000-0000-00000000d010::table-cell (test/Lilac/CompileSpec/0401-broken-links-prose-cells)",
+          "  id:00000000-0000-0000-0000-00000000d010::term (test/Lilac/CompileSpec/0401-broken-links-prose-cells)"
         ]
   )
 #+end_src
@@ -2066,21 +2064,20 @@ findBrokenFileLinks ::
   [(GPath, Object)] ->
   IO [(GPath, FilePath)]
 findBrokenFileLinks =
-  foldlM validateFilePath [] . fileLinks
+  filterM isBroken . Set.toList . Set.fromList . fileLinks -- (ref:f:findBrokenFileLinks-sorted)
   where
-    validateFilePath ::
-      [(GPath, FilePath)] ->
-      (GPath, FilePath) ->
-      IO [(GPath, FilePath)]
-    validateFilePath acc (objPath, filePath) = do
+    isBroken :: (GPath, FilePath) -> IO Bool
+    isBroken (objPath, filePath) = do
       objOsPath <- P.encodeUtf $ decodeGPath objPath
       let objDirOsPath = P.takeDirectory objOsPath
       osPath <- P.encodeUtf filePath
-      exists <- D.doesPathExist $ P.combine objDirOsPath osPath
-      if exists
-        then pure acc
-        else pure $ (objPath, filePath) : acc
+      not <$> D.doesPathExist (P.combine objDirOsPath osPath)
 #+end_src
+
+A path is listed once for each object that links to it, however many links
+there are, and the list is sorted [[(f:findBrokenFileLinks-sorted)]], as for
+[[f:findBrokenLinks]]. Otherwise we would list a path once for each link to it,
+from the last link to the first.
 
 [[f:fileLinks]] lists the paths of all ~file:~ links, with the object of each, in
 the order in which they come in each document.

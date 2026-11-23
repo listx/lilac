@@ -357,11 +357,13 @@ spec = around withProject $ do
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "."]
       readFileBS (dir </> "img" </> "a.svg") `shouldReturn` "<svg/>"
     it "fails for a file link to a path that doesn't exist" $ \dir -> do
-      writeFooOrg dir "See [[file:nowhere.txt]].\n"
+      writeFooOrg dir "See [[file:z.txt]], [[file:a.txt]], and [[file:z.txt]].\n"
       buildFoo dir
       (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
       exitCode `shouldBe` ExitFailure 1
-      toString output `shouldContain` "Found broken file paths"
+      toString output
+        `shouldContain` "Found broken file paths (from \"[[file:...]]\" links):\n  a.txt (foo.lobj)\n  z.txt (foo.lobj)\n"
+      T.count "z.txt" output `shouldBe` 1
     it "reads files that start with a byte order mark" $ \dir -> do
       let bom = "\xEF\xBB\xBF" :: ByteString
       conf <- readFileBS (dir </> "Lilac.toml")

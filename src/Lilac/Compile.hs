@@ -119,6 +119,7 @@ import Relude
     concatMap,
     elem,
     filter,
+    filterM,
     fmap,
     foldl',
     foldlM,
@@ -535,21 +536,13 @@ findBrokenLinks ::
   Map LinkOid GCI ->
   [(GPath, LinkOid)]
 findBrokenLinks pathObjs symbols =
-  foldl' getBrokenLink [] allExternalOids
-  where
-    getBrokenLink ::
-      [(GPath, LinkOid)] ->
-      (GPath, LinkOid) ->
-      [(GPath, LinkOid)]
-    getBrokenLink acc (gPath, linkOid) = case lookup linkOid symbols of
-      Just _ -> acc
-      Nothing -> (gPath, linkOid) : acc --
-    allExternalOids :: [(GPath, LinkOid)]
-    allExternalOids =
-      foldl'
-        (\acc (gPath, obj) -> (zip (repeat gPath) obj.externalOids) <> acc)
-        []
-        pathObjs
+  Set.toList --
+    $ Set.fromList
+      [ (gPath, linkOid)
+      | (gPath, obj) <- pathObjs,
+        linkOid <- obj.externalOids,
+        not $ member linkOid symbols --
+      ]
 
 findNowebLinksToNonBlocks ::
   [(GPath, Object)] ->
@@ -680,20 +673,14 @@ findBrokenFileLinks ::
   [(GPath, Object)] ->
   IO [(GPath, FilePath)]
 findBrokenFileLinks =
-  foldlM validateFilePath [] . fileLinks
+  filterM isBroken . Set.toList . Set.fromList . fileLinks --
   where
-    validateFilePath ::
-      [(GPath, FilePath)] ->
-      (GPath, FilePath) ->
-      IO [(GPath, FilePath)]
-    validateFilePath acc (objPath, filePath) = do
+    isBroken :: (GPath, FilePath) -> IO Bool
+    isBroken (objPath, filePath) = do
       objOsPath <- P.encodeUtf $ decodeGPath objPath
       let objDirOsPath = P.takeDirectory objOsPath
       osPath <- P.encodeUtf filePath
-      exists <- D.doesPathExist $ P.combine objDirOsPath osPath
-      if exists
-        then pure acc
-        else pure $ (objPath, filePath) : acc
+      not <$> D.doesPathExist (P.combine objDirOsPath osPath)
 
 fileLinks :: [(GPath, Object)] -> [(GPath, FilePath)]
 fileLinks pathObjs =
