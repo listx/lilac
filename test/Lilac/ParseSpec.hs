@@ -2090,6 +2090,16 @@ spec = do
     31
 
   shouldFailWithMessage
+    "0007-keywords-before-paragraph"
+    "this comes after a \"#+name:\" line, but only a block, table, figure, or equation can come after one; the keywords of the document itself, such as \"#+title:\", go at its top"
+    57
+
+  shouldFailWithMessage
+    "0007-keywords-at-end"
+    "the document ends after a \"#+title:\" line, but only a block, table, figure, or equation can come after one; the keywords of the document itself, such as \"#+title:\", go at its top"
+    30
+
+  shouldFailWithMessage
     "0007-blocks-never-closed"
     "a \"#+begin_src\" block that starts here is never closed: no line after it is \"#+end_src\""
     0

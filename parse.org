@@ -1144,6 +1144,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:blockMetaEntryParser>>
 <<blockHeaderKeys>>
 <<f:failIfBlockHeadersWithoutBlock>>
+<<f:failIfKeywordsWithoutCell>>
 <<f:failIfBlockInsideListItem>>
 <<f:assertUniqueTanglePath>>
 <<f:normaliseTanglePath>>
@@ -2089,6 +2090,7 @@ cellParser = do
           failIfBlockHeadersWithoutBlock,
           toggle False False True $ resetIndent figureParser,
           toggle False False True $ resetIndent tableParser,
+          failIfKeywordsWithoutCell,
           toggle False False True $ resetIndent mathFragmentStandaloneParser,
           toggle True False True $ resetIndent footnoteDefinitionParser,
           toggle False False True $ resetIndent bibliographyLocationParser,
@@ -11799,6 +11801,81 @@ shouldFailWithMessage
   31
 #+end_src
 
+Other keywords, such as ~#+name:~ and ~#+caption:~, belong to the block, table,
+figure, or equation right below them. Before anything else, such as a paragraph
+or a heading (which can have a name in Orgmode), or at the end of the document,
+they would otherwise fail with ~unexpected~ and a list of everything that a cell
+can start with, such as ~expecting "#+", "#+begin_", "#+header: :", [...] or '|'~.
+A keyword of the document, such as ~#+title:~, that is put below the body would
+get the same message. So [[f:cellParser]] tries [[f:failIfKeywordsWithoutCell]] after the other
+cells that can have keywords, just before standalone math.
+
+It only does something if the keywords can be read, and no math comes after
+them [[(f:failIfKeywordsWithoutCell-lookAhead)]]. We leave a mistake in a keyword
+itself, such as a ~#+setupfile:~ or a ~#+name:~ that is given twice, to
+[[f:mathFragmentStandaloneParser]], which reads the keywords last, and reports it.
+Then we read the keywords for real with [[f:metaParser]]
+[[(f:failIfKeywordsWithoutCell-metaParser)]], so that [[f:cellParser]] reports our
+error instead of trying its other parsers. We fail at what comes after them
+[[(f:failIfKeywordsWithoutCell-fail)]]. We can't point back at the keyword. The
+parsers that [[f:cellParser]] tried before this one looked past the keywords too,
+and Megaparsec keeps the error that is furthest into the input. At the same
+offset, an error from ~fail~ wins over theirs. See
+[[ti:0007-keywords-before-paragraph]] and [[ti:0007-keywords-at-end]].
+
+#+name: f:failIfKeywordsWithoutCell
+#+begin_src haskell
+failIfKeywordsWithoutCell :: OrgParser Cell
+failIfKeywordsWithoutCell = do
+  (key, _) <- MP.try . MP.lookAhead $ do
+    keyAndValue <- lexeme metaEntryParser
+    _ <- metaParser -- (ref:f:failIfKeywordsWithoutCell-lookAhead)
+    MP.notFollowedBy $ string "\\[" <|> string "\\begin{equation}"
+    pure keyAndValue
+  _ <- metaParser -- (ref:f:failIfKeywordsWithoutCell-metaParser)
+  atEnd <- MP.atEnd
+  fail -- (ref:f:failIfKeywordsWithoutCell-fail)
+    $ (if atEnd then "the document ends" else "this comes")
+    <> " after a "
+    <> show ("#+" <> key <> ":")
+    <> " line, but only a block, table, figure, or equation can come after one;"
+    <> " the keywords of the document itself, such as \"#+title:\", go at its top"
+#+end_src
+
+#+name: ti:0007-keywords-before-paragraph
+#+header: :tangle test/Lilac/ParseSpec/0007-keywords-before-paragraph
+#+begin_src org
+Some prose.
+
+,#+name: a paragraph
+,#+caption: A paragraph.
+More prose.
+#+end_src
+
+#+name: t:0007-keywords-before-paragraph
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-keywords-before-paragraph"
+  "this comes after a \"#+name:\" line, but only a block, table, figure, or equation can come after one; the keywords of the document itself, such as \"#+title:\", go at its top"
+  57
+#+end_src
+
+#+name: ti:0007-keywords-at-end
+#+header: :tangle test/Lilac/ParseSpec/0007-keywords-at-end
+#+begin_src org
+Some prose.
+
+,#+title: A title
+#+end_src
+
+#+name: t:0007-keywords-at-end
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-keywords-at-end"
+  "the document ends after a \"#+title:\" line, but only a block, table, figure, or equation can come after one; the keywords of the document itself, such as \"#+title:\", go at its top"
+  30
+#+end_src
+
 The call to [[f:firstParentOid]] [[(f:blockParser-firstParentOid)]] gets the first
 available [[newtype:OID]] we can find, going up the ~headingOidStack~ in
 [[data:OrgParserState]].
@@ -18334,6 +18411,8 @@ Below are all of the individual test cases.
 <<t:0007-blocks-duplicate-tangle-paths>>
 <<t:0007-blocks-duplicate-tangle-paths-anonymous>>
 <<t:0007-blocks-headers-without-block>>
+<<t:0007-keywords-before-paragraph>>
+<<t:0007-keywords-at-end>>
 <<t:0007-blocks-never-closed>>
 <<t:0010-standalone-math-never-closed>>
 <<t:0010-latex-environment-in-prose>>

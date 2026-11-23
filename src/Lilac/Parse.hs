@@ -638,6 +638,7 @@ cellParser = do
           failIfBlockHeadersWithoutBlock,
           toggle False False True $ resetIndent figureParser,
           toggle False False True $ resetIndent tableParser,
+          failIfKeywordsWithoutCell,
           toggle False False True $ resetIndent mathFragmentStandaloneParser,
           toggle True False True $ resetIndent footnoteDefinitionParser,
           toggle False False True $ resetIndent bibliographyLocationParser,
@@ -1702,6 +1703,22 @@ failIfBlockHeadersWithoutBlock = do
   _ <- metaParser
   _ <- MP.some $ lexeme blockMetaEntryParser --
   fail "the \"#+header:\" lines must be followed by a block (\"#+begin_...\")"
+
+failIfKeywordsWithoutCell :: OrgParser Cell
+failIfKeywordsWithoutCell = do
+  (key, _) <- MP.try . MP.lookAhead $ do
+    keyAndValue <- lexeme metaEntryParser
+    _ <- metaParser --
+    MP.notFollowedBy $ string "\\[" <|> string "\\begin{equation}"
+    pure keyAndValue
+  _ <- metaParser --
+  atEnd <- MP.atEnd
+  fail --
+    $ (if atEnd then "the document ends" else "this comes")
+    <> " after a "
+    <> show ("#+" <> key <> ":")
+    <> " line, but only a block, table, figure, or equation can come after one;"
+    <> " the keywords of the document itself, such as \"#+title:\", go at its top"
 
 failIfBlockInsideListItem :: OrgParser Cell
 failIfBlockInsideListItem = do
