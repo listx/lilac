@@ -276,9 +276,12 @@ math]]. A twelfth audit, of building a project over time, came next. Its finding
 are under [[id:89869027-0dd8-4098-9bc0-4ba9c57f385a][Audit of building a project over time]]. A thirteenth audit, of unusual
 text and file names, came next. Its findings are under
 [[id:76d453e3-df71-43c0-821d-76b37de4879e][Audit of unusual text and file names]]. A fourteenth audit, of ~lilac serve~, came
-next. Its findings are under [[id:ab9bbb55-16e2-4a5e-9be3-836210619073][Audit of lilac serve]]. A fifteenth audit, of what
-Lilac says against what it does, came last. Its findings are under
-[[id:97f004b0-9c3c-4e27-90fc-731e73f29a9b][Audit of what Lilac says against what it does]], at the end of this section.
+next; its findings are under [[id:ab9bbb55-16e2-4a5e-9be3-836210619073][Audit of lilac serve]]. A fifteenth audit, of what
+Lilac says against what it does, came next. Its findings are under
+[[id:97f004b0-9c3c-4e27-90fc-731e73f29a9b][Audit of what Lilac says against what it does]]. A sixteenth audit, of the edges
+of the syntax and of the subcommands, came last. Its findings are under
+[[id:b1b6985a-bea6-4352-beac-004688c8877a][Audit of the edges of the syntax and of the subcommands]], at the end of this
+section.
 
 ** Wrong output
 
@@ -1607,3 +1610,144 @@ backslash.
 ~unexpected newline~ and ~expecting (block meta) keyword letter or space~, as
 though the name of the header were not finished. Say that the header needs a
 value.
+
+** Audit of the edges of the syntax and of the subcommands
+:PROPERTIES:
+:ID:       b1b6985a-bea6-4352-beac-004688c8877a
+:END:
+
+We did this audit on 2026-11-23, after we fixed all of the items above.
+~make tangle~, ~make test~ (425 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It tried each kind of line that the parser reads with the small mistakes that
+an author makes by hand, such as spaces at the end of a line, a keyword in the
+wrong place, or one given twice, and each subcommand with inputs that are
+missing, of the wrong kind, or in the way of its output. Much of it already
+holds. Mistakes in block types, list numbering, the depth of lists and
+headings, duplicate names and line labels, Noweb references that are missing or
+form a cycle, and tangle paths that are not unique or that name a directory all
+fail with a clear message. We reproduced every item below with a ~lilac~ built
+from the commit that fixed the last of the items above.
+The items come roughly in order of severity.
+
+*** TODO init: leave the site and the other generated files alone
+
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]] says that it "cannot destroy anything", because it fails before
+writing anything if one of the files that it writes is already there. But it
+only checks the files that it writes itself, and not those that the bootstrap
+writes after it: ~index.lobj~, ~hello-world.larc~, and the site. In a directory
+that already has a ~site~, ~lilac init~ overwrote ~site/index.html~ and deleted
+~site/vendor~ (with the ~rm -rf~ of the ~weave~ rule of the Makefile), and
+reported success. Check these paths too.
+
+*** TODO init: say why the first build failed, without a backtrace
+
+The prose of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]] says that it leaves out ~make lint~ because a
+failing ~make~ would end ~lilac init~ with an error and a backtrace. But ~make~
+can still fail in ~tangle~ or ~weave~, because the Makefile compiles every Org
+file of the project, and not only the new ~index.org~. In a directory with an
+Org file that doesn't compile, ~lilac init~ ended with ~Received ExitFailure 2
+when running~, the whole ~make~ command line, and a backtrace. Fail with a
+message that says that the files were written, and that ~make~ failed.
+
+*** TODO archive, compile: say why the output can't be written
+
+~lilac archive a.lobj --out-file nodir/a.larc~ ended with ~withBinaryFile: does
+not exist~ and a Haskell backtrace. ~lilac archive~ and ~lilac compile~ write their
+JSON with ~encodeFile~, while every other subcommand writes with
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFileRobustly][f:writeFileRobustly]], which makes the missing directories and names the file
+in its error. Write objects and archives the same way.
+
+*** TODO archive: fail for a tangle path that another one puts a file in
+
+A document can tangle both ~x~ and ~x/y~. Both compile and archive, and then ~lilac
+tangle~ writes ~x~, and fails for ~x/y~ with ~could not write "out/x/y": out/x:
+createDirectory: already exists~. So it fails halfway, after writing some of the
+files, which [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]] tries not to do. Also, the message doesn't say
+which blocks are in the way of each other. Fail in ~lilac archive~ for a tangle path
+that is the directory of another one, as for a tangle path that is not unique.
+
+*** TODO parse: allow spaces at the end of the lines that start and end things
+
+Spaces and tabs at the end of a line are invisible in most editors, and Orgmode
+ignores them. Lilac ignores them at the end of a ~#+begin_src~ line and of
+keyword lines, but on other lines they make the document fail, and the message
+doesn't say why:
+
+  - ~#+end_src  ~ fails with ~never closed: no line after it is "#+end_src"~.
+
+  - ~#+begin_note  ~ and ~#+begin_comment  ~ fail with ~expecting
+    "#+lilac_maxHeadingLevel: ", "#+lilac_maxListLevel: ", or end of input~.
+
+  - ~\end{equation}  ~ and ~\]  ~ fail with ~invalid indentation~.
+
+  - ~|---|  ~ fails with ~expecting newline or table line characters~.
+
+  - The link of a figure fails with ~expecting "<newline><newline>" or newline~.
+
+Ignore spaces and tabs at the end of these lines too.
+
+*** TODO parse: leave the spaces at the end of a heading out of it
+
+We weave ~* Foo  ~ as ~Foo~ with a space after it, and its link anchor is
+~h-1-Foo-~, with a ~-~ at the end for the spaces. Another heading ~* Foo~ in the
+same place gets ~h-1-Foo~, so a link copied from one doesn't fit the other.
+Trim the spaces at the end of the text of a heading, as for keywords.
+
+*** TODO parse: fail for a repeated ~#+title:~, ~#+language:~, or ~#+cite_export:~
+
+A cell can only have one value for each key, and [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfRepeatedKey][f:failIfRepeatedKey]] fails for a
+second ~#+name:~ or ~#+caption:~ of the same cell. But for the document itself, the
+last ~#+title:~ wins without a word, and so does the last ~#+language:~ and
+~#+cite_export:~. Orgmode joins the lines of a repeated ~#+title:~ into one
+title, so a document with two of them gets a different title in Orgmode than in
+Lilac. Fail for a second line of the keywords that Lilac reads, as for cells.
+
+*** TODO parse: point the errors about footnotes at the footnote
+
+~broken footnote links: "1"~ and ~unused footnote definitions: "1"~ point at the
+end of the document, so the author has to search for the footnote, which may be
+far above. Point at the first reference that has no definition, or at the
+definition that nothing refers to.
+
+*** TODO parse: say what a keyword in the body has to come before
+
+A ~#+name:~ (or ~#+caption:~, or any other keyword) in the body of a document has
+to come right before a block, table, figure, or equation. Before a paragraph or
+a heading (which Orgmode allows to have a name), or at the end of the document,
+it fails with ~unexpected~ and a list of what may start a cell, such as
+~expecting "#+", "#+begin_", "#+header: :", [...] or '|'~. That doesn't say what is
+wrong. The same message comes for a ~#+title:~ that is put below the body. Say
+what the keyword has to come before.
+
+*** TODO parse: say that a keyword or a heading needs text
+
+~#+title:~ with nothing after it fails with ~unexpected ":<newline>"~ and
+~expecting (doc meta) keyword letter or (doc meta) separator~, as though the
+name of the keyword were not finished. A ~*~ and a space with nothing after them
+fail with a list of everything that prose may start with. Say that the keyword
+needs a value, and that the heading needs text.
+
+*** TODO parse: say what is wrong with the bullet of a list item
+
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that an ordered list takes ~1)~ and not ~1.~, and that a
+single space comes after the bullet. But ~  1. foo~ fails with ~expecting ')' or
+ordered list number~, and ~  -  foo~ fails with ~unexpected space~ alone. Say that
+Lilac only takes ~1)~, and that only one space comes after the bullet.
+
+*** TODO archive, compile: say that a file is of the wrong kind
+
+~lilac weave~ and ~lilac tangle~ say so when they are given an object instead of an
+archive. But ~lilac archive a.org~ fails with ~could not decode~ and the error of
+the JSON parser, and adds ~If it was made by another version of Lilac, make it
+again~, which doesn't help for an Org file. ~lilac compile a.lobj~ fails with
+~required document ID property not found~ under a line of JSON. Say that an Org
+file has to be compiled first, and that ~lilac compile~ takes Org files and not
+objects or archives.
+
+*** TODO cli: start the error about the project configuration in lowercase
+
+Every other error of Lilac starts in lowercase, as in ~could not read~ and
+~could not parse the bibliography~, except for ~Could not parse project
+configuration~. Start it in lowercase too, with the same wording as the others.
