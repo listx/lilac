@@ -1003,7 +1003,7 @@ mkArchive pathObjs = do
         <> ">>"
     showDuplicateTanglePaths :: (Text, [GPath]) -> String
     showDuplicateTanglePaths (tanglePath, gPaths) =
-      "  " <> (T.unpack tanglePath) <> " (" <> (show $ map decodeGPath gPaths) <> ")"
+      "  " <> T.unpack tanglePath <> " (" <> showGPaths gPaths <> ")"
     showTanglePathAsDirectory :: ((Text, GPath), (Text, GPath)) -> String
     showTanglePathAsDirectory ((filePath, fileGPath), (insidePath, insideGPath)) =
       "  "
@@ -1017,7 +1017,9 @@ mkArchive pathObjs = do
         <> ")"
     showDuplicateOids :: (OID, [GPath]) -> String
     showDuplicateOids (oid, gPaths) =
-      "  " <> show oid <> " (" <> (show $ map decodeGPath gPaths) <> ")"
+      "  " <> show oid <> " (" <> showGPaths gPaths <> ")"
+    showGPaths :: [GPath] -> String
+    showGPaths = intercalate ", " . map decodeGPath -- (ref:f:mkArchive-showGPaths)
     showMisplacedBibliography :: (GPath, Int) -> String
     showMisplacedBibliography (gPath, 0) =
       "  " <> decodeGPath gPath <> ": has citations, but no such line"
@@ -2952,6 +2954,11 @@ We already check for duplicate tangle paths with [[id:93c446fb-47f7-4eb0-b175-35
 that only works within a single Org file. We need to also detect them across
 multiple files. That's what [[f:findDuplicateTanglePaths]] does.
 
+The error names the objects of each tangle path in parentheses, separated by
+commas [[(f:mkArchive-showGPaths)]], as the other errors of [[f:mkArchive]] name an
+object. The errors for duplicate OIDs do the same. Otherwise we would print the
+objects as a Haskell list, as in ~(["a.lobj","b.lobj"])~.
+
 #+name: f:findDuplicateTanglePaths
 #+begin_src haskell
 findDuplicateTanglePaths :: [(GPath, Object)] -> [(Text, [GPath])]
@@ -3012,7 +3019,7 @@ expectArchiveError
       $ T.intercalate
         "\n"
         [ "Found duplicate tangle paths:",
-          "  foo/bar ([\"test/Lilac/CompileSpec/0007-blocks-duplicate-tangle-paths-across-objs-a\",\"test/Lilac/CompileSpec/0007-blocks-duplicate-tangle-paths-across-objs-b\"])"
+          "  foo/bar (test/Lilac/CompileSpec/0007-blocks-duplicate-tangle-paths-across-objs-a, test/Lilac/CompileSpec/0007-blocks-duplicate-tangle-paths-across-objs-b)"
         ]
   )
 #+end_src
@@ -3160,7 +3167,7 @@ expectArchiveError
       $ T.intercalate
         "\n"
         [ "Found duplicate OIDs:",
-          "  00000000-0000-0000-0000-00000000d040 ([\"test/Lilac/CompileSpec/0404-duplicate-doc-oids-a\",\"test/Lilac/CompileSpec/0404-duplicate-doc-oids-b\"])"
+          "  00000000-0000-0000-0000-00000000d040 (test/Lilac/CompileSpec/0404-duplicate-doc-oids-a, test/Lilac/CompileSpec/0404-duplicate-doc-oids-b)"
         ]
   )
 #+end_src
@@ -3193,7 +3200,7 @@ expectArchiveError
       $ T.intercalate
         "\n"
         [ "Found duplicate OIDs:",
-          "  00000000-0000-0000-0000-00000000d042 ([\"test/Lilac/CompileSpec/0404-duplicate-heading-oids\",\"test/Lilac/CompileSpec/0404-duplicate-heading-oids\"])"
+          "  00000000-0000-0000-0000-00000000d042 (test/Lilac/CompileSpec/0404-duplicate-heading-oids, test/Lilac/CompileSpec/0404-duplicate-heading-oids)"
         ]
   )
 #+end_src

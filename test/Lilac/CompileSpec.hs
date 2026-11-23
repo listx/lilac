@@ -229,7 +229,7 @@ spec = do
         $ T.intercalate
           "\n"
           [ "Found duplicate tangle paths:",
-            "  foo/bar ([\"test/Lilac/CompileSpec/0007-blocks-duplicate-tangle-paths-across-objs-a\",\"test/Lilac/CompileSpec/0007-blocks-duplicate-tangle-paths-across-objs-b\"])"
+            "  foo/bar (test/Lilac/CompileSpec/0007-blocks-duplicate-tangle-paths-across-objs-a, test/Lilac/CompileSpec/0007-blocks-duplicate-tangle-paths-across-objs-b)"
           ]
     )
 
@@ -251,7 +251,7 @@ spec = do
         $ T.intercalate
           "\n"
           [ "Found duplicate OIDs:",
-            "  00000000-0000-0000-0000-00000000d040 ([\"test/Lilac/CompileSpec/0404-duplicate-doc-oids-a\",\"test/Lilac/CompileSpec/0404-duplicate-doc-oids-b\"])"
+            "  00000000-0000-0000-0000-00000000d040 (test/Lilac/CompileSpec/0404-duplicate-doc-oids-a, test/Lilac/CompileSpec/0404-duplicate-doc-oids-b)"
           ]
     )
 
@@ -261,7 +261,7 @@ spec = do
         $ T.intercalate
           "\n"
           [ "Found duplicate OIDs:",
-            "  00000000-0000-0000-0000-00000000d042 ([\"test/Lilac/CompileSpec/0404-duplicate-heading-oids\",\"test/Lilac/CompileSpec/0404-duplicate-heading-oids\"])"
+            "  00000000-0000-0000-0000-00000000d042 (test/Lilac/CompileSpec/0404-duplicate-heading-oids, test/Lilac/CompileSpec/0404-duplicate-heading-oids)"
           ]
     )
 

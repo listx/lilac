@@ -407,7 +407,7 @@ mkArchive pathObjs = do
         <> ">>"
     showDuplicateTanglePaths :: (Text, [GPath]) -> String
     showDuplicateTanglePaths (tanglePath, gPaths) =
-      "  " <> (T.unpack tanglePath) <> " (" <> (show $ map decodeGPath gPaths) <> ")"
+      "  " <> T.unpack tanglePath <> " (" <> showGPaths gPaths <> ")"
     showTanglePathAsDirectory :: ((Text, GPath), (Text, GPath)) -> String
     showTanglePathAsDirectory ((filePath, fileGPath), (insidePath, insideGPath)) =
       "  "
@@ -421,7 +421,9 @@ mkArchive pathObjs = do
         <> ")"
     showDuplicateOids :: (OID, [GPath]) -> String
     showDuplicateOids (oid, gPaths) =
-      "  " <> show oid <> " (" <> (show $ map decodeGPath gPaths) <> ")"
+      "  " <> show oid <> " (" <> showGPaths gPaths <> ")"
+    showGPaths :: [GPath] -> String
+    showGPaths = intercalate ", " . map decodeGPath --
     showMisplacedBibliography :: (GPath, Int) -> String
     showMisplacedBibliography (gPath, 0) =
       "  " <> decodeGPath gPath <> ": has citations, but no such line"
