@@ -3020,6 +3020,7 @@ module Lilac.Util
 where
 
 import Control.Exception (catch)
+import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Relude
   ( Bool (True),
@@ -3029,11 +3030,13 @@ import Relude
     IO,
     Maybe (Just, Nothing),
     Text,
+    fromMaybe,
     otherwise,
     pure,
     show,
     when,
     ($),
+    (.),
     (/=),
     (<$>),
     (<>),
@@ -3074,6 +3077,14 @@ All of our inputs are text in UTF-8, so we decode the bytes of the file with
 them instead. That would end the program with a Haskell backtrace, and without
 the name of the file.
 
+We also drop a byte order mark at the start of the file
+[[(f:readFileOrDie-bom)]], which some editors on Windows still write in front of
+UTF-8. Nothing that Lilac reads gives it a meaning, but the parsers of TOML,
+JSON, and XML would each fail at it, without saying what it is. An example is
+~1:1: lexical error: unexpected '\65279'~ for ~Lilac.toml~. For an Org file, we
+also drop it in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:normalizeInput][f:normalizeInput]], because we can also parse an Org file
+without reading it from a file.
+
 #+name: f:readFileOrDie
 #+begin_src haskell
 readFileOrDie :: OsPath -> IO Text
@@ -3082,7 +3093,7 @@ readFileOrDie path = do
   case TE.decodeUtf8' bytes of -- (ref:f:readFileOrDie-decodeUtf8)
     Left err ->
       die $ "could not read " <> show path <> ": it is not valid UTF-8 (" <> show err <> ")"
-    Right text -> pure text
+    Right text -> pure . fromMaybe text $ T.stripPrefix "\xFEFF" text -- (ref:f:readFileOrDie-bom)
   where
     readHandler :: IOError -> IO ByteString
     readHandler e = die $ "could not read " <> show path <> ": " <> show e
@@ -3187,6 +3198,7 @@ module Lilac.CliSpec (spec) where
 import Data.Text qualified as T
 import Relude
   ( Bool (False, True),
+    ByteString,
     FilePath,
     IO,
     String,
@@ -3588,6 +3600,22 @@ describe "lilac weave" $ do
     (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "Found broken file paths"
+  it "reads files that start with a byte order mark" $ \dir -> do
+    let bom = "\xEF\xBB\xBF" :: ByteString
+    conf <- readFileBS (dir </> "Lilac.toml")
+    writeFileBS (dir </> "Lilac.toml") $ bom <> conf
+    csl <- readFileBS "csl-styles/ieee.csl"
+    writeFileBS (dir </> "ieee.csl") $ bom <> csl
+    writeFileBS (dir </> "bib.json")
+      $ bom
+      <> "[{\"id\": \"a\", \"type\": \"book\", \"title\": \"A Book\"}]"
+    writeFileText (dir </> "foo.org")
+      $ ":PROPERTIES:\n:ID:       5f0c3a8e-7d1b-4c2a-9e6f-0a1b2c3d4e5f\n:END:\n#+title: Foo\n"
+      <> "#+bibliography: bib.json\n#+cite_export: csl ieee.csl\n\nSee [cite:@a].\n\n#+print_bibliography:\n"
+    buildFoo dir
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+    foo <- readFileBS (dir </> "out" </> "foo.html")
+    (decodeUtf8 foo :: String) `shouldContain` "A Book"
   it "says what is wrong with a bibliography or a style" $ \dir -> do
     writeFileText (dir </> "bad.json") "[{\"id\": \"a\""
     writeFileText (dir </> "bad.csl") "<style><info>"

@@ -8,6 +8,7 @@ module Lilac.Util
 where
 
 import Control.Exception (catch)
+import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Relude
   ( Bool (True),
@@ -17,11 +18,13 @@ import Relude
     IO,
     Maybe (Just, Nothing),
     Text,
+    fromMaybe,
     otherwise,
     pure,
     show,
     when,
     ($),
+    (.),
     (/=),
     (<$>),
     (<>),
@@ -45,7 +48,7 @@ readFileOrDie path = do
   case TE.decodeUtf8' bytes of --
     Left err ->
       die $ "could not read " <> show path <> ": it is not valid UTF-8 (" <> show err <> ")"
-    Right text -> pure text
+    Right text -> pure . fromMaybe text $ T.stripPrefix "\xFEFF" text --
   where
     readHandler :: IOError -> IO ByteString
     readHandler e = die $ "could not read " <> show path <> ": " <> show e

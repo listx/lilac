@@ -3,6 +3,7 @@ module Lilac.CliSpec (spec) where
 import Data.Text qualified as T
 import Relude
   ( Bool (False, True),
+    ByteString,
     FilePath,
     IO,
     String,
@@ -253,6 +254,22 @@ spec = around withProject $ do
       (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "Found broken file paths"
+    it "reads files that start with a byte order mark" $ \dir -> do
+      let bom = "\xEF\xBB\xBF" :: ByteString
+      conf <- readFileBS (dir </> "Lilac.toml")
+      writeFileBS (dir </> "Lilac.toml") $ bom <> conf
+      csl <- readFileBS "csl-styles/ieee.csl"
+      writeFileBS (dir </> "ieee.csl") $ bom <> csl
+      writeFileBS (dir </> "bib.json")
+        $ bom
+        <> "[{\"id\": \"a\", \"type\": \"book\", \"title\": \"A Book\"}]"
+      writeFileText (dir </> "foo.org")
+        $ ":PROPERTIES:\n:ID:       5f0c3a8e-7d1b-4c2a-9e6f-0a1b2c3d4e5f\n:END:\n#+title: Foo\n"
+        <> "#+bibliography: bib.json\n#+cite_export: csl ieee.csl\n\nSee [cite:@a].\n\n#+print_bibliography:\n"
+      buildFoo dir
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      foo <- readFileBS (dir </> "out" </> "foo.html")
+      (decodeUtf8 foo :: String) `shouldContain` "A Book"
     it "says what is wrong with a bibliography or a style" $ \dir -> do
       writeFileText (dir </> "bad.json") "[{\"id\": \"a\""
       writeFileText (dir </> "bad.csl") "<style><info>"
