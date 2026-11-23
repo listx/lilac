@@ -133,6 +133,16 @@ spec = do
           ]
     )
 
+  expectArchiveError
+    ["0401-broken-links-orgmode-link-type"]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found broken links:",
+            "  id:00000000-0000-0000-0000-00000000d022::doi:10.1093/comjnl/27.2.97 (test/Lilac/CompileSpec/0401-broken-links-orgmode-link-type): \"doi:\" is a type of link in Orgmode, which Lilac doesn't support, so this is taken as the name of a cell"
+          ]
+    )
+
   expectArchiveOk
     ["0401-broken-links-paragraph-ok"]
 

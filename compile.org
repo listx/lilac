@@ -984,9 +984,41 @@ mkArchive pathObjs = do
         <> " ("
         <> (decodeGPath gPath)
         <> ")"
-        <> if hasUnknownId symbols link
-          then ": no document or heading has this ID"
-          else ""
+        <> if
+          | hasUnknownId symbols link -> ": no document or heading has this ID"
+          | Just linkType <- orgmodeLinkType link -> -- (ref:f:mkArchive-orgmodeLinkType)
+              ": \""
+                <> T.unpack linkType
+                <> ":\" is a type of link in Orgmode, which Lilac doesn't support, so this is taken as the name of a cell"
+          | otherwise -> ""
+    orgmodeLinkType :: LinkOid -> Maybe Text
+    orgmodeLinkType link =
+      case T.breakOn ":" link.name of
+        (linkType, rest)
+          | not (T.null rest),
+            linkType `elem` orgmodeLinkTypes ->
+              Just linkType
+        _ -> Nothing
+    orgmodeLinkTypes :: [Text]
+    orgmodeLinkTypes =
+      [ "attachment",
+        "bbdb",
+        "bibtex",
+        "docview",
+        "doi",
+        "elisp",
+        "eww",
+        "file+emacs",
+        "file+sys",
+        "gnus",
+        "help",
+        "info",
+        "irc",
+        "mhe",
+        "news",
+        "rmail",
+        "shell"
+      ]
     hasUnknownId :: Map LinkOid GCI -> LinkOid -> Bool
     hasUnknownId symbols link =
       isNothing $ lookup (LinkOid {oid = link.oid, name = ""}) symbols
@@ -1058,6 +1090,37 @@ given to ~lilac archive~. An example is a document in a directory that the
 The ID alone doesn't tell the user which file that is. So we mark these links,
 and end the message with what to do about them [[(f:mkArchive-unknown-id-hint)]]. See
 [[t:0401-broken-links-unknown-id]].
+
+Orgmode also has types of links that Lilac doesn't know, such as ~doi:~, ~elisp:~,
+~shell:~, and ~info:~ (in Orgmode 9.7 with its default modules). Lilac reads
+~[[doi:10.1/x]]~ as a link to a cell named ~doi:10.1/x~, because a name may look
+like that, as ~f:foo~ does. So the parser can't fail for it. But when no cell has
+that name, the error says what the start of the name is in Orgmode
+[[(f:mkArchive-orgmodeLinkType)]]. If it only named the link, the user would look
+for a missing cell. See [[t:0401-broken-links-orgmode-link-type]].
+
+#+name: ti:0401-broken-links-orgmode-link-type
+#+header: :tangle test/Lilac/CompileSpec/0401-broken-links-orgmode-link-type
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d022
+:END:
+
+See [[doi:10.1093/comjnl/27.2.97][the paper]].
+#+end_src
+
+#+name: t:0401-broken-links-orgmode-link-type
+#+begin_src haskell
+expectArchiveError
+  ["0401-broken-links-orgmode-link-type"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found broken links:",
+          "  id:00000000-0000-0000-0000-00000000d022::doi:10.1093/comjnl/27.2.97 (test/Lilac/CompileSpec/0401-broken-links-orgmode-link-type): \"doi:\" is a type of link in Orgmode, which Lilac doesn't support, so this is taken as the name of a cell"
+        ]
+  )
+#+end_src
 A Noweb link must also lead to a block, and not to some other kind of cell
 [[(f:mkArchive-nowebLinksToNonBlocks)]] (see [[f:findNowebLinksToNonBlocks]]). This
 check gets all objects, because it works with the same offsets as the symbols,
@@ -4968,6 +5031,7 @@ Below are all of the individual test cases.
 <<t:0401-broken-links-prose-cells>>
 <<t:0401-broken-links-paragraph>>
 <<t:0401-broken-links-unknown-id>>
+<<t:0401-broken-links-orgmode-link-type>>
 <<t:0401-broken-links-paragraph-ok>>
 <<t:0401-broken-links-rich-block-ok>>
 <<t:0401-broken-links-line-label>>

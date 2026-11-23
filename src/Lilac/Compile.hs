@@ -386,9 +386,41 @@ mkArchive pathObjs = do
         <> " ("
         <> (decodeGPath gPath)
         <> ")"
-        <> if hasUnknownId symbols link
-          then ": no document or heading has this ID"
-          else ""
+        <> if
+          | hasUnknownId symbols link -> ": no document or heading has this ID"
+          | Just linkType <- orgmodeLinkType link -> --
+              ": \""
+                <> T.unpack linkType
+                <> ":\" is a type of link in Orgmode, which Lilac doesn't support, so this is taken as the name of a cell"
+          | otherwise -> ""
+    orgmodeLinkType :: LinkOid -> Maybe Text
+    orgmodeLinkType link =
+      case T.breakOn ":" link.name of
+        (linkType, rest)
+          | not (T.null rest),
+            linkType `elem` orgmodeLinkTypes ->
+              Just linkType
+        _ -> Nothing
+    orgmodeLinkTypes :: [Text]
+    orgmodeLinkTypes =
+      [ "attachment",
+        "bbdb",
+        "bibtex",
+        "docview",
+        "doi",
+        "elisp",
+        "eww",
+        "file+emacs",
+        "file+sys",
+        "gnus",
+        "help",
+        "info",
+        "irc",
+        "mhe",
+        "news",
+        "rmail",
+        "shell"
+      ]
     hasUnknownId :: Map LinkOid GCI -> LinkOid -> Bool
     hasUnknownId symbols link =
       isNothing $ lookup (LinkOid {oid = link.oid, name = ""}) symbols
