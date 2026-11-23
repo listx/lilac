@@ -988,13 +988,15 @@ lilacJs = TE.decodeUtf8 $(embedFile "lilac.js.injectme")
 
 lilacServe :: GlobalOpts -> ServeOpts -> IO ()
 lilacServe globalOpts serveOpts = do
-  targetDir <- P.decodeUtf =<< D.makeAbsolute serveOpts.dir
+  dirArg <- P.decodeUtf serveOpts.dir
+  exists <- D.doesPathExist serveOpts.dir
   isDir <- D.doesDirectoryExist serveOpts.dir
   unless isDir --
     . die
-    $ "cannot serve "
-    <> show targetDir
-    <> ": not a directory"
+    $ "lilac serve: cannot serve "
+    <> show dirArg
+    <> if exists then ": not a directory" else ": no such directory"
+  targetDir <- P.decodeUtf =<< D.makeAbsolute serveOpts.dir
   fsChan <- newBroadcastTChanIO
   activePaths <- newTVarIO mempty
   shutdownSignal <- newEmptyMVar
@@ -1043,7 +1045,7 @@ lilacServe globalOpts serveOpts = do
         when wasServing $ throwIO e --
         die
           . toString
-          $ "cannot serve at "
+          $ "lilac serve: cannot serve at "
           <> address
           <> ": "
           <> if

@@ -2154,7 +2154,11 @@ request, which gets a ~304 Not Modified~ when the file is the same.
 We check that there is a directory to serve before starting either of them
 [[(f:lilacServe-isDir)]]. Without the check, the ~fsWatcher~ thread would die with an
 exception about the missing directory, while the server would carry on and
-answer every request with a 404.
+answer every request with a 404. The error names the directory as it was given,
+and says whether it is missing or not a directory. It starts with ~lilac serve:~,
+as the errors of [[f:dieUnlessDirectory]] start with the name of their subcommand.
+An error that names the absolute path, and says ~not a directory~ even for a path
+where there is nothing at all, would only confuse the user.
 
 The ~fsWatcher~ thread can die for other reasons too, such as when the system runs
 out of the file watches that the kernel allows. Nothing would reload after that,
@@ -2186,13 +2190,15 @@ serving is not about the address, so we let it through
 #+begin_src haskell
 lilacServe :: GlobalOpts -> ServeOpts -> IO ()
 lilacServe globalOpts serveOpts = do
-  targetDir <- P.decodeUtf =<< D.makeAbsolute serveOpts.dir
+  dirArg <- P.decodeUtf serveOpts.dir
+  exists <- D.doesPathExist serveOpts.dir
   isDir <- D.doesDirectoryExist serveOpts.dir
   unless isDir -- (ref:f:lilacServe-isDir)
     . die
-    $ "cannot serve "
-    <> show targetDir
-    <> ": not a directory"
+    $ "lilac serve: cannot serve "
+    <> show dirArg
+    <> if exists then ": not a directory" else ": no such directory"
+  targetDir <- P.decodeUtf =<< D.makeAbsolute serveOpts.dir
   fsChan <- newBroadcastTChanIO
   activePaths <- newTVarIO mempty
   shutdownSignal <- newEmptyMVar
@@ -2241,7 +2247,7 @@ lilacServe globalOpts serveOpts = do
         when wasServing $ throwIO e -- (ref:f:lilacServe-cannotServe-after-start)
         die
           . toString
-          $ "cannot serve at "
+          $ "lilac serve: cannot serve at "
           <> address
           <> ": "
           <> if
@@ -4058,7 +4064,10 @@ describe "lilac serve" $ do
   it "fails for a directory that doesn't exist" $ \dir -> do
     (exitCode, output) <- runIn dir "lilac" ["serve", "nope"]
     exitCode `shouldBe` ExitFailure 1
-    toString output `shouldContain` "not a directory"
+    toString output `shouldContain` "lilac serve: cannot serve \"nope\": no such directory"
+    (exitCode', output') <- runIn dir "lilac" ["serve", "Lilac.toml"]
+    exitCode' `shouldBe` ExitFailure 1
+    toString output' `shouldContain` "lilac serve: cannot serve \"Lilac.toml\": not a directory"
   it "rejects a port that is out of range" $ \dir -> do
     (exitCode, output) <- runIn dir "lilac" ["serve", "site", "--port", "0"]
     exitCode `shouldBe` ExitFailure 1
@@ -4067,7 +4076,7 @@ describe "lilac serve" $ do
     (exitCode, output) <-
       runIn dir "lilac" ["serve", "site", "--host", "nosuchhost.invalid"]
     exitCode `shouldBe` ExitFailure 1
-    toString output `shouldContain` "cannot serve at nosuchhost.invalid:8080: "
+    toString output `shouldContain` "lilac serve: cannot serve at nosuchhost.invalid:8080: "
     toString output `shouldNotContain` "backtrace"
 #+end_src
 

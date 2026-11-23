@@ -460,7 +460,10 @@ spec = around withProject $ do
     it "fails for a directory that doesn't exist" $ \dir -> do
       (exitCode, output) <- runIn dir "lilac" ["serve", "nope"]
       exitCode `shouldBe` ExitFailure 1
-      toString output `shouldContain` "not a directory"
+      toString output `shouldContain` "lilac serve: cannot serve \"nope\": no such directory"
+      (exitCode', output') <- runIn dir "lilac" ["serve", "Lilac.toml"]
+      exitCode' `shouldBe` ExitFailure 1
+      toString output' `shouldContain` "lilac serve: cannot serve \"Lilac.toml\": not a directory"
     it "rejects a port that is out of range" $ \dir -> do
       (exitCode, output) <- runIn dir "lilac" ["serve", "site", "--port", "0"]
       exitCode `shouldBe` ExitFailure 1
@@ -469,7 +472,7 @@ spec = around withProject $ do
       (exitCode, output) <-
         runIn dir "lilac" ["serve", "site", "--host", "nosuchhost.invalid"]
       exitCode `shouldBe` ExitFailure 1
-      toString output `shouldContain` "cannot serve at nosuchhost.invalid:8080: "
+      toString output `shouldContain` "lilac serve: cannot serve at nosuchhost.invalid:8080: "
       toString output `shouldNotContain` "backtrace"
 
 withProject :: (FilePath -> IO ()) -> IO ()
