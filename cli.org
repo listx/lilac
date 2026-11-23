@@ -2255,6 +2255,15 @@ With this check, running ~lilac init~ by accident in an existing project cannot
 destroy anything. The same goes for a repository where you just want to try
 Lilac out.
 
+The bootstrap writes more than these files: the object and the archive of the
+new ~index.org~, and the site, which ~make weave~ writes into ~site~ (and whose
+~site/vendor~ it deletes and copies again). So we check these paths too
+[[(f:lilacInit-generatedPaths)]]. If we only checked the files above, ~lilac init~
+in a directory with a ~site~ of its own would overwrite its ~index.html~, and
+delete its ~vendor~ directory. The vendoring scripts of
+~--only-local-imports~ write into ~vendor~ too, but they only add to it what is
+missing, so a ~vendor~ directory that is already there is fine.
+
 #+name: f:lilacInit
 #+begin_src haskell
 lilacInit :: GlobalOpts -> InitOpts -> IO ()
@@ -2270,11 +2279,14 @@ lilacInit globalOpts initOpts = do
           <> if initOpts.onlyLocalImports
             then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
             else []
-  existingFiles <- filterM (D.doesPathExist . P.unsafeEncodeUtf) filesToWrite
+      generatedPaths :: [FilePath]
+      generatedPaths = ["index.lobj", "hello-world.larc", "site"] -- (ref:f:lilacInit-generatedPaths)
+  existingFiles <-
+    filterM (D.doesPathExist . P.unsafeEncodeUtf) $ filesToWrite <> generatedPaths
   unless (null existingFiles) -- (ref:f:lilacInit-check-existing)
     . die
     . intercalate "\n"
-    $ "lilac init would overwrite these existing files, so it did not write anything:"
+    $ "lilac init would overwrite these existing files and directories, so it did not write anything:"
     : map ("  " <>) existingFiles
   let write p = LU.writeFileRobustly (P.unsafeEncodeUtf p) -- (ref:f:lilacInit-write)
   uuid <- nextRandom -- (ref:f:lilacInit-uuid)
@@ -3305,6 +3317,7 @@ import Relude
   )
 import System.Directory
   ( createDirectory,
+    createDirectoryIfMissing,
     doesDirectoryExist,
     doesFileExist,
     executable,
@@ -3457,6 +3470,10 @@ in the same way (see [[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside th
 A file name that ~make~ can't handle makes it stop before anything else, and name
 the file [[(t:cli-init-unsafe-names)]].
 
+~lilac init~ in a directory that has a ~site~ already fails, and leaves the site
+as it was [[(t:cli-init-site)]]. The test runs it in a new directory inside the
+project of [[f:withProject]], because the project has a ~site~ of its own.
+
 #+name: t:cli-init
 #+begin_src haskell
 describe "lilac init" $ do
@@ -3480,6 +3497,16 @@ describe "lilac init" $ do
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "would overwrite these existing files"
     readFileBS (dir </> "index.org") `shouldReturn` indexOrg
+  it "refuses to overwrite a site that is already there" $ \dir -> do
+    let fresh = dir </> "fresh" -- (ref:t:cli-init-site)
+    createDirectoryIfMissing True $ fresh </> "site" </> "vendor"
+    writeFileText (fresh </> "site" </> "index.html") "mine"
+    (exitCode, output) <- runIn fresh "lilac" ["init"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "\n  site"
+    readFileBS (fresh </> "site" </> "index.html") `shouldReturn` "mine"
+    doesDirectoryExist (fresh </> "site" </> "vendor") `shouldReturn` True
+    doesFileExist (fresh </> "index.org") `shouldReturn` False
   it "builds a change to Lilac.toml, with what needs it, in one make" $ \dir -> do
     writeFileBS (dir </> "ieee.csl") =<< readFileBS "csl-styles/ieee.csl" -- (ref:t:cli-init-one-make)
     writeFileText (dir </> "bib.json") "[{\"id\": \"a\", \"type\": \"book\", \"title\": \"A Book\"}]"

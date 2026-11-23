@@ -1027,11 +1027,14 @@ lilacInit globalOpts initOpts = do
           <> if initOpts.onlyLocalImports
             then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
             else []
-  existingFiles <- filterM (D.doesPathExist . P.unsafeEncodeUtf) filesToWrite
+      generatedPaths :: [FilePath]
+      generatedPaths = ["index.lobj", "hello-world.larc", "site"] --
+  existingFiles <-
+    filterM (D.doesPathExist . P.unsafeEncodeUtf) $ filesToWrite <> generatedPaths
   unless (null existingFiles) --
     . die
     . intercalate "\n"
-    $ "lilac init would overwrite these existing files, so it did not write anything:"
+    $ "lilac init would overwrite these existing files and directories, so it did not write anything:"
     : map ("  " <>) existingFiles
   let write p = LU.writeFileRobustly (P.unsafeEncodeUtf p) --
   uuid <- nextRandom --

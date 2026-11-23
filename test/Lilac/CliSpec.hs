@@ -30,6 +30,7 @@ import Relude
   )
 import System.Directory
   ( createDirectory,
+    createDirectoryIfMissing,
     doesDirectoryExist,
     doesFileExist,
     executable,
@@ -77,6 +78,16 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "would overwrite these existing files"
       readFileBS (dir </> "index.org") `shouldReturn` indexOrg
+    it "refuses to overwrite a site that is already there" $ \dir -> do
+      let fresh = dir </> "fresh" --
+      createDirectoryIfMissing True $ fresh </> "site" </> "vendor"
+      writeFileText (fresh </> "site" </> "index.html") "mine"
+      (exitCode, output) <- runIn fresh "lilac" ["init"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "\n  site"
+      readFileBS (fresh </> "site" </> "index.html") `shouldReturn` "mine"
+      doesDirectoryExist (fresh </> "site" </> "vendor") `shouldReturn` True
+      doesFileExist (fresh </> "index.org") `shouldReturn` False
     it "builds a change to Lilac.toml, with what needs it, in one make" $ \dir -> do
       writeFileBS (dir </> "ieee.csl") =<< readFileBS "csl-styles/ieee.csl" --
       writeFileText (dir </> "bib.json") "[{\"id\": \"a\", \"type\": \"book\", \"title\": \"A Book\"}]"
