@@ -339,9 +339,10 @@ of the lines of Orgmode that are not paragraphs, came next. Its findings are und
 of the checks of the audit above, came next. Its findings are under
 [[id:d885ad14-1b53-4e59-8de6-a7a8e437e5b8][Audit of list items and of the last checks]]. A forty-fifth audit, of
 the keywords above other cells, of citations with a numeric style, and of the
-command line, came last, and found nothing. It is described under
-[[id:fec4488a-93c0-4166-8195-2ce25c37e935][Audit of keywords above cells and of the command line]], at the end of this
-section.
+command line, came next, and found nothing. It is described under
+[[id:fec4488a-93c0-4166-8195-2ce25c37e935][Audit of keywords above cells and of the command line]]. A forty-sixth audit,
+of the cells of tables and of what Orgmode does to some text, came last. Its
+findings are under [[id:f9db9f5c-263d-44d6-aed1-437c8c23b345][Audit of the cells of tables]], at the end of this section.
 
 ** Wrong output
 
@@ -2880,3 +2881,66 @@ does what the prose says:
   - We weave both footnotes where they are.
 
 It found nothing to fix.
+
+** Audit of the cells of tables
+:PROPERTIES:
+:ID:       f9db9f5c-263d-44d6-aed1-437c8c23b345
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (489 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It wove tables with marking characters in some of the cells of the first column,
+with width cookies, with rows of column groups that end a group, and with cells
+that have no spaces around their ~|~, and compared them with the export of
+Orgmode 9.7. It also tried the special strings of Orgmode, such as ~--~, and the
+~#+begin_center~ block. We reproduced every item below with a ~lilac~ built from
+the commit that fixed the last of the items above.
+
+*** TODO weave: only leave out a first column that only has marking characters
+
+Orgmode leaves out the first column of a table only if each of its cells is
+empty or holds a marking character, such as ~/~ or ~#~, and leaves out a row that
+starts with ~^~, ~_~, ~$~, or ~!~ only in such a table. Lilac leaves out the first
+column if any of its cells holds a marking character, and those rows in any
+table. So we weave a table of style markers, with ~Marker~ above ~*~, ~/~, and ~_~
+in its first column, without that column, and without the rows of ~/~ and ~_~,
+without a word. We also find a row of column groups by a first cell that only
+starts with ~/~, such as ~\/etc~.
+
+*** TODO weave: end a column group at ~>~
+
+In a row of column groups, Orgmode ends a group after a column marked ~>~, so
+~| / | | > | |~ makes two groups. Lilac only starts a group at a ~<~, and weaves
+one group.
+
+*** TODO weave: leave out rows of width cookies
+
+Orgmode leaves out a row that only has cookies, such as ~<10>~ to set the width
+of a column in Emacs, and empty cells. Lilac only knows the cookies with an
+alignment, such as ~<l>~ or ~<r10>~, and weaves ~<10>~ as text in a row of its own.
+It also leaves out a row with a cookie and other text, such as ~| <r> | hello |~,
+which Orgmode weaves as a row.
+
+*** TODO parse: end a table cell at a ~|~ right after a word
+
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that a ~|~ always ends a table cell, as in Orgmode. But we
+weave ~| a|b |~ as one cell with ~a|b~ in it, and ~| a | b|~ fails with
+~unexpected newline~.
+
+*** TODO parse: say that a table row needs a ~|~ at its end
+
+Orgmode reads a line that starts with ~|~ as a row of a table, with or without a
+~|~ at its end. Lilac weaves ~| a | b~ as a paragraph, without a word. It fails
+for such a row below another row with ~unexpected newline~. It also fails for
+~|a | b |~ with ~expecting space~, though Orgmode doesn't need a space after the
+first ~|~.
+
+*** TODO doc: say that special strings and center blocks are woven as they are
+
+Orgmode exports ~--~ as an en dash, ~---~ as an em dash, and ~...~ as an
+ellipsis, unless ~#+options: -:nil~ is set, and centers the text of a
+~#+begin_center~ block. Lilac weaves the special strings as they are, and a
+center block as a rich block with the title "Center". The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says
+neither.
