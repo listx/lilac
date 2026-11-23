@@ -240,6 +240,7 @@ import Lilac.Types
     gciToObjCell,
     gciToObjPath,
     getBlock,
+    getHeadingStyledText,
     getHeadingText,
     getNamedCells,
     getProseContents,
@@ -2499,6 +2500,23 @@ getHeadingText :: Heading -> Text
 getHeadingText heading = getProseContents $ withoutFootnoteLinks heading.body
 #+end_src
 
+[[f:getHeadingStyledText]] gives the same text with its styles, for the name of
+a link to the heading (see [[f:weaveLinkDisplayName]]). We weave that name inside
+a link of its own. So a link in the heading only gives its name, as in
+[[f:getProseContents]].
+
+#+name: f:getHeadingStyledText
+#+begin_src haskell
+getHeadingStyledText :: Heading -> [StyledText]
+getHeadingStyledText heading = concatMap f (withoutFootnoteLinks heading.body).unProse
+  where
+    f = \case
+      PTokenStyledText styledText -> [styledText]
+      PTokenLink link _ -> link.name
+      PTokenMathFragment mathFragment -> [StyledText {body = mathFragment.body, style = styleMaskFrom []}]
+      _ -> []
+#+end_src
+
 [[f:withoutFootnoteLinks]] leaves out the footnote references of any prose. The
 same goes for every other piece of prose that we turn into a name or an anchor:
 the term of a glossary entry (in [[f:getLinkAnchor]], in its name in backlinks,
@@ -2949,10 +2967,13 @@ that [[(f:weaveLinkDisplayName-implicit)]], we show the title of the document
 [[(f:weaveLinkDisplayName-title)]] or the text of the heading
 [[(f:weaveLinkDisplayName-heading)]] instead, as Orgmode does for a heading. The
 name keeps the style of the text around the link, on top of the markup of the
-title (see [[f:titleProse]]). We name a document without a ~#+title:~ by its file
-name instead (see [[f:getDocTitle]]). We leave the parser alone, because the name
-of the link is also used elsewhere, such as in the ~id~ of a heading that has the
-link in it, and when we turn the link back into Org syntax ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:unparseLink][f:unparseLink]]). See
+title (see [[f:titleProse]]) or of the heading (see [[f:getHeadingStyledText]]).
+Otherwise the text of a heading would lose its markup there. A link to
+~* The \~x\~ tool~ would then show ~The x tool~, without the code, though a link
+to a document with that title shows it. We name a document without a ~#+title:~
+by its file name instead (see [[f:getDocTitle]]). We leave the parser alone,
+because the name of the link is also used elsewhere, such as in the ~id~ of a
+heading that has the link in it, and when we turn the link back into Org syntax ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:unparseLink][f:unparseLink]]). See
 [[t:0300-weave-id-link-without-description]].
 
 #+name: f:weaveLinkDisplayName
@@ -3003,7 +3024,7 @@ weaveLinkDisplayName link = do
             extractStyledText <$> getDocTitle weaveConf objPath -- (ref:f:weaveLinkDisplayName-title)
           else case gciToObjCell weaveConf.archive gci of
             Just (_, CHeading heading) ->
-              Just [StyledText {body = getHeadingText heading, style = styleMaskFrom []}] -- (ref:f:weaveLinkDisplayName-heading)
+              Just $ getHeadingStyledText heading -- (ref:f:weaveLinkDisplayName-heading)
             _ -> Nothing
       addStyle :: StyleMask -> StyledText -> StyledText
       addStyle mask styledText =
@@ -3024,11 +3045,17 @@ weaveLinkDisplayName link = do
 #+begin_src org
 ,#+title: The document
 
-See [[id:00000000-0000-0000-0000-000000000000]] and *[[id:9d1e3c1a-62a5-4a8e-8a51-3f0a6c2b7e11]]*.
+See [[id:00000000-0000-0000-0000-000000000000]] and *[[id:9d1e3c1a-62a5-4a8e-8a51-3f0a6c2b7e11]]*,
+and [[id:9d1e3c1a-62a5-4a8e-8a51-3f0a6c2b7e12]].
 
 ,* The heading
 :PROPERTIES:
 :ID:       9d1e3c1a-62a5-4a8e-8a51-3f0a6c2b7e11
+:END:
+
+,* The ~x~ tool, at [[https://x.y][x.y]]
+:PROPERTIES:
+:ID:       9d1e3c1a-62a5-4a8e-8a51-3f0a6c2b7e12
 :END:
 #+end_src
 
@@ -3037,7 +3064,8 @@ See [[id:00000000-0000-0000-0000-000000000000]] and *[[id:9d1e3c1a-62a5-4a8e-8a5
 weaveExpect
   "0300-weave-id-link-without-description"
   [ "<a href=\"#top\" class=\"internal-link\" id=\"linkNumber-1\">The document</a>",
-    "<span class=\"bold\">The heading</span></a>"
+    "<span class=\"bold\">The heading</span></a>",
+    "id=\"linkNumber-3\">The <span class=\"code\">x</span> tool, at x.y</a>"
   ]
 #+end_src
 

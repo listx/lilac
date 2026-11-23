@@ -256,7 +256,8 @@ spec = do
   weaveExpect
     "0300-weave-id-link-without-description"
     [ "<a href=\"#top\" class=\"internal-link\" id=\"linkNumber-1\">The document</a>",
-      "<span class=\"bold\">The heading</span></a>"
+      "<span class=\"bold\">The heading</span></a>",
+      "id=\"linkNumber-3\">The <span class=\"code\">x</span> tool, at x.y</a>"
     ]
 
   weaveExpect

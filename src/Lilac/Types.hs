@@ -61,6 +61,7 @@ module Lilac.Types
     gciToObjPath,
     getBlock,
     getCellName,
+    getHeadingStyledText,
     getHeadingText,
     getNamedCells,
     getProseContents,
@@ -306,6 +307,15 @@ getProseContents prose = join $ foldl' f [] prose.unProse
 
 getHeadingText :: Heading -> Text
 getHeadingText heading = getProseContents $ withoutFootnoteLinks heading.body
+
+getHeadingStyledText :: Heading -> [StyledText]
+getHeadingStyledText heading = concatMap f (withoutFootnoteLinks heading.body).unProse
+  where
+    f = \case
+      PTokenStyledText styledText -> [styledText]
+      PTokenLink link _ -> link.name
+      PTokenMathFragment mathFragment -> [StyledText {body = mathFragment.body, style = styleMaskFrom []}]
+      _ -> []
 
 withoutFootnoteLinks :: Prose -> Prose
 withoutFootnoteLinks = Prose . filter (not . isFootnoteLink) . (.unProse)

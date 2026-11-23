@@ -191,6 +191,7 @@ import Lilac.Types
     gciToObjCell,
     gciToObjPath,
     getBlock,
+    getHeadingStyledText,
     getHeadingText,
     getNamedCells,
     getProseContents,
@@ -1238,7 +1239,7 @@ weaveLinkDisplayName link = do
             extractStyledText <$> getDocTitle weaveConf objPath --
           else case gciToObjCell weaveConf.archive gci of
             Just (_, CHeading heading) ->
-              Just [StyledText {body = getHeadingText heading, style = styleMaskFrom []}] --
+              Just $ getHeadingStyledText heading --
             _ -> Nothing
       addStyle :: StyleMask -> StyledText -> StyledText
       addStyle mask styledText =
