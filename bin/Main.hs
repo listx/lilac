@@ -853,7 +853,7 @@ lilacWeave globalOpts weaveOpts = do
       outDir' <- encodeGPath =<< P.decodeUtf outDir
       rootRelativePrefix <-
         encodeGPath =<< P.decodeUtf weaveOpts.rootRelativePrefix
-      putStrLn $ "Weaving " <> fp
+      when globalOpts.verbose $ putStrLn $ "Weaving " <> fp --
       hasFavicon <- --
         D.doesFileExist $ P.combine outDir (P.unsafeEncodeUtf "favicon.png")
       citeprocResults <- --
@@ -883,7 +883,7 @@ lilacWeave globalOpts weaveOpts = do
       forM_ pages $ \(_, outPath, html) ->
         writeIfChanged outPath html --
       copyFigureImages outDir archive --
-      putStrLn "Finished weaving."
+      when globalOpts.verbose $ putStrLn "Finished weaving."
 
 copyFigureImages :: OsPath -> Archive -> IO ()
 copyFigureImages outDir archive =

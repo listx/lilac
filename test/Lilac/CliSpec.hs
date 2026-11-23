@@ -205,6 +205,16 @@ spec = around withProject $ do
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
       doesFileExist (dir </> "out" </> "index.html") `shouldReturn` True
       doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` True
+    it "only says which archive it weaves with --verbose" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      exitCode `shouldBe` ExitSuccess
+      output `shouldBe` ""
+      (exitCode', output') <-
+        runIn dir "lilac" ["--verbose", "weave", "project.larc", "--out-dir", "out"]
+      exitCode' `shouldBe` ExitSuccess
+      toString output' `shouldContain` "Weaving project.larc"
     it "writes the CSS and JavaScript only when asked to" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
