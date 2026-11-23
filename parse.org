@@ -1135,6 +1135,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:failIfVerbatimOrCode>>
 <<f:protocolWebLinkParser>>
 <<f:fileLinkParser>>
+<<f:registerFilePathErrors>>
 <<f:rawLinkParser>>
 <<f:mathFragmentInlineParser>>
 <<f:paragraphParser>>
@@ -5505,8 +5506,45 @@ fileLinkParser = do
     filePathParser :: OrgParser Text
     filePathParser = do
       _ <- string "file:"
+      o <- MP.getOffset
       fp <- MP.takeWhile1P (Just "name character") (/= ']')
+      registerFilePathErrors o fp -- (ref:f:fileLinkParser-registerFilePathErrors)
       pure fp
+#+end_src
+
+Some paths that Orgmode takes in a ~file:~ link can't work in a woven page, so
+[[f:registerFilePathErrors]] [[(f:fileLinkParser-registerFilePathErrors)]] reports
+them. An absolute path, or one that starts with ~\~~ for the home directory, names
+a file on the machine that weaves the page, and not one on the site. Without a
+check, ~lilac weave~ would find the file, and weave a link to the same path on the
+site, where there is nothing. A tangle path can't be absolute either (see
+[[f:blockMetaEntryParser]]). We register the error instead of failing, as for an
+ID that is not a UUID in [[f:oidReferenceParser]]. The ~MP.try~ around each kind of
+link would drop a failure here. See
+[[t:0006-links-file-absolute]].
+
+#+name: f:registerFilePathErrors
+#+begin_src haskell
+registerFilePathErrors :: Int -> Text -> OrgParser ()
+registerFilePathErrors offset path
+  | "/" `T.isPrefixOf` path || "~" `T.isPrefixOf` path =
+      register "a \"file:\" link needs a path relative to its document, because the site has no other files"
+  | otherwise = pure ()
+  where
+    register :: String -> OrgParser ()
+    register =
+      MP.registerParseError
+        . MP.FancyError offset
+        . Set.singleton
+        . MP.ErrorFail
+#+end_src
+
+#+name: t:0006-links-file-absolute
+#+begin_src haskell
+it "0006-links-file-absolute" $ do
+  forM_ ["[[file:/etc/hostname]]", "[[file:~/notes.txt][notes]]"] $ \link ->
+    L.parseOrgDoc (nilOidOrgDocPrefix <> "See " <> link <> ".\n")
+      `shouldSatisfy` either (T.isInfixOf "a \"file:\" link needs a path relative to its document") (const False)
 #+end_src
 
 #+name: ti:0006-links-inside-parentheses
@@ -18903,6 +18941,7 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-code-heading>>
 <<t:0005-styled-strings-code-lines>>
 <<t:0006-links-inside-parentheses>>
+<<t:0006-links-file-absolute>>
 <<t:0006-links-nonlink>>
 <<t:0006-links-slashSeparatedWords>>
 <<t:0006-links-raw>>

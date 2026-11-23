@@ -1027,6 +1027,11 @@ spec = do
       ]
       []
 
+  it "0006-links-file-absolute" $ do
+    forM_ ["[[file:/etc/hostname]]", "[[file:~/notes.txt][notes]]"] $ \link ->
+      L.parseOrgDoc (nilOidOrgDocPrefix <> "See " <> link <> ".\n")
+        `shouldSatisfy` either (T.isInfixOf "a \"file:\" link needs a path relative to its document") (const False)
+
   shouldParseWith
     "0006-links-nonlink"
     $ nilOrgDoc

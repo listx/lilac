@@ -1474,8 +1474,23 @@ fileLinkParser = do
     filePathParser :: OrgParser Text
     filePathParser = do
       _ <- string "file:"
+      o <- MP.getOffset
       fp <- MP.takeWhile1P (Just "name character") (/= ']')
+      registerFilePathErrors o fp --
       pure fp
+
+registerFilePathErrors :: Int -> Text -> OrgParser ()
+registerFilePathErrors offset path
+  | "/" `T.isPrefixOf` path || "~" `T.isPrefixOf` path =
+      register "a \"file:\" link needs a path relative to its document, because the site has no other files"
+  | otherwise = pure ()
+  where
+    register :: String -> OrgParser ()
+    register =
+      MP.registerParseError
+        . MP.FancyError offset
+        . Set.singleton
+        . MP.ErrorFail
 
 rawLinkParser :: OrgParser Link
 rawLinkParser = do
