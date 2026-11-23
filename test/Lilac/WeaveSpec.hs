@@ -128,6 +128,12 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-block-example-line-label"
+    [ "<code>a&lt;b&gt; <a href=\"#ll--x-\" class=\"internal-link\" id=\"ll--x-\">",
+      "<a href=\"#ll--x-\" class=\"internal-link\" id=\"linkNumber-1\">"
+    ]
+
+  weaveExpect
     "0300-weave-block-repeated-child"
     [ "id=\"lb-b-x~b-y\"",
       "id=\"lb-b-x~b-y~2\""

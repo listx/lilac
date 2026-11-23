@@ -880,31 +880,31 @@ weaveBlockBody block bodyBorder = do
             " collapsed collapsible" --
         | otherwise = ""
   pre_ [class_ $ "block-body" <> bodyBorder <> maybeCollapsed] $ do
+    weaveConf <- ask
     let bodyText = getBlockContentsWithoutLinks block.body
-    case lookup "__src_language" block.meta of --
-      Just lang -> do
-        weaveConf <- ask
-        let colorizedBody = renderAsText weaveConf $ colorizeText lang bodyText
-            getLink = \case
-              BTokenLinkTarget lt ->
-                let styledName = case lt of
-                      LinkTargetOid (LinkOid _oid n) ->
-                        [ StyledText
-                            { body = n,
-                              style = styleMaskFrom []
-                            }
-                        ]
-                      _ -> []
-                 in Just
-                      $ Link
-                        { target = lt,
-                          name = styledName
+        colorizedBody =
+          renderAsText weaveConf $ case lookup "__src_language" block.meta of --
+            Just lang -> colorizeText lang bodyText
+            Nothing -> weavePlainText bodyText --
+        getLink = \case
+          BTokenLinkTarget lt ->
+            let styledName = case lt of
+                  LinkTargetOid (LinkOid _oid n) ->
+                    [ StyledText
+                        { body = n,
+                          style = styleMaskFrom []
                         }
-              BTokenString {} -> Nothing
-              BTokenPadding {} -> Nothing
-            links = catMaybes $ map getLink block.body
-        toHtmlRaw =<< spliceLinks colorizedBody links block
-      Nothing -> code_ $ toHtml bodyText
+                    ]
+                  _ -> []
+             in Just
+                  $ Link
+                    { target = lt,
+                      name = styledName
+                    }
+          BTokenString {} -> Nothing
+          BTokenPadding {} -> Nothing
+        links = catMaybes $ map getLink block.body
+    toHtmlRaw =<< spliceLinks colorizedBody links block
 
 getBlockContentsWithoutLinks :: [BToken] -> Text
 getBlockContentsWithoutLinks = T.concat . map bTokenToText
@@ -1014,12 +1014,7 @@ colorizeText lang txt
       toHtmlRaw
         . Text.Blaze.Html.Renderer.Text.renderHtml
         $ Sky.formatHtmlInline Sky.defaultFormatOpts lines
-  | otherwise =
-      code_
-        . sequence_
-        . intersperse (toHtmlRaw @Text "\NUL") --
-        . map toHtml --
-        $ T.splitOn "\NUL" txt
+  | otherwise = weavePlainText txt --
   where
     targetLang
       | lowerLang `elem` ["emacs-lisp", "elisp"] = "lisp" --
@@ -1027,6 +1022,14 @@ colorizeText lang txt
       | otherwise = lowerLang
     lowerLang = T.toLower lang --
     defaultTokeniserConfig = Sky.TokenizerConfig Sky.defaultSyntaxMap False
+
+weavePlainText :: Text -> HtmlWeaver ()
+weavePlainText =
+  code_
+    . sequence_
+    . intersperse (toHtmlRaw @Text "\NUL") --
+    . map toHtml
+    . T.splitOn "\NUL"
 
 spliceLinks :: Text -> [Link] -> Block -> HtmlWeaver Text
 spliceLinks colorized links block = do

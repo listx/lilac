@@ -467,6 +467,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:getLinkToGCI>>
 <<f:weaveBlockMeta>>
 <<f:colorizeText>>
+<<f:weavePlainText>>
 <<f:spliceLinks>>
 <<f:weaveRichBlock>>
 <<f:weaveLink>>
@@ -4103,31 +4104,31 @@ weaveBlockBody block bodyBorder = do
             " collapsed collapsible" -- (ref:f:weaveBlockBody-collapsed)
         | otherwise = ""
   pre_ [class_ $ "block-body" <> bodyBorder <> maybeCollapsed] $ do
+    weaveConf <- ask
     let bodyText = getBlockContentsWithoutLinks block.body
-    case lookup "__src_language" block.meta of -- (ref:f:weaveBlockBody-lang)
-      Just lang -> do
-        weaveConf <- ask
-        let colorizedBody = renderAsText weaveConf $ colorizeText lang bodyText
-            getLink = \case
-              BTokenLinkTarget lt ->
-                let styledName = case lt of
-                      LinkTargetOid (LinkOid _oid n) ->
-                        [ StyledText
-                            { body = n,
-                              style = styleMaskFrom []
-                            }
-                        ]
-                      _ -> []
-                 in Just
-                      $ Link
-                        { target = lt,
-                          name = styledName
+        colorizedBody =
+          renderAsText weaveConf $ case lookup "__src_language" block.meta of -- (ref:f:weaveBlockBody-lang)
+            Just lang -> colorizeText lang bodyText
+            Nothing -> weavePlainText bodyText -- (ref:f:weaveBlockBody-plain)
+        getLink = \case
+          BTokenLinkTarget lt ->
+            let styledName = case lt of
+                  LinkTargetOid (LinkOid _oid n) ->
+                    [ StyledText
+                        { body = n,
+                          style = styleMaskFrom []
                         }
-              BTokenString {} -> Nothing
-              BTokenPadding {} -> Nothing
-            links = catMaybes $ map getLink block.body
-        toHtmlRaw =<< spliceLinks colorizedBody links block
-      Nothing -> code_ $ toHtml bodyText
+                    ]
+                  _ -> []
+             in Just
+                  $ Link
+                    { target = lt,
+                      name = styledName
+                    }
+          BTokenString {} -> Nothing
+          BTokenPadding {} -> Nothing
+        links = catMaybes $ map getLink block.body
+    toHtmlRaw =<< spliceLinks colorizedBody links block
 #+end_src
 
 Unfortunately the syntax highlighting is not as simple as just feeding the body
@@ -4182,12 +4183,7 @@ colorizeText lang txt
       toHtmlRaw
         . Text.Blaze.Html.Renderer.Text.renderHtml
         $ Sky.formatHtmlInline Sky.defaultFormatOpts lines
-  | otherwise =
-      code_
-        . sequence_
-        . intersperse (toHtmlRaw @Text "\NUL") -- (ref:f:colorizeText-fallback-NUL)
-        . map toHtml -- (ref:f:colorizeText-fallback)
-        $ T.splitOn "\NUL" txt
+  | otherwise = weavePlainText txt -- (ref:f:colorizeText-fallback)
   where
     targetLang
       | lowerLang `elem` ["emacs-lisp", "elisp"] = "lisp" -- (ref:f:colorizeText-elisp-hack)
@@ -4208,15 +4204,53 @@ Skylighting's names are lowercase, so we look up the lowercase name
 [[(f:colorizeText-toLower)]].
 
 If Skylighting doesn't know the language at all (such as ~gitignore~), we fall
-back to the plain text. This text still has to be escaped at
-[[(f:colorizeText-fallback)]], just like the output of the highlighter, because
-otherwise characters like ~<~ and ~&~ in the block would be read as HTML. But
-Lucid's escaping also drops control characters, including the ~\NUL~ characters
-that mark where the links go. So we only escape the text between them, and put
-them back unescaped at [[(f:colorizeText-fallback-NUL)]].
+back to the plain text [[(f:colorizeText-fallback)]], with [[f:weavePlainText]].
+This text still has to be escaped, just like the output of the highlighter,
+because otherwise characters like ~<~ and ~&~ in the block would be read as HTML.
+But Lucid's escaping also drops control characters, including the ~\NUL~
+characters that mark where the links go. So we only escape the text between
+them, and put them back unescaped at [[(f:weavePlainText-NUL)]].
 [[t:0300-weave-block-unknown-language]] checks both of these things. It uses a
 made-up language, so that the test keeps exercising this fallback even if
 Skylighting learns about more languages later.
+
+#+name: f:weavePlainText
+#+begin_src haskell
+weavePlainText :: Text -> HtmlWeaver ()
+weavePlainText =
+  code_
+    . sequence_
+    . intersperse (toHtmlRaw @Text "\NUL") -- (ref:f:weavePlainText-NUL)
+    . map toHtml
+    . T.splitOn "\NUL"
+#+end_src
+
+We weave a block without a language, such as an example block, as plain text
+too [[(f:weaveBlockBody-plain)]]. It has no Noweb references, but it can have line
+labels, as in Orgmode, and they need the same splicing. If we wove its body with
+~toHtml~ alone, that would drop the ~\NUL~ of each line label. The labels would
+then be missing from the page, and every link to one of them would go nowhere.
+See [[t:0300-weave-block-example-line-label]].
+
+#+name: ti:0300-weave-block-example-line-label
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-block-example-line-label
+#+header: :line-label off
+#+begin_src org
+,#+begin_example
+a<b> (ref:x)
+,#+end_example
+
+See [[(x)]].
+#+end_src
+
+#+name: t:0300-weave-block-example-line-label
+#+begin_src haskell
+weaveExpect
+  "0300-weave-block-example-line-label"
+  [ "<code>a&lt;b&gt; <a href=\"#ll--x-\" class=\"internal-link\" id=\"ll--x-\">",
+    "<a href=\"#ll--x-\" class=\"internal-link\" id=\"linkNumber-1\">"
+  ]
+#+end_src
 
 #+name: ti:0300-weave-block-unknown-language
 #+header: :tangle test/Lilac/WeaveSpec/0300-weave-block-unknown-language
@@ -9257,6 +9291,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-styled-text>>
 <<t:0300-weave-lists>>
 <<t:0300-weave-block-unknown-language>>
+<<t:0300-weave-block-example-line-label>>
 <<t:0300-weave-block-repeated-child>>
 <<t:0300-weave-block-children-elsewhere>>
 <<t:0300-weave-used-by-root-block>>
