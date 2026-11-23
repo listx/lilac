@@ -195,7 +195,7 @@ import Relude
 import Relude.Extra.Map (elems, insert, insertWith, lookup, lookupDefault, member)
 import System.Directory.OsPath qualified as D
 import System.Exit (die)
-import System.FilePath (dropTrailingPathSeparator, normalise, splitDirectories, takeFileName)
+import System.FilePath (dropExtension, dropTrailingPathSeparator, normalise, splitDirectories, takeDirectory, takeExtension, takeFileName, (</>))
 import System.OsPath qualified as P
 
 <<f:mkObject>>
@@ -219,6 +219,8 @@ import System.OsPath qualified as P
 <<f:findTanglePathsAsDirectories>>
 <<f:findDuplicateOids>>
 <<f:findBrokenFileLinks>>
+<<f:fileLinks>>
+<<f:findFileLinksToDocuments>>
 <<f:getCitationDeps>>
 <<f:finalizeEdges>>
 <<f:mkBacklinks>>
@@ -888,6 +890,7 @@ mkArchive pathObjs = do
       brokenNowebLinks = findBrokenNowebLinks pathObjs symbols -- (ref:f:mkArchive-brokenNowebLinks)
       nowebLinksToNonBlocks = findNowebLinksToNonBlocks pathObjs symbols -- (ref:f:mkArchive-nowebLinksToNonBlocks)
       linksToHiddenIndexBlocks = findLinksToHiddenIndexBlocks pathObjs symbols -- (ref:f:mkArchive-linksToHiddenIndexBlocks)
+      fileLinksToDocuments = findFileLinksToDocuments pathObjs -- (ref:f:mkArchive-fileLinksToDocuments)
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty -- (ref:f:mkArchive-findDuplicateTanglePaths)
       tanglePathsAsDirectories = findTanglePathsAsDirectories pathObjsNonEmpty -- (ref:f:mkArchive-findTanglePathsAsDirectories)
       duplicateOids = findDuplicateOids pathObjs -- (ref:f:mkArchive-findDuplicateOids)
@@ -930,6 +933,12 @@ mkArchive pathObjs = do
           <> intercalate
             "\n"
             (map (showBrokenLink symbols) linksToHiddenIndexBlocks)
+    | fileLinksToDocuments /= [] ->
+        Left
+          $ "Found \"[[file:...]]\" links to Lilac documents, which can only be linked to by their ID:\n"
+          <> intercalate
+            "\n"
+            (map showFileLinkToDocument fileLinksToDocuments)
     | duplicateTanglePaths /= [] ->
         Left
           $ "Found duplicate tangle paths:\n"
@@ -1000,6 +1009,15 @@ mkArchive pathObjs = do
         <> "; refer to it as <<"
         <> T.unpack (show link)
         <> ">>"
+    showFileLinkToDocument :: (GPath, FilePath, OID) -> String
+    showFileLinkToDocument (gPath, filePath, oid) =
+      "  "
+        <> filePath
+        <> " ("
+        <> decodeGPath gPath
+        <> "): link to it as [[id:"
+        <> show oid
+        <> "]]"
     showDuplicateTanglePaths :: (Text, [GPath]) -> String
     showDuplicateTanglePaths (tanglePath, gPaths) =
       "  " <> T.unpack tanglePath <> " (" <> showGPaths gPaths <> ")"
@@ -2048,7 +2066,7 @@ findBrokenFileLinks ::
   [(GPath, Object)] ->
   IO [(GPath, FilePath)]
 findBrokenFileLinks =
-  foldlM validateFilePath [] . allFilePaths
+  foldlM validateFilePath [] . fileLinks
   where
     validateFilePath ::
       [(GPath, FilePath)] ->
@@ -2062,18 +2080,20 @@ findBrokenFileLinks =
       if exists
         then pure acc
         else pure $ (objPath, filePath) : acc
-    allFilePaths :: [(GPath, Object)] -> [(GPath, FilePath)]
-    allFilePaths pathObjs =
-      foldl'
-        ( \acc (gPath, obj) ->
-            let result =
-                  zip
-                    (repeat gPath)
-                    (concatMap extractFilesFromCell obj.orgDoc.cells)
-             in acc <> result
-        )
-        []
-        pathObjs
+#+end_src
+
+[[f:fileLinks]] lists the paths of all ~file:~ links, with the object of each, in
+the order in which they come in each document.
+
+#+name: f:fileLinks
+#+begin_src haskell
+fileLinks :: [(GPath, Object)] -> [(GPath, FilePath)]
+fileLinks pathObjs =
+  [ (gPath, filePath)
+  | (gPath, obj) <- pathObjs,
+    filePath <- concatMap extractFilesFromCell obj.orgDoc.cells
+  ]
+  where
     extractFilesFromCell :: Cell -> [FilePath]
     extractFilesFromCell = \case
       CHeading heading -> extractFilesFromProse heading.body
@@ -2103,6 +2123,67 @@ findBrokenFileLinks =
     extractFileFromLink :: Link -> Maybe FilePath
     extractFileFromLink (Link _ (LinkTargetFilePath filePath)) = Just filePath
     extractFileFromLink _ = Nothing
+#+end_src
+
+A ~file:~ link to an Org file of the archive is a link to a Lilac document by its
+file name, which Lilac doesn't support (see the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]]). Lilac only links to
+documents by their ID, which is also what backlinks are made from. We would
+weave the link as a link to the Org file next to the page. But ~lilac weave~
+doesn't write that file, so the link would lead nowhere. So [[f:mkArchive]] fails for such links
+[[(f:mkArchive-fileLinksToDocuments)]], and gives the ID link to use instead. The
+object of an Org file has the same path with another extension (~.lobj~, or none
+in our tests), so [[f:findFileLinksToDocuments]] compares the paths without their
+extensions. See [[t:0409-file-links-to-documents]].
+
+#+name: f:findFileLinksToDocuments
+#+begin_src haskell
+findFileLinksToDocuments :: [(GPath, Object)] -> [(GPath, FilePath, OID)]
+findFileLinksToDocuments pathObjs =
+  [ (gPath, filePath, obj.orgDoc.oid)
+  | (gPath, filePath) <- fileLinks pathObjs,
+    takeExtension filePath == ".org",
+    let docPath = withoutExtension $ takeDirectory (decodeGPath gPath) </> filePath,
+    Just obj <- [lookup docPath objectsByPath]
+  ]
+  where
+    objectsByPath :: Map FilePath Object
+    objectsByPath =
+      fromList [(withoutExtension $ decodeGPath gPath, obj) | (gPath, obj) <- pathObjs]
+    withoutExtension :: FilePath -> FilePath
+    withoutExtension = dropExtension . normalise
+#+end_src
+
+#+name: ti:0409-file-links-to-documents-a
+#+header: :tangle test/Lilac/CompileSpec/0409-file-links-to-documents-a
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d090
+:END:
+
+See [[file:0409-file-links-to-documents-b.org][b]] and [[file:./0409-file-links-to-documents-a][a]].
+#+end_src
+
+#+name: ti:0409-file-links-to-documents-b
+#+header: :tangle test/Lilac/CompileSpec/0409-file-links-to-documents-b.org
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d091
+:END:
+
+Hello.
+#+end_src
+
+#+name: t:0409-file-links-to-documents
+#+begin_src haskell
+expectArchiveError
+  ["0409-file-links-to-documents-a", "0409-file-links-to-documents-b.org"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found \"[[file:...]]\" links to Lilac documents, which can only be linked to by their ID:",
+          "  0409-file-links-to-documents-b.org (test/Lilac/CompileSpec/0409-file-links-to-documents-a): link to it as [[id:00000000-0000-0000-0000-00000000d091]]"
+        ]
+  )
 #+end_src
 
 ** Cycle detection for Noweb links
@@ -4897,6 +4978,7 @@ Below are all of the individual test cases.
 <<t:0401-broken-links-multi-ok-alternates>>
 <<t:0405-noweb-links-to-non-blocks>>
 <<t:0408-links-to-hidden-index-blocks>>
+<<t:0409-file-links-to-documents>>
 <<t:0406-broken-noweb-links>>
 <<t:0407-broken-noweb-links-elsewhere>>
 <<t:0402-doc-symbols-empty-object>>

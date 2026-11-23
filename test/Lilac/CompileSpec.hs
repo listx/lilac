@@ -184,6 +184,16 @@ spec = do
     )
 
   expectArchiveError
+    ["0409-file-links-to-documents-a", "0409-file-links-to-documents-b.org"]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found \"[[file:...]]\" links to Lilac documents, which can only be linked to by their ID:",
+            "  0409-file-links-to-documents-b.org (test/Lilac/CompileSpec/0409-file-links-to-documents-a): link to it as [[id:00000000-0000-0000-0000-00000000d091]]"
+          ]
+    )
+
+  expectArchiveError
     ["0406-broken-noweb-links"]
     ( toString
         $ T.intercalate

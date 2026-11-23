@@ -166,7 +166,7 @@ import Relude
 import Relude.Extra.Map (elems, insert, insertWith, lookup, lookupDefault, member)
 import System.Directory.OsPath qualified as D
 import System.Exit (die)
-import System.FilePath (dropTrailingPathSeparator, normalise, splitDirectories, takeFileName)
+import System.FilePath (dropExtension, dropTrailingPathSeparator, normalise, splitDirectories, takeDirectory, takeExtension, takeFileName, (</>))
 import System.OsPath qualified as P
 
 mkObject :: OrgDoc -> Object
@@ -292,6 +292,7 @@ mkArchive pathObjs = do
       brokenNowebLinks = findBrokenNowebLinks pathObjs symbols --
       nowebLinksToNonBlocks = findNowebLinksToNonBlocks pathObjs symbols --
       linksToHiddenIndexBlocks = findLinksToHiddenIndexBlocks pathObjs symbols --
+      fileLinksToDocuments = findFileLinksToDocuments pathObjs --
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty --
       tanglePathsAsDirectories = findTanglePathsAsDirectories pathObjsNonEmpty --
       duplicateOids = findDuplicateOids pathObjs --
@@ -334,6 +335,12 @@ mkArchive pathObjs = do
           <> intercalate
             "\n"
             (map (showBrokenLink symbols) linksToHiddenIndexBlocks)
+    | fileLinksToDocuments /= [] ->
+        Left
+          $ "Found \"[[file:...]]\" links to Lilac documents, which can only be linked to by their ID:\n"
+          <> intercalate
+            "\n"
+            (map showFileLinkToDocument fileLinksToDocuments)
     | duplicateTanglePaths /= [] ->
         Left
           $ "Found duplicate tangle paths:\n"
@@ -404,6 +411,15 @@ mkArchive pathObjs = do
         <> "; refer to it as <<"
         <> T.unpack (show link)
         <> ">>"
+    showFileLinkToDocument :: (GPath, FilePath, OID) -> String
+    showFileLinkToDocument (gPath, filePath, oid) =
+      "  "
+        <> filePath
+        <> " ("
+        <> decodeGPath gPath
+        <> "): link to it as [[id:"
+        <> show oid
+        <> "]]"
     showDuplicateTanglePaths :: (Text, [GPath]) -> String
     showDuplicateTanglePaths (tanglePath, gPaths) =
       "  " <> T.unpack tanglePath <> " (" <> showGPaths gPaths <> ")"
@@ -664,7 +680,7 @@ findBrokenFileLinks ::
   [(GPath, Object)] ->
   IO [(GPath, FilePath)]
 findBrokenFileLinks =
-  foldlM validateFilePath [] . allFilePaths
+  foldlM validateFilePath [] . fileLinks
   where
     validateFilePath ::
       [(GPath, FilePath)] ->
@@ -678,18 +694,14 @@ findBrokenFileLinks =
       if exists
         then pure acc
         else pure $ (objPath, filePath) : acc
-    allFilePaths :: [(GPath, Object)] -> [(GPath, FilePath)]
-    allFilePaths pathObjs =
-      foldl'
-        ( \acc (gPath, obj) ->
-            let result =
-                  zip
-                    (repeat gPath)
-                    (concatMap extractFilesFromCell obj.orgDoc.cells)
-             in acc <> result
-        )
-        []
-        pathObjs
+
+fileLinks :: [(GPath, Object)] -> [(GPath, FilePath)]
+fileLinks pathObjs =
+  [ (gPath, filePath)
+  | (gPath, obj) <- pathObjs,
+    filePath <- concatMap extractFilesFromCell obj.orgDoc.cells
+  ]
+  where
     extractFilesFromCell :: Cell -> [FilePath]
     extractFilesFromCell = \case
       CHeading heading -> extractFilesFromProse heading.body
@@ -719,6 +731,21 @@ findBrokenFileLinks =
     extractFileFromLink :: Link -> Maybe FilePath
     extractFileFromLink (Link _ (LinkTargetFilePath filePath)) = Just filePath
     extractFileFromLink _ = Nothing
+
+findFileLinksToDocuments :: [(GPath, Object)] -> [(GPath, FilePath, OID)]
+findFileLinksToDocuments pathObjs =
+  [ (gPath, filePath, obj.orgDoc.oid)
+  | (gPath, filePath) <- fileLinks pathObjs,
+    takeExtension filePath == ".org",
+    let docPath = withoutExtension $ takeDirectory (decodeGPath gPath) </> filePath,
+    Just obj <- [lookup docPath objectsByPath]
+  ]
+  where
+    objectsByPath :: Map FilePath Object
+    objectsByPath =
+      fromList [(withoutExtension $ decodeGPath gPath, obj) | (gPath, obj) <- pathObjs]
+    withoutExtension :: FilePath -> FilePath
+    withoutExtension = dropExtension . normalise
 
 getCitationDeps ::
   ProjectConf ->
