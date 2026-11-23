@@ -389,6 +389,14 @@ spec = do
     parse "#+date: [[https://x.y][today]]"
       `shouldSatisfy` either (T.isInfixOf "a title, an author, or a date can only have text and style markers") (const False)
 
+  it "0002-doc-metadata-language" $ do
+    let parse :: Text -> Either Text OrgDoc
+        parse value = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines ["#+language: " <> value, "", "Hello."]
+    forM_ ["en", "de", "pt-BR", "zh-Hant-TW"] $ \value -> parse value `shouldSatisfy` isRight
+    forM_ ["de x", "en_US", "-en", "en-", "fr--CA", "日本"] $ \value ->
+      parse value
+        `shouldSatisfy` either (T.isInfixOf "\"#+language:\" takes a language tag, such as en, de, or pt-BR") (const False)
+
   shouldFailWithMessage
     "0002-meta-include"
     "#+setupfile is not supported, because Lilac only reads the content of the document itself"

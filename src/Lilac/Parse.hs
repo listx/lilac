@@ -480,9 +480,16 @@ docMetaEntryParser = do
   when (key `elem` ["title", "author", "date"]) $ case parseTitle value of --
     Left (titleOffset, err) -> MP.setOffset (valueOffset + titleOffset) >> fail err
     Right _ -> pure ()
+  when (key == "language" && not (isLanguageTag value)) $ do
+    MP.setOffset valueOffset
+    fail "\"#+language:\" takes a language tag, such as en, de, or pt-BR" --
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '_')]
+    isLanguageTag :: Text -> Bool
+    isLanguageTag value =
+      all (\part -> not (T.null part) && T.all (\c -> isAscii c && isAlphaNum c) part)
+        $ T.splitOn "-" value
     avoidParsingBlockMetadata :: OrgParser ()
     avoidParsingBlockMetadata =
       mapM_

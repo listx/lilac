@@ -1509,9 +1509,16 @@ docMetaEntryParser = do
   when (key `elem` ["title", "author", "date"]) $ case parseTitle value of -- (ref:f:docMetaEntryParser-title)
     Left (titleOffset, err) -> MP.setOffset (valueOffset + titleOffset) >> fail err
     Right _ -> pure ()
+  when (key == "language" && not (isLanguageTag value)) $ do
+    MP.setOffset valueOffset
+    fail "\"#+language:\" takes a language tag, such as en, de, or pt-BR" -- (ref:f:docMetaEntryParser-language)
   pure (key, value)
   where
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '_')]
+    isLanguageTag :: Text -> Bool
+    isLanguageTag value =
+      all (\part -> not (T.null part) && T.all (\c -> isAscii c && isAlphaNum c) part)
+        $ T.splitOn "-" value
     avoidParsingBlockMetadata :: OrgParser ()
     avoidParsingBlockMetadata =
       mapM_
@@ -1734,6 +1741,23 @@ it "0002-doc-metadata-author-markup" $ do
     `shouldSatisfy` either (T.isInfixOf "a title, an author, or a date can only have text and style markers") (const False)
 #+end_src
 
+The ~lang~ of the page comes from ~#+language:~ (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getDocLanguage][f:getDocLanguage]]), so it must be a language tag: words of letters and digits with
+~-~ between them, such as ~en~ or ~pt-BR~ [[(f:docMetaEntryParser-language)]].
+Otherwise we would weave any other value as it is, as in ~lang="de x"~, which
+browsers ignore. See
+[[t:0002-doc-metadata-language]].
+
+#+name: t:0002-doc-metadata-language
+#+begin_src haskell
+it "0002-doc-metadata-language" $ do
+  let parse :: Text -> Either Text OrgDoc
+      parse value = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines ["#+language: " <> value, "", "Hello."]
+  forM_ ["en", "de", "pt-BR", "zh-Hant-TW"] $ \value -> parse value `shouldSatisfy` isRight
+  forM_ ["de x", "en_US", "-en", "en-", "fr--CA", "日本"] $ \value ->
+    parse value
+      `shouldSatisfy` either (T.isInfixOf "\"#+language:\" takes a language tag, such as en, de, or pt-BR") (const False)
+#+end_src
 
 #+name: f:parseTitle
 #+begin_src haskell
@@ -19514,6 +19538,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-title-link>>
 <<t:0002-doc-metadata-title-open-style>>
 <<t:0002-doc-metadata-author-markup>>
+<<t:0002-doc-metadata-language>>
 <<t:0002-meta-include>>
 <<t:0002-doc-metadata-exclude-tags>>
 <<t:0004-headings>>
