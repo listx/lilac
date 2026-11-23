@@ -279,9 +279,11 @@ text and file names, came next. Its findings are under
 next; its findings are under [[id:ab9bbb55-16e2-4a5e-9be3-836210619073][Audit of lilac serve]]. A fifteenth audit, of what
 Lilac says against what it does, came next. Its findings are under
 [[id:97f004b0-9c3c-4e27-90fc-731e73f29a9b][Audit of what Lilac says against what it does]]. A sixteenth audit, of the edges
-of the syntax and of the subcommands, came last. Its findings are under
-[[id:b1b6985a-bea6-4352-beac-004688c8877a][Audit of the edges of the syntax and of the subcommands]], at the end of this
-section.
+of the syntax and of the subcommands, came next. Its findings are under
+[[id:b1b6985a-bea6-4352-beac-004688c8877a][Audit of the edges of the syntax and of the subcommands]]. A seventeenth audit, of
+the woven pages and the output of the other subcommands, came last. Its findings
+are under [[id:bf123aeb-ae79-427f-b02a-299d21e5d2e0][Audit of the woven pages and of what the subcommands print]], at the
+end of this section.
 
 ** Wrong output
 
@@ -1753,3 +1755,88 @@ objects or archives.
 Every other error of Lilac starts in lowercase, as in ~could not read~ and
 ~could not parse the bibliography~, except for ~Could not parse project
 configuration~. Start it in lowercase too, with the same wording as the others.
+
+** Audit of the woven pages and of what the subcommands print
+:PROPERTIES:
+:ID:       bf123aeb-ae79-427f-b02a-299d21e5d2e0
+:END:
+
+We did this audit on 2026-11-23, after we fixed all of the items above.
+~make tangle~, ~make test~ (442 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It checked the woven pages of Lilac's own site, of a document that puts every
+kind of cell together, and of a project with documents in a subdirectory, for
+HTML that is not nested right, ~id~ values that are used twice, and links
+(including those of the backlink popups) to pages or anchors that don't exist.
+It also compared the tangled files with the prose on Noweb references, and what
+each subcommand prints with what the others print. Much of it already holds.
+The pages are well-formed, and every one of the 982 links in the backlink
+popups of Lilac's site leads somewhere. The expansion of Noweb references
+follows the rules in [[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba][Tangling algorithm]], and a test reads every test input. We
+reproduced every item below with a ~lilac~ built from the commit that fixed the
+last of the items above. The items come
+roughly in order of severity.
+
+*** TODO archive: fail for a link to an ~index~ block that is not woven
+
+An ~index~ block is hidden by default, so [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveCell][f:weaveCell]] leaves it out of the
+page. But a link to it, as in ~[[index]]~, or a Noweb reference to it, still
+compiles. We weave it as a link to ~#b-index~, which is nowhere on the page.
+Fail for such a link, and say that ~#+header: :hidden false~ weaves the block.
+
+*** TODO lint: count a tangled file that a pathspec leaves out as tracked
+
+The ~nonTangledPathspecs~ that ~lilac init~ writes have ~:(exclude,top)*.org~, which
+leaves out every Org file, in any directory. A block that tangles ~gen.org~ then
+makes ~lilac lint~ report ~tangled but not tracked: gen.org~, though Git tracks it,
+because [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitLsFiles][f:gitLsFiles]] only lists the files that the pathspecs don't leave
+out. A tangled file only has to be tracked. The pathspecs are for the files that
+are /not/ tangled.
+
+*** TODO parse: keep the parentheses of a raw link, and leave punctuation out of its end
+
+A raw link never takes a ~)~, so ~https://en.wikipedia.org/wiki/Foo_(bar)~ becomes
+a link to ~https://en.wikipedia.org/wiki/Foo_(bar~, with the ~)~ after it as text.
+Orgmode keeps parentheses that match. Also, we only leave punctuation out of the
+end of a raw link when a space or the end of the line comes after it. So in
+~(see https://example.com/a.)~, the link takes the ~.~. Keep a ~)~ that closes a ~(~
+of the link, and leave the punctuation at its end out.
+
+*** TODO cli: take the global options anywhere, as the prose says
+
+The prose of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:globalOptionsHandler][f:globalOptionsHandler]] says that the global options "can be
+provided anywhere on the command line". They work before the subcommand and
+after all of its arguments, but ~lilac weave --verbose a.larc~ fails with
+~Invalid argument `a.larc'~, because the subcommand ends at the first option that
+it doesn't know.
+
+*** TODO archive: name the objects in errors the way the other errors do
+
+~Found duplicate tangle paths~ and ~Found duplicate OIDs~ list the objects as a
+Haskell list, as in ~foo/bar (["a.lobj","b.lobj"])~, with quotes and brackets.
+Every other error of ~lilac archive~ names an object without them, as in
+~(a.lobj)~.
+
+*** TODO serve: name the directory as it was given, and say when it is missing
+
+~lilac serve nope~ fails with ~cannot serve "/home/.../nope": not a directory~,
+though there is nothing at that path, and with the absolute path instead of the
+one that the user gave. ~lilac tangle~ and ~lilac weave~ name the directory as it
+was given, and start with the name of the subcommand, as in ~lilac tangle: cannot
+write into "Lilac.toml": not a directory~.
+
+*** TODO archive: say that an entry of an ~index~ block can't leave its directory
+
+An entry such as ~..~ or ~/a.org~ in ~sub/index.org~ fails with ~the archive has no
+object sub/../index.lobj~ (or ~sub//a.lobj~), which suggests that a document is
+missing, though no entry may lead out of the directory of its index. The list
+of bad entries also ends with an empty line, unlike the other errors.
+
+*** TODO doc: say how quote, verse, and export blocks are woven
+
+In Orgmode, a ~#+begin_quote~ block is prose, a ~#+begin_verse~ block keeps its line
+breaks, and a ~#+begin_export html~ block goes into the page as it is. Lilac
+weaves all three like an example block, as monospaced text that is not parsed,
+and the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so. Say it with the other differences from
+Orgmode, and point to rich blocks for prose in a box.
