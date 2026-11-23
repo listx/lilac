@@ -7,7 +7,7 @@ module Lilac.Serve
 where
 
 import Control.Concurrent (forkIO, threadDelay, withMVar)
-import Control.Concurrent.Async (withAsync)
+import Control.Concurrent.Async (race, withAsync)
 import Control.Concurrent.STM
   ( TChan,
     TVar,
@@ -27,7 +27,7 @@ import Data.Map.Strict (findWithDefault)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as T
-import Data.Time (defaultTimeLocale, formatTime)
+import Data.Time (defaultTimeLocale, formatTime, getCurrentTime)
 import Data.Time.LocalTime (getZonedTime)
 import Network.HTTP.Types (status200, status301, urlDecode)
 import Network.Wai (Middleware, rawPathInfo, rawQueryString, responseLBS)
@@ -35,6 +35,7 @@ import Network.Wai.Handler.WebSockets (websocketsOr)
 import Network.WebSockets qualified as WS
 import Relude
   ( Bool (False, True),
+    Either (Left, Right),
     FilePath,
     IO,
     Int,
@@ -46,6 +47,7 @@ import Relude
     Text,
     Type,
     atomically,
+    newEmptyMVar,
     not,
     notElem,
     otherwise,
@@ -54,6 +56,7 @@ import Relude
     readMVar,
     show,
     toLazy,
+    tryPutMVar,
     void,
     when,
     ($),
@@ -69,7 +72,9 @@ import Relude
 import Relude.Extra.Map (delete, insert, lookup)
 import System.Directory (doesDirectoryExist, doesFileExist, getModificationTime)
 import System.FSNotify
-  ( Event (Added, Modified),
+  ( Event (Added, Modified, WatchedDirectoryRemoved),
+    EventIsDirectory (IsDirectory),
+    WatchManager,
     eventPath,
     watchTree,
     withManager,
@@ -185,27 +190,62 @@ fsWatcher dir fsChan activePaths shutdownMVar fsWatcherDone logLock verbose = do
   let signalThreadExit = do
         logVerboseLn logLock verbose "done."
         putMVar fsWatcherDone ()
-  fsAction `finally` signalThreadExit
+  withManager watchUntilShutdown `finally` signalThreadExit
   where
-    fsAction =
-      withManager $ \mgr -> do
-        let normalizedDir = dropTrailingPathSeparator dir
-        void
-          $ watchTree --
-            mgr
-            normalizedDir
-            isSiteFsEvent
-            --
-            (debouncePerPath activePaths (signalFsEvent normalizedDir fsChan))
-        logVerboseLn
-          logLock
-          verbose
-          $ "[fsWatcher] Listening to "
-          <> T.pack dir
-          <> "..."
-        readMVar shutdownMVar --
-        logVerboseLn logLock verbose "[fsWatcher] Received shutdown signal."
-        logVerbose logLock verbose "[fsWatcher] Cleaning up resources... "
+    normalizedDir = dropTrailingPathSeparator dir
+    watchUntilShutdown :: WatchManager -> IO ()
+    watchUntilShutdown mgr = do
+      rootRemoved <- newEmptyMVar
+      stopWatching <-
+        watchTree --
+          mgr
+          normalizedDir
+          (\e -> isRootRemoved e || isSiteFsEvent e)
+          ( \e ->
+              if isRootRemoved e
+                then void $ tryPutMVar rootRemoved () --
+                else --
+                  debouncePerPath activePaths (signalFsEvent normalizedDir fsChan) e
+          )
+      logVerboseLn
+        logLock
+        verbose
+        $ "[fsWatcher] Listening to "
+        <> T.pack dir
+        <> "..."
+      removed <- untilShutdown $ readMVar rootRemoved --
+      stopWatching
+      when removed $ do
+        logVerboseLn logLock True
+          $ T.pack dir
+          <> " was removed; live reload waits for it to come back."
+        back <- untilShutdown waitForRoot --
+        when back $ do
+          logVerboseLn logLock True $ "Watching " <> T.pack dir <> " again."
+          now <- getCurrentTime
+          debouncePerPath --
+            activePaths
+            (signalFsEvent normalizedDir fsChan)
+            (Added normalizedDir now IsDirectory)
+          watchUntilShutdown mgr
+    untilShutdown :: IO () -> IO Bool
+    untilShutdown action = do
+      result <- race (readMVar shutdownMVar) action
+      case result of
+        Left () -> do
+          logVerboseLn logLock verbose "[fsWatcher] Received shutdown signal."
+          logVerbose logLock verbose "[fsWatcher] Cleaning up resources... "
+          pure False
+        Right () -> pure True
+    waitForRoot :: IO ()
+    waitForRoot = do
+      exists <- doesDirectoryExist normalizedDir
+      when (not exists) $ do
+        threadDelay 200_000
+        waitForRoot
+    isRootRemoved e = case e of
+      WatchedDirectoryRemoved {} -> dropTrailingPathSeparator (eventPath e) == normalizedDir
+      _ -> False
     --
     isSiteFsEvent e = case e of
       Added {} -> notHidden $ eventPath e
