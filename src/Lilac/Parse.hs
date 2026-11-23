@@ -2946,6 +2946,7 @@ listItemStartParser = do
   let levels = pState.listLevels
   (level, nextCellIsGlossaryTerm) <- listHeadIndentLevelParser --
   failIfTableOnSameLine --
+  when (isJust level.number) failIfCounter --
   listMarkers <-
     if nestsBeyond levels level
       then listItemNester level levels nextCellIsGlossaryTerm
@@ -2959,6 +2960,15 @@ listItemStartParser = do
         table <- MP.optional . MP.try . MP.lookAhead $ metaParser >> tableRowParser --
         when (isJust table) $ do
           fail "a table cannot be on the same line as a list item head"
+    failIfCounter :: OrgParser ()
+    failIfCounter = do
+      isCounter <-
+        MP.option False . MP.try . MP.lookAhead $ do
+          _ <- string "[@"
+          _ <- MP.takeWhile1P Nothing (\c -> isAsciiLower c || isAsciiUpper c || isDigit c)
+          True <$ char ']'
+      when isCounter
+        $ fail "Lilac numbers the items of an ordered list from 1, so a counter such as \"[@5]\" is not supported; number the items as they are"
     nestsBeyond :: [Level] -> Level -> Bool --
     nestsBeyond [] _ = True
     nestsBeyond (deepestLevel : _) level =

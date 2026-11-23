@@ -16014,6 +16014,7 @@ listItemStartParser = do
   let levels = pState.listLevels
   (level, nextCellIsGlossaryTerm) <- listHeadIndentLevelParser -- (ref:f:listItemStartParser-listHeadIndentLevelParser)
   failIfTableOnSameLine -- (ref:f:listItemStartParser-failIfTableOnSameLine)
+  when (isJust level.number) failIfCounter -- (ref:f:listItemStartParser-failIfCounter)
   listMarkers <-
     if nestsBeyond levels level
       then listItemNester level levels nextCellIsGlossaryTerm
@@ -16027,6 +16028,15 @@ listItemStartParser = do
         table <- MP.optional . MP.try . MP.lookAhead $ metaParser >> tableRowParser -- (ref:f:listItemStartParser-content-follows-head)
         when (isJust table) $ do
           fail "a table cannot be on the same line as a list item head"
+    failIfCounter :: OrgParser ()
+    failIfCounter = do
+      isCounter <-
+        MP.option False . MP.try . MP.lookAhead $ do
+          _ <- string "[@"
+          _ <- MP.takeWhile1P Nothing (\c -> isAsciiLower c || isAsciiUpper c || isDigit c)
+          True <$ char ']'
+      when isCounter
+        $ fail "Lilac numbers the items of an ordered list from 1, so a counter such as \"[@5]\" is not supported; number the items as they are"
     nestsBeyond :: [Level] -> Level -> Bool -- (ref:f:listItemStartParser-nestsBeyond)
     nestsBeyond [] _ = True
     nestsBeyond (deepestLevel : _) level =
@@ -16047,6 +16057,25 @@ Here we have already consumed the list head, so the error sticks. A nonzero
 ~continuationIndent~ [[(f:listItemStartParser-content-follows-head)]] tells us that
 there is something else on the same line as the list head (see
 [[f:listHeadIndentLevelParser]]). See also Rule 13 in [[id:32d34523-2148-4f2f-b2f3-2a2543a7d57c][Ordered list items]].
+
+Orgmode lets an ordered list item start with a counter, such as ~[@5]~, which
+sets its number. Lilac numbers the items from 1, and checks that each number is
+the one after the last (see the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]]), so we fail for a counter
+[[(f:listItemStartParser-failIfCounter)]], at the counter. Otherwise we would weave
+it as text at the start of the item, without a word. See [[t:0009-list-items-counter]].
+
+#+name: t:0009-list-items-counter
+#+begin_src haskell
+it "0009-list-items-counter" $ do
+  let parse :: [Text] -> Either Text OrgDoc
+      parse ls = L.parseOrgDoc $ T.unlines (nilOidOrgDocPrefix : ls)
+      message :: Text
+      message = "Lilac numbers the items of an ordered list from 1, so a counter such as \"[@5]\" is not supported"
+  parse ["  1) [@5] five"] `shouldSatisfy` either (T.isInfixOf message) (const False)
+  parse ["  1) one", "", "  2) [@c] see"] `shouldSatisfy` either (T.isInfixOf message) (const False)
+  parse ["  - [@5] five"] `shouldSatisfy` isRight
+  parse ["  1) [@ five]"] `shouldSatisfy` isRight
+#+end_src
 
 The ~nestsBeyond~ function [[(f:listItemStartParser-nestsBeyond)]] just checks whether
 the indentation we found in the (just-parsed) level is the same as the
@@ -20272,6 +20301,7 @@ Below are all of the individual test cases.
 <<t:0009-list-indentation-proper-indent>>
 <<t:0009-list-indentation-top-level-too-deep>>
 <<t:0009-list-items-need-blank-line-separator>>
+<<t:0009-list-items-counter>>
 <<t:0009-lists-cannot-be-mixed-on-their-own-ordered>>
 <<t:0009-lists-cannot-be-mixed-on-their-own>>
 <<t:0009-lists-prohibited>>

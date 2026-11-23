@@ -2959,6 +2959,16 @@ spec = do
     "a list item needs an empty line before it"
     12
 
+  it "0009-list-items-counter" $ do
+    let parse :: [Text] -> Either Text OrgDoc
+        parse ls = L.parseOrgDoc $ T.unlines (nilOidOrgDocPrefix : ls)
+        message :: Text
+        message = "Lilac numbers the items of an ordered list from 1, so a counter such as \"[@5]\" is not supported"
+    parse ["  1) [@5] five"] `shouldSatisfy` either (T.isInfixOf message) (const False)
+    parse ["  1) one", "", "  2) [@c] see"] `shouldSatisfy` either (T.isInfixOf message) (const False)
+    parse ["  - [@5] five"] `shouldSatisfy` isRight
+    parse ["  1) [@ five]"] `shouldSatisfy` isRight
+
   shouldFailWithMessage
     "0009-lists-cannot-be-mixed-on-their-own-ordered"
     "expected ORDERED list item at this level"
