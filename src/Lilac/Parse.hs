@@ -597,8 +597,8 @@ failIfUnsupportedKeyword offset key =
     resultsReason =
       "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
     spellingOf :: String -> String
-    spellingOf key =
-      "it is an old spelling of \"#+" <> key <> ":\"; write that instead"
+    spellingOf newKey =
+      "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
 
 failIfHeaderArgs :: Int -> Text -> OrgParser ()
 failIfHeaderArgs offset text =
