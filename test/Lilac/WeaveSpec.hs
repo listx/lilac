@@ -229,6 +229,20 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-table-marking-chars-as-text"
+    [ "<thead><tr><th>Marker</th><th>Style</th></tr></thead>",
+      "<td>*</td><td>bold</td>",
+      "<td>_</td><td>underline</td>",
+      "<td>$</td><td>none</td>"
+    ]
+
+  weaveExpect
+    "0300-weave-table-colgroups"
+    [ "<colgroup><col><col class=\"table-vertical-thin-line-col\"></colgroup><colgroup><col class=\"table-vertical-thick-line-colgroup\"></colgroup><tbody>",
+      "<colgroup><col><col class=\"table-vertical-thin-line-col\"></colgroup><tbody><tr class=\"table-body-row\"><td>/etc</td>"
+    ]
+
+  weaveExpect
     "0300-weave-table-leading-line"
     [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
       "<tr class=\"table-body-row\"><td>x</td><td>y</td></tr>"

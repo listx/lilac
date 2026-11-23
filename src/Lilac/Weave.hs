@@ -298,6 +298,7 @@ import Relude
     Text,
     Type,
     Word8,
+    all,
     any,
     ask,
     break,
@@ -1393,31 +1394,29 @@ weaveTableColumnGroups table = do
     getColgroups =
       maybe
         [getMaxCol table]
-        ( reverse --
-            . foldl' getColgroupSizes [0]
+        ( colgroupSizes --
+            . map tableCellText
             . getTableCellsFromRow table
         )
         getColgroupsRow
     getColgroupsRow =
-      foldl' findSlash Nothing $ getFirstColumnCells table --
+      listToMaybe --
+        [ row
+        | ((row, _col), prose) <- getFirstColumnCells table,
+          tableCellText prose == "/"
+        ]
+    colgroupSizes :: [Text] -> [Int] --
+    colgroupSizes markers =
+      reverse . foldl' addColumn [] $ zip ("" : markers) markers
       where
-        findSlash :: Maybe Int -> ((Int, Int), Prose) -> Maybe Int
-        findSlash acc ((row, _col), prose)
-          | isJust acc = acc
-          | proseHasNonExportMarker prose = Just row
-          | otherwise = acc
-        proseHasNonExportMarker :: Prose -> Bool
-        proseHasNonExportMarker = proseHas "/"
-    getColgroupSizes :: [Int] -> Prose -> [Int] --
-    getColgroupSizes ns prose = case ns of
-      [] -> []
-      [0] -> [1] --
-      acc@(latest : rest)
-        | proseHasColgroupStartMarker prose -> 1 : acc
-        | otherwise -> latest + 1 : rest
-      where
-        proseHasColgroupStartMarker :: Prose -> Bool
-        proseHasColgroupStartMarker = proseHas "<" --
+        addColumn :: [Int] -> (Text, Text) -> [Int]
+        addColumn sizes (markerBefore, marker) = case sizes of
+          latest : rest
+            | not $ startsGroup markerBefore marker -> latest + 1 : rest
+          _ -> 1 : sizes
+        startsGroup :: Text -> Text -> Bool
+        startsGroup markerBefore marker =
+          elem marker ["<", "<>"] || elem markerBefore [">", "<>"] --
 
 getTableCellsFromRow :: Table -> Int -> [Prose]
 getTableCellsFromRow table n =
@@ -1435,7 +1434,15 @@ getTableCellsFromRow table n =
 
 hasMarkingColumn :: Table -> Bool
 hasMarkingColumn table =
-  any (not . tableCellLacks markingChars) $ getFirstColumnCells table --
+  any isMarkingCell cells --
+    && all (\cell -> isMarkingCell cell || isBlank cell) cells --
+  where
+    cells :: [((Int, Int), Prose)]
+    cells = getFirstColumnCells table
+    isMarkingCell :: ((Int, Int), Prose) -> Bool
+    isMarkingCell = not . tableCellLacks markingChars
+    isBlank :: ((Int, Int), Prose) -> Bool
+    isBlank (_, prose) = null prose.unProse || prose == tableHorizontalLine
 
 getFirstColumnCells :: Table -> [((Int, Int), Prose)]
 getFirstColumnCells table =
@@ -1455,14 +1462,11 @@ getMaxRow table = foldl' max 0 . map fst $ keys table.grid
 getMaxCol :: Table -> Int
 getMaxCol table = foldl' max 0 . map snd $ keys table.grid
 
-proseHas :: Text -> Prose -> Bool
-proseHas prefix prose = case prose.unProse of
-  [] -> False
-  (firstPToken : _) -> case firstPToken of
-    PTokenStyledText styledText ->
-      (maskToStyles styledText.style == [])
-        && T.isPrefixOf prefix styledText.body
-    _ -> False
+tableCellText :: Prose -> Text
+tableCellText prose = case prose.unProse of
+  [PTokenStyledText styledText]
+    | maskToStyles styledText.style == [] -> styledText.body
+  _ -> ""
 
 weaveTableRows :: Table -> HtmlWeaver ()
 weaveTableRows table = do
@@ -1479,7 +1483,10 @@ getWovenRows table =
     invisibleRows =
       [ row
       | tableCell@((row, _col), _) <- getFirstColumnCells table,
-        not $ tableCellLacks markingCharsInvisible tableCell
+        not (tableCellLacks "/" tableCell) --
+          || ( hasMarkingColumn table
+                 && not (tableCellLacks markingCharsInvisible tableCell)
+             )
       ]
     rowHasTextAlignMarkers row =
       any (isJust . isTextAlignMarker) $ getTableCellsFromRow table row

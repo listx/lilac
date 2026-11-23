@@ -347,6 +347,7 @@ import Relude
     Text,
     Type,
     Word8,
+    all,
     any,
     ask,
     break,
@@ -492,7 +493,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:tableCellLacks>>
 <<f:getMaxRow>>
 <<f:getMaxCol>>
-<<f:proseHas>>
+<<f:tableCellText>>
 <<f:weaveTableRows>>
 <<f:getWovenRows>>
 <<f:splitTableHead>>
@@ -5120,8 +5121,8 @@ the other hand, tables are necessarily verbose because of several reasons:
     [[f:weaveTableColumnGroups]] for the columns.
 
   - Org mode allows /marking characters/, which are not to be displayed in the
-    HTML output (they should be invisible). See [[f:weaveTableColumnGroups]]
-    [[(f:weaveTableColumnGroups-proseHasColgroupStartMarker)]].
+    HTML output (they should be invisible). See [[f:hasMarkingColumn]] and
+    [[f:weaveTableColumnGroups]].
 
 The starting point is [[f:weaveTable]] where we group together the table with its
 caption inside a ~<figure>~ element [[(f:weaveTable-figure)]]. We also weave the
@@ -5181,10 +5182,11 @@ weaveTableCaption lci table linkAnchor = do
 
 In the world of HTML tables, /column groups/ let you apply certain properties to
 entire columns. For us, we use column groups to set vertical line styles, if the
-user specified a ~<~ character to mark the start of a column group. The ~<~
-character is only read from a row containing the "do not export" marking
-character ~/~. See [[tbl:Marking characters]] for an example of how this is used in
-practice.
+user marked where the column groups start and end. As in Orgmode, the markers
+come from a row whose first cell is the "do not export" marking character
+~/~: a ~<~ starts a group at its column, a ~>~ ends a group at its column (so the
+next column starts a new one), and a ~<>~ does both. See [[tbl:Marking characters]]
+for an example of how this is used in practice.
 
 #+name: f:weaveTableColumnGroups
 #+begin_src haskell
@@ -5206,40 +5208,37 @@ weaveTableColumnGroups table = do
     getColgroups =
       maybe
         [getMaxCol table]
-        ( reverse -- (ref:f:weaveTableColumnGroups-colgroups-helper)
-            . foldl' getColgroupSizes [0]
+        ( colgroupSizes -- (ref:f:weaveTableColumnGroups-colgroups-helper)
+            . map tableCellText
             . getTableCellsFromRow table
         )
         getColgroupsRow
     getColgroupsRow =
-      foldl' findSlash Nothing $ getFirstColumnCells table -- (ref:f:weaveTableColumnGroups-getColgroupsRow)
+      listToMaybe -- (ref:f:weaveTableColumnGroups-getColgroupsRow)
+        [ row
+        | ((row, _col), prose) <- getFirstColumnCells table,
+          tableCellText prose == "/"
+        ]
+    colgroupSizes :: [Text] -> [Int] -- (ref:f:weaveTableColumnGroups-sizes)
+    colgroupSizes markers =
+      reverse . foldl' addColumn [] $ zip ("" : markers) markers
       where
-        findSlash :: Maybe Int -> ((Int, Int), Prose) -> Maybe Int
-        findSlash acc ((row, _col), prose)
-          | isJust acc = acc
-          | proseHasNonExportMarker prose = Just row
-          | otherwise = acc
-        proseHasNonExportMarker :: Prose -> Bool
-        proseHasNonExportMarker = proseHas "/"
-    getColgroupSizes :: [Int] -> Prose -> [Int] -- (ref:f:weaveTableColumnGroups-sizes)
-    getColgroupSizes ns prose = case ns of
-      [] -> []
-      [0] -> [1] -- (ref:f:weaveTableColumnGroups-initial-term)
-      acc@(latest : rest)
-        | proseHasColgroupStartMarker prose -> 1 : acc
-        | otherwise -> latest + 1 : rest
-      where
-        proseHasColgroupStartMarker :: Prose -> Bool
-        proseHasColgroupStartMarker = proseHas "<" -- (ref:f:weaveTableColumnGroups-proseHasColgroupStartMarker)
+        addColumn :: [Int] -> (Text, Text) -> [Int]
+        addColumn sizes (markerBefore, marker) = case sizes of
+          latest : rest
+            | not $ startsGroup markerBefore marker -> latest + 1 : rest
+          _ -> 1 : sizes
+        startsGroup :: Text -> Text -> Bool
+        startsGroup markerBefore marker =
+          elem marker ["<", "<>"] || elem markerBefore [">", "<>"] -- (ref:f:weaveTableColumnGroups-end)
 #+end_src
 
 We start with ~getColgroups~ [[(f:weaveTableColumnGroups-getColgroups)]], which
 ultimately returns a list of column group sizes (each integer being how many
 columns are in that group). By default we assume that we only have 1 column
 group (which encompasses all columns in the table, via [[f:getMaxCol]]). However, if
-we can detect a special row which has a slash (~/~) in the first column and which
-has column group start markers (~<~) then we use that to generate the list of
-column group sizes.
+we can detect a special row which has a slash (~/~) in the first column, then we
+use its markers to generate the list of column group sizes.
 
 #+name: f:getMaxCol
 #+begin_src haskell
@@ -5247,23 +5246,24 @@ getMaxCol :: Table -> Int
 getMaxCol table = foldl' max 0 . map snd $ keys table.grid
 #+end_src
 
-[[f:proseHas]] checks whether a table cell's prose has a particular piece of text.
+[[f:tableCellText]] gives the text of a table cell that is only plain text, such as
+a marker, and an empty text for any other cell.
 
-#+name: f:proseHas
+#+name: f:tableCellText
 #+begin_src haskell
-proseHas :: Text -> Prose -> Bool
-proseHas prefix prose = case prose.unProse of
-  [] -> False
-  (firstPToken : _) -> case firstPToken of
-    PTokenStyledText styledText ->
-      (maskToStyles styledText.style == [])
-        && T.isPrefixOf prefix styledText.body
-    _ -> False
+tableCellText :: Prose -> Text
+tableCellText prose = case prose.unProse of
+  [PTokenStyledText styledText]
+    | maskToStyles styledText.style == [] -> styledText.body
+  _ -> ""
 #+end_src
 
 We get the row with the slash in it via ~getColgroupsRow~
 [[(f:weaveTableColumnGroups-getColgroupsRow)]], which looks at all the cells in the
-very first column with [[f:getFirstColumnCells]].
+very first column with [[f:getFirstColumnCells]]. The first cell has to be just the
+~/~, as in Orgmode. Otherwise we would take any first cell that starts with a
+~/~, such as ~\/etc~, as the start of such a row. We would also take a ~<~ at the
+start of any cell of that row, such as ~<ip>~, as a marker.
 
 #+name: f:getFirstColumnCells
 #+begin_src haskell
@@ -5296,13 +5296,51 @@ getTableCellsFromRow table n =
 #+end_src
 
 [[f:hasMarkingColumn]] checks whether the first column of the table is a column of
-marking characters. We never show such a column to the reader.
+marking characters. We never show such a column to the reader. As in Orgmode, that is
+so when it has at least one marking character
+[[(f:getTableCellsFromRow-markingCharsExistence)]], and each of its other cells is
+empty (or is a horizontal line) [[(f:hasMarkingColumn-all)]]. Suppose that we took
+the first column as one of marking characters as soon as any of its cells holds
+one. Then we would weave a table with the style markers ~*~ and ~_~ in its first
+column, under a cell with the name of that column, without that column.
 
 #+name: f:hasMarkingColumn
 #+begin_src haskell
 hasMarkingColumn :: Table -> Bool
 hasMarkingColumn table =
-  any (not . tableCellLacks markingChars) $ getFirstColumnCells table -- (ref:f:getTableCellsFromRow-markingCharsExistence)
+  any isMarkingCell cells -- (ref:f:getTableCellsFromRow-markingCharsExistence)
+    && all (\cell -> isMarkingCell cell || isBlank cell) cells -- (ref:f:hasMarkingColumn-all)
+  where
+    cells :: [((Int, Int), Prose)]
+    cells = getFirstColumnCells table
+    isMarkingCell :: ((Int, Int), Prose) -> Bool
+    isMarkingCell = not . tableCellLacks markingChars
+    isBlank :: ((Int, Int), Prose) -> Bool
+    isBlank (_, prose) = null prose.unProse || prose == tableHorizontalLine
+#+end_src
+
+[[t:0300-weave-table-marking-chars-as-text]] checks a table whose first column has
+marking characters and other text.
+
+#+name: ti:0300-weave-table-marking-chars-as-text
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-table-marking-chars-as-text
+#+begin_src org
+| Marker | Style     |
+|--------+-----------|
+| *      | bold      |
+| _      | underline |
+| $      | none      |
+#+end_src
+
+#+name: t:0300-weave-table-marking-chars-as-text
+#+begin_src haskell
+weaveExpect
+  "0300-weave-table-marking-chars-as-text"
+  [ "<thead><tr><th>Marker</th><th>Style</th></tr></thead>",
+    "<td>*</td><td>bold</td>",
+    "<td>_</td><td>underline</td>",
+    "<td>$</td><td>none</td>"
+  ]
 #+end_src
 
 [[f:tableCellLacks]] just checks whether a table cell does not consist of any one of
@@ -5320,12 +5358,35 @@ tableCellLacks chars (_, prose) = case prose.unProse of
   _ -> True
 #+end_src
 
-Back to [[f:weaveTableColumnGroups]], ~getColgroupSizes~
-[[(f:weaveTableColumnGroups-sizes)]] simply looks for the ~<~ character to see if we
-should create a new column group; otherwise it simply increments the column
-group size. We start out with ~[0]~ as the initial term and immediately compute it
-as ~[1]~ [[(f:weaveTableColumnGroups-initial-term)]] so that we can skip the first
-column (because the ~<~ is optional for the very first column group).
+Back to [[f:weaveTableColumnGroups]], ~colgroupSizes~
+[[(f:weaveTableColumnGroups-sizes)]] goes through the markers of the columns, and
+puts each column in the group of the column before it, unless the column starts
+a group (with ~<~ or ~<>~), or the column before it ends one (with ~>~ or ~<>~)
+[[(f:weaveTableColumnGroups-end)]]. The first column always starts a group, so a ~<~
+is optional there. If we only looked for the ~<~, we would weave ~| / | | > | |~
+as one group, though Orgmode makes two.
+
+[[t:0300-weave-table-colgroups]] checks a group that a ~>~ ends, and a table whose
+first cell only starts with a ~/~.
+
+#+name: ti:0300-weave-table-colgroups
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-table-colgroups
+#+begin_src org
+| / |   | > |   |
+|   | a | b | c |
+
+| \/etc | <ip> |
+| a     | b    |
+#+end_src
+
+#+name: t:0300-weave-table-colgroups
+#+begin_src haskell
+weaveExpect
+  "0300-weave-table-colgroups"
+  [ "<colgroup><col><col class=\"table-vertical-thin-line-col\"></colgroup><colgroup><col class=\"table-vertical-thick-line-colgroup\"></colgroup><tbody>",
+    "<colgroup><col><col class=\"table-vertical-thin-line-col\"></colgroup><tbody><tr class=\"table-body-row\"><td>/etc</td>"
+  ]
+#+end_src
 
 We draw both thick and thin vertical lines, depending on the situation. Thin
 lines separate columns, and thick lines separate column groups. We use the
@@ -5360,10 +5421,13 @@ weaveTableRows table = do
 
 [[f:getWovenRows]] gets the numbers of all of the rows that are woven, from the
 top row (with 1-based indexing) down to the bottommost one, which we find with
-[[f:getMaxRow]]. It leaves out the rows that are never shown to the reader: those
-with one of the marking characters of [[id:3b072b1b-c63e-4fca-ab56-9388d11aa3c0::f:markingCharsInvisible][f:markingCharsInvisible]] in the first
-column (which make the entire row invisible), and rows of text alignment
-markers (such as ~<l>~), which only hold settings.
+[[f:getMaxRow]]. It leaves out the rows that are never shown to the reader: rows
+of column groups, whose first cell is a ~/~ [[(f:getWovenRows-slash)]], rows with
+one of the other marking characters of [[id:3b072b1b-c63e-4fca-ab56-9388d11aa3c0::f:markingCharsInvisible][f:markingCharsInvisible]] in a column of
+marking characters (see [[f:hasMarkingColumn]]), and rows of text alignment
+markers (such as ~<l>~), which only hold settings. As in Orgmode, we weave a row
+that starts with a ~_~ or a ~$~ in a table without a column of marking
+characters, where these are just text.
 
 #+name: f:getWovenRows
 #+begin_src haskell
@@ -5376,7 +5440,10 @@ getWovenRows table =
     invisibleRows =
       [ row
       | tableCell@((row, _col), _) <- getFirstColumnCells table,
-        not $ tableCellLacks markingCharsInvisible tableCell
+        not (tableCellLacks "/" tableCell) -- (ref:f:getWovenRows-slash)
+          || ( hasMarkingColumn table
+                 && not (tableCellLacks markingCharsInvisible tableCell)
+             )
       ]
     rowHasTextAlignMarkers row =
       any (isJust . isTextAlignMarker) $ getTableCellsFromRow table row
@@ -9347,6 +9414,8 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-encode-html-id-part>>
 <<t:0300-weave-colliding-anchors>>
 <<t:0300-weave-table-text-align-marking-column>>
+<<t:0300-weave-table-marking-chars-as-text>>
+<<t:0300-weave-table-colgroups>>
 <<t:0300-weave-table-leading-line>>
 <<t:0300-weave-table-no-head>>
 <<t:0300-weave-table-two-head-rows>>
