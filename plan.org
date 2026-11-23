@@ -288,8 +288,11 @@ findings are under [[id:ff8df182-b492-4f82-9d0c-996bc569e14e][Audit of how the p
 nineteenth audit, of links between documents and of what blocks take, came
 next; its findings are under [[id:3c186c65-e2bc-4d36-a1d8-29ce2c489c7c][Audit of links between documents, and of what
 blocks take]]. A twentieth audit, of documents with little in them and of errors
-in several files, came last. Its findings are under [[id:94305473-9b6b-449a-a5df-d9de735ef5fe][Audit of documents with
-little in them, and of errors in several files]], at the end of this section.
+in several files, came next. Its findings are under [[id:94305473-9b6b-449a-a5df-d9de735ef5fe][Audit of documents with
+little in them, and of errors in several files]]. A twenty-first audit, of the
+starter project and of what each page shows, came last. Its findings are under
+[[id:7e5cbda2-45a9-4aae-993a-14aafb1d5b7f][Audit of the starter project and of what each page shows]], at the end of
+this section.
 
 ** Wrong output
 
@@ -2041,3 +2044,27 @@ A second ~#+author:~ or ~#+date:~ line replaces the first, without a word, and o
 the last one is woven. Lilac fails for a repeated ~#+title:~, ~#+language:~, or
 ~#+cite_export:~, because one of the values would be dropped. Orgmode joins the
 values of the lines with a space.
+
+** Audit of the starter project and of what each page shows
+:PROPERTIES:
+:ID:       7e5cbda2-45a9-4aae-993a-14aafb1d5b7f
+:END:
+
+We did this audit on 2026-11-23, after we fixed all of the items above.
+~make tangle~, ~make test~ (463 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It ran ~lilac init~ in a directory with and without Git, wove a project with each
+setting of the navigation bar (no homepage, no version, a repository), and tried
+glossary terms with markup, links, and empty definitions, and the messages of
+every subcommand for their wording. Much of it already holds. The navigation
+bar leaves out what is not set. Glossary terms with markup get their own
+anchors, and are sorted by their text. The messages of the subcommands are
+worded alike. We reproduced every item below with a ~lilac~ built from the
+commit that fixed the last of the items above.
+
+*** TODO init: say to run ~git init~ outside of a Git repository
+
+Outside of a Git working tree, ~lilac init~ ends with ~Run `git add` on the
+generated files, and then run `make`~, but ~git add~ fails there, and so does the
+~lint~ step of ~make~, with ~fatal: not a git repository~.
