@@ -331,8 +331,10 @@ in other places and of TODO keywords, came next. Its findings are under
 [[id:240ed433-c7cc-4416-9c20-e335c7110b2e][Audit of names in other places and of TODO keywords]]. A fortieth audit, of the
 release notes, of errors in captions, and of inline source blocks, came next. Its
 findings are under [[id:87eed41b-118c-4ca7-a88c-7393484cfd7a][Audit of errors in captions and of inline source blocks]]. A
-forty-first audit, of macros, came last. Its findings are under
-[[id:4f1f6ee3-add7-4918-b9e7-94c6ea867d2a][Audit of macros]], at the end of this section.
+forty-first audit, of macros, came next. Its findings are under
+[[id:4f1f6ee3-add7-4918-b9e7-94c6ea867d2a][Audit of macros]]. A forty-second audit, of other inline syntax of Orgmode, came
+last. Its findings are under [[id:f79b1186-aee0-49e0-8c9b-da72c500645b][Audit of other inline syntax]], at the end of this
+section.
 
 ** Wrong output
 
@@ -2741,3 +2743,39 @@ for a macro that a ~#+macro:~ line defines. So Orgmode exports
 are, braces and all, without a word. It also takes a ~#+macro:~ line as a
 keyword that it has no use for.
 The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say that macros are not supported.
+
+** Audit of other inline syntax
+:PROPERTIES:
+:ID:       f79b1186-aee0-49e0-8c9b-da72c500645b
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (486 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It tried the inline syntax of Orgmode that the audits above didn't: export
+snippets, subscripts and superscripts, targets, radio targets, and statistics
+cookies. Much of it already holds. Statistics cookies such as ~[1/2]~ are text in
+Orgmode too. We reproduced every item below with a ~lilac~ built from the commit
+that fixed the last of the items above.
+
+*** TODO parse: fail for targets and radio targets
+
+Orgmode reads ~<<here>>~ as an invisible anchor that ~[[here]]~ links to, and
+~<<<here>>>~ as one that also turns every ~here~ into such a link. Lilac weaves
+both as text without a word. A link to such a target fails with
+~Found broken links~, which doesn't say why. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that radio links
+are not supported, but not that they are woven as text.
+
+*** TODO parse: fail for export snippets
+
+Orgmode puts the text of an export snippet, such as ~@@html:<b>@@~, into the
+output of its backend as it is, and leaves it out of the others. Lilac weaves it
+as text, with the ~@@html:~ and ~@@~, without a word.
+
+*** TODO doc: say that subscripts and superscripts are woven as text
+
+Orgmode exports ~x^2~ and ~x^{10}~ with the ~2~ and ~10~ as superscripts, and ~H_2O~
+with a subscript, unless ~#+options: ^:nil~ is set. Lilac weaves them as text, and
+the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so.
