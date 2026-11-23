@@ -1083,6 +1083,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:orgDocParser>>
 <<f:defaultOrgDoc>>
 <<f:docMetaEntryParser>>
+<<f:keywordSeparatorParser>>
 <<f:parseTitle>>
 <<f:failIfUnsupportedKeyword>>
 <<f:failIfHeaderArgs>>
@@ -1449,7 +1450,7 @@ docMetaEntryParser = do
   o <- MP.getOffset
   key <- T.toLower <$> MP.takeWhile1P (Just "(doc meta) keyword letter") isKeywordLetter
   failIfUnsupportedKeyword o key -- (ref:f:docMetaEntryParser-unsupported)
-  _ <- MP.label "(doc meta) separator" $ string ": "
+  keywordSeparatorParser "(doc meta) separator"
   _ <- many $ char ' '
   valueOffset <- MP.getOffset
   value <-
@@ -1480,6 +1481,41 @@ docMetaEntryParser = do
           ]
     avoidParsingLilacExtensions :: OrgParser ()
     avoidParsingLilacExtensions = MP.notFollowedBy $ string "#+lilac_"
+#+end_src
+
+A keyword is followed by ~:~ and a space, in this document's metadata and in that
+of cells (see [[f:metaEntryParser]]). [[f:keywordSeparatorParser]] reads them.
+Without a check, a tab after the ~:~ would fail with ~unexpected ":<tab>"~ and
+~expecting (doc meta) keyword letter or (doc meta) separator~, which doesn't
+mention the tab. So we fail for it
+with an error that says what to do [[(f:keywordSeparatorParser-tab)]], as
+[[f:textParser]] does for a tab in prose. We don't read the tab as a space instead,
+because other parsers recognize some keyword lines by their exact start, such as
+~#+name: ~ (see [[(avoidParsingBlockMetadata)]]), and would all have to change. See
+[[t:0002-doc-metadata-tab]].
+
+#+name: f:keywordSeparatorParser
+#+begin_src haskell
+keywordSeparatorParser :: String -> OrgParser ()
+keywordSeparatorParser label =
+  MP.label label (() <$ string ": ") <|> tabSeparator
+  where
+    tabSeparator :: OrgParser ()
+    tabSeparator = do
+      o <- MP.getOffset
+      _ <- MP.hidden $ string ":\t"
+      MP.setOffset $ o + 1
+      fail "a keyword line cannot have a tab after its \":\"; use a space instead" -- (ref:f:keywordSeparatorParser-tab)
+#+end_src
+
+#+name: t:0002-doc-metadata-tab
+#+begin_src haskell
+it "0002-doc-metadata-tab" $ do
+  let doc line =
+        L.parseOrgDoc
+          $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", line, "", "text"]
+  forM_ ["#+title:\tHello", "#+name:\tfoo"] $ \line ->
+    doc line `shouldSatisfy` either (T.isInfixOf "cannot have a tab after its \":\"") (const False)
 #+end_src
 
 We have to tiptoe around blocks by checking that it is not looking at
@@ -10369,7 +10405,7 @@ metaEntryParser = do
   o <- MP.getOffset
   key <- T.toLower <$> MP.takeWhile1P (Just "(meta) keyword letter") isKeywordLetter -- (ref:f:metaEntryParser-toLower)
   failIfUnsupportedKeyword o key -- (ref:f:metaEntryParser-unsupported)
-  _ <- MP.label "(meta) separator" $ string ": "
+  keywordSeparatorParser "(meta) separator" -- (ref:f:metaEntryParser-separator)
   _ <- many $ char ' '
   valueOffset <- MP.getOffset
   value <-
@@ -11151,10 +11187,10 @@ blockStartParser = do
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
   srcLang <- MP.optional . MP.try $ do
-    _ <- MP.skipSome $ char ' '
+    _ <- MP.skipSome $ MP.satisfy isSpaceOrTab -- (ref:f:blockStartParser-tab)
     src <- MP.takeWhile1P (Just "src language") isSrcLanguageChar
     pure ("__src_language", src)
-  _ <- MP.takeWhileP (Just "space") (== ' ') -- (ref:f:blockStartParser-trailing-spaces)
+  _ <- MP.takeWhileP (Just "space") isSpaceOrTab -- (ref:f:blockStartParser-trailing-spaces)
   when (blockType == "src" && srcLang == Nothing)
     $ fail "block type src requires a language specifier" -- (ref:f:blockStartParser-require-lang)
   _ <- MP.lookAhead (char '\n') <|> fail headerArgumentsOnBeginLine -- (ref:f:blockStartParser-header-arguments)
@@ -11176,6 +11212,7 @@ blockStartParser = do
   pure (blockName, finalKVs, blockType, srcLang)
   where
     isSrcLanguageChar c = not $ isSpace c -- (ref:f:blockStartParser-isSrcLanguageChar)
+    isSpaceOrTab c = c == ' ' || c == '\t'
     headerArgumentsOnBeginLine :: String
     headerArgumentsOnBeginLine =
       "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; "
@@ -11190,13 +11227,22 @@ We fail the parse if we detect a ~#+begin_src~ block without an accompanying
 language [[(f:blockStartParser-require-lang)]]; see [[ti:0007-block-src-without-lang]]
 for an example.
 
-We ignore spaces after the language [[(f:blockStartParser-trailing-spaces)]].
-Anything else after it is an error [[(f:blockStartParser-header-arguments)]].
-Orgmode documents usually give header arguments on this line, as in
-~#+begin_src haskell :tangle foo.hs~, but Lilac only reads them from ~#+header:~
-lines (see [[f:blockMetaEntryParser]]). Without this check, the parse would fail
-at the space after the language with ~unexpected space~ and
-~expecting newline or src language~. That error doesn't say what to do instead. See [[ti:0007-block-src-header-arguments]].
+A tab works like a space on this line, before the language
+[[(f:blockStartParser-tab)]] and after it. If we only allowed spaces,
+~#+begin_src<tab>sh~ would fail with ~block type src requires a language
+specifier~, though it has one. A tab at the end of the line would fail with the
+message about header arguments below. Unlike keyword lines (see
+[[f:keywordSeparatorParser]]), nothing else looks for the exact start of this
+line after ~#+begin_~ and its type. See [[t:0007-block-src-tabs]].
+
+We ignore spaces and tabs after the language
+[[(f:blockStartParser-trailing-spaces)]]. Anything else after it is an error
+[[(f:blockStartParser-header-arguments)]]. Orgmode documents usually give header
+arguments on this line, as in ~#+begin_src haskell :tangle foo.hs~, but Lilac
+only reads them from ~#+header:~ lines (see [[f:blockMetaEntryParser]]). Without
+this check, the parse would fail at the space after the language with
+~unexpected space~ and ~expecting newline or src language~. That error doesn't
+say what to do instead. See [[ti:0007-block-src-header-arguments]].
 
 Suppose that the ~#+end_...~ line of a block is missing, or misspelled (as in
 ~#+end_scr~), or of the wrong type (as in a ~#+begin_src~ block that ends with
@@ -12291,6 +12337,16 @@ shouldFailWithMessage
   "0007-block-src-header-arguments"
   "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; put each header on its own \"#+header:\" line above the block, as in \"#+header: :tangle foo.hs\""
   20
+#+end_src
+
+#+name: t:0007-block-src-tabs
+#+begin_src haskell
+it "0007-block-src-tabs" $ do
+  let doc beginLine =
+        L.parseOrgDoc
+          $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", beginLine, "x", "#+end_src"]
+  doc "#+begin_src\tsh\t" `shouldBe` doc "#+begin_src sh"
+  doc "#+begin_src sh" `shouldSatisfy` isRight
 #+end_src
 
 The language of a ~#+begin_src~ block may use uppercase letters and symbols, as
@@ -17581,9 +17637,12 @@ import Relude
     String,
     Text,
     Type,
+    const,
+    either,
     fmap,
     forM_,
     fromList,
+    isRight,
     mempty,
     repeat,
     runStateT,
@@ -17595,7 +17654,7 @@ import Relude
     (<>),
     (==),
   )
-import Test.Hspec (Spec, before, describe, it, shouldBe)
+import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Megaparsec
   ( ET,
     elabel,
@@ -17868,6 +17927,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-properties-drawer-clash>>
 <<t:0002-doc-metadata-include>>
 <<t:0002-doc-metadata-header-args>>
+<<t:0002-doc-metadata-tab>>
 <<t:0002-doc-metadata-title-markup>>
 <<t:0002-doc-metadata-title-link>>
 <<t:0002-doc-metadata-title-open-style>>
@@ -17936,6 +17996,7 @@ Below are all of the individual test cases.
 <<t:0006-unique-line-labels>>
 <<t:0007-block-src-without-lang>>
 <<t:0007-block-src-header-arguments>>
+<<t:0007-block-src-tabs>>
 <<t:0007-blocks-inside-list-item>>
 <<t:0007-blocks-inside-list-item-named>>
 <<t:0007-block-src-lang-names>>

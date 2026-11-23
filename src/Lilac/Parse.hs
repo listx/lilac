@@ -466,7 +466,7 @@ docMetaEntryParser = do
   o <- MP.getOffset
   key <- T.toLower <$> MP.takeWhile1P (Just "(doc meta) keyword letter") isKeywordLetter
   failIfUnsupportedKeyword o key --
-  _ <- MP.label "(doc meta) separator" $ string ": "
+  keywordSeparatorParser "(doc meta) separator"
   _ <- many $ char ' '
   valueOffset <- MP.getOffset
   value <-
@@ -497,6 +497,17 @@ docMetaEntryParser = do
           ]
     avoidParsingLilacExtensions :: OrgParser ()
     avoidParsingLilacExtensions = MP.notFollowedBy $ string "#+lilac_"
+
+keywordSeparatorParser :: String -> OrgParser ()
+keywordSeparatorParser label =
+  MP.label label (() <$ string ": ") <|> tabSeparator
+  where
+    tabSeparator :: OrgParser ()
+    tabSeparator = do
+      o <- MP.getOffset
+      _ <- MP.hidden $ string ":\t"
+      MP.setOffset $ o + 1
+      fail "a keyword line cannot have a tab after its \":\"; use a space instead" --
 
 parseTitle :: Text -> Either (Int, String) Prose
 parseTitle title =
@@ -1799,10 +1810,10 @@ blockStartParser = do
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
   srcLang <- MP.optional . MP.try $ do
-    _ <- MP.skipSome $ char ' '
+    _ <- MP.skipSome $ MP.satisfy isSpaceOrTab --
     src <- MP.takeWhile1P (Just "src language") isSrcLanguageChar
     pure ("__src_language", src)
-  _ <- MP.takeWhileP (Just "space") (== ' ') --
+  _ <- MP.takeWhileP (Just "space") isSpaceOrTab --
   when (blockType == "src" && srcLang == Nothing)
     $ fail "block type src requires a language specifier" --
   _ <- MP.lookAhead (char '\n') <|> fail headerArgumentsOnBeginLine --
@@ -1824,6 +1835,7 @@ blockStartParser = do
   pure (blockName, finalKVs, blockType, srcLang)
   where
     isSrcLanguageChar c = not $ isSpace c --
+    isSpaceOrTab c = c == ' ' || c == '\t'
     headerArgumentsOnBeginLine :: String
     headerArgumentsOnBeginLine =
       "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; "
@@ -2678,7 +2690,7 @@ metaEntryParser = do
   o <- MP.getOffset
   key <- T.toLower <$> MP.takeWhile1P (Just "(meta) keyword letter") isKeywordLetter --
   failIfUnsupportedKeyword o key --
-  _ <- MP.label "(meta) separator" $ string ": "
+  keywordSeparatorParser "(meta) separator" --
   _ <- many $ char ' '
   valueOffset <- MP.getOffset
   value <-

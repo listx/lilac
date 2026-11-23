@@ -120,9 +120,12 @@ import Relude
     String,
     Text,
     Type,
+    const,
+    either,
     fmap,
     forM_,
     fromList,
+    isRight,
     mempty,
     repeat,
     runStateT,
@@ -134,7 +137,7 @@ import Relude
     (<>),
     (==),
   )
-import Test.Hspec (Spec, before, describe, it, shouldBe)
+import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Megaparsec
   ( ET,
     elabel,
@@ -302,6 +305,13 @@ spec = do
     "0002-doc-metadata-header-args"
     "header arguments can't be given as a property, because Lilac only reads them from the \"#+header:\" lines above each block"
     27
+
+  it "0002-doc-metadata-tab" $ do
+    let doc line =
+          L.parseOrgDoc
+            $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", line, "", "text"]
+    forM_ ["#+title:\tHello", "#+name:\tfoo"] $ \line ->
+      doc line `shouldSatisfy` either (T.isInfixOf "cannot have a tab after its \":\"") (const False)
 
   it "0002-doc-metadata-title-markup" $ do
     input <- LU.readFrom "test/Lilac/ParseSpec/" "0002-doc-metadata-title-markup"
@@ -1676,6 +1686,13 @@ spec = do
     "0007-block-src-header-arguments"
     "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; put each header on its own \"#+header:\" line above the block, as in \"#+header: :tangle foo.hs\""
     20
+
+  it "0007-block-src-tabs" $ do
+    let doc beginLine =
+          L.parseOrgDoc
+            $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", beginLine, "x", "#+end_src"]
+    doc "#+begin_src\tsh\t" `shouldBe` doc "#+begin_src sh"
+    doc "#+begin_src sh" `shouldSatisfy` isRight
 
   shouldFailWithMessage
     "0007-blocks-inside-list-item"
