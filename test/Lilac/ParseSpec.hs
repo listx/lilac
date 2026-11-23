@@ -1155,6 +1155,17 @@ spec = do
       ]
       []
 
+  it "0006-links-raw-parentheses" $ do
+    input <- LU.readFrom "test/Lilac/ParseSpec/" "0006-links-raw-parentheses"
+    let names = case L.parseOrgDoc (nilOidOrgDocPrefix <> input) of
+          Right doc ->
+            [ T.concat [styledText.body | styledText <- link.name]
+            | CParagraph (Prose pTokens) <- doc.cells,
+              PTokenLink link _ <- pTokens
+            ]
+          Left message -> [message]
+    names `shouldBe` ["https://a.org/b_(c)", "https://a.org/d", "https://a.org/e", "1"]
+
   shouldParseWith
     "0006-links-raw-after-punctuation"
     $ nilOrgDoc

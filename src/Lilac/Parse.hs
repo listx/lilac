@@ -1478,7 +1478,10 @@ rawLinkParser = do
     _ <- MP.takeWhile1P (Just "(raw link) protocol") isAlphaChar
     _ <- string "://"
     pure ()
-  candidate <- MP.some $ MP.try remainderChar
+  candidate <-
+    urlPrefix
+      <$> MP.lookAhead (MP.takeWhile1P Nothing isRawLinkChar) --
+  _ <- MP.takeP Nothing $ length candidate
   case N.parseURI candidate of
     Nothing -> fail $ "(raw link) not a valid URI: " <> candidate
     Just uri ->
@@ -1493,13 +1496,19 @@ rawLinkParser = do
               ]
           }
   where
-    remainderChar :: OrgParser Char --
-    remainderChar = do
-      c <- MP.satisfy (\c -> N.isAllowedInURI c && c `notElem` [')'])
-      when (isPunctuation c && c /= '/') $ do
-        MP.notFollowedBy (char ' ')
-        MP.notFollowedBy (char '\n')
-      pure c
+    isRawLinkChar :: Char -> Bool
+    isRawLinkChar c = N.isAllowedInURI c && c `notElem` ['[', ']'] --
+    urlPrefix :: Text -> String
+    urlPrefix = T.unpack . T.dropWhileEnd isTrailing . T.pack . takeBalanced 0 . T.unpack --
+    takeBalanced :: Int -> String -> String
+    takeBalanced _ [] = []
+    takeBalanced depth (c : cs)
+      | c == ')' && depth == 0 = [] --
+      | c == '(' = c : takeBalanced (depth + 1) cs
+      | c == ')' = c : takeBalanced (depth - 1) cs
+      | otherwise = c : takeBalanced depth cs
+    isTrailing :: Char -> Bool
+    isTrailing c = isPunctuation c && c `notElem` ['/', ')'] --
 
 mathFragmentInlineParser :: OrgParser Text -> OrgParser MathFragment
 mathFragmentInlineParser spaceConsumer = do

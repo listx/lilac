@@ -5538,7 +5538,10 @@ rawLinkParser = do
     _ <- MP.takeWhile1P (Just "(raw link) protocol") isAlphaChar
     _ <- string "://"
     pure ()
-  candidate <- MP.some $ MP.try remainderChar
+  candidate <-
+    urlPrefix
+      <$> MP.lookAhead (MP.takeWhile1P Nothing isRawLinkChar) -- (ref:rawLinkParser-lookAhead)
+  _ <- MP.takeP Nothing $ length candidate
   case N.parseURI candidate of
     Nothing -> fail $ "(raw link) not a valid URI: " <> candidate
     Just uri ->
@@ -5553,26 +5556,67 @@ rawLinkParser = do
               ]
           }
   where
-    remainderChar :: OrgParser Char -- (ref:rawLinkParser-remainderChar)
-    remainderChar = do
-      c <- MP.satisfy (\c -> N.isAllowedInURI c && c `notElem` [')'])
-      when (isPunctuation c && c /= '/') $ do
-        MP.notFollowedBy (char ' ')
-        MP.notFollowedBy (char '\n')
-      pure c
+    isRawLinkChar :: Char -> Bool
+    isRawLinkChar c = N.isAllowedInURI c && c `notElem` ['[', ']'] -- (ref:rawLinkParser-isRawLinkChar)
+    urlPrefix :: Text -> String
+    urlPrefix = T.unpack . T.dropWhileEnd isTrailing . T.pack . takeBalanced 0 . T.unpack -- (ref:rawLinkParser-urlPrefix)
+    takeBalanced :: Int -> String -> String
+    takeBalanced _ [] = []
+    takeBalanced depth (c : cs)
+      | c == ')' && depth == 0 = [] -- (ref:rawLinkParser-unbalanced)
+      | c == '(' = c : takeBalanced (depth + 1) cs
+      | c == ')' = c : takeBalanced (depth - 1) cs
+      | otherwise = c : takeBalanced depth cs
+    isTrailing :: Char -> Bool
+    isTrailing c = isPunctuation c && c `notElem` ['/', ')'] -- (ref:rawLinkParser-isTrailing)
 #+end_src
 
-The tricky part is in the ~remainderChar~ [[(rawLinkParser-remainderChar)]].
-Essentially, if we see a raw link followed by some punctuation, like
-https://funloop.org, then we want the punctuation plus the whitespace
-immediately after it to be excluded from the link. The punctuation may or may
-not be part of the allowed characters in ~N.isAllowedInURI~. We fix this problem
-by running some additional checks if we ever encounter punctuation, with
-[[f:isPunctuation]]. The [[f:isAlphaNumChar]] helper behind it mirrors the one in [[https://hackage.haskell.org/package/network-uri][network-uri]].
+The tricky part is where the link ends. We look ahead at all of the characters
+that a URI may have [[(rawLinkParser-lookAhead)]], and then take as much of them as
+belongs to the link [[(rawLinkParser-urlPrefix)]]. If we see a raw link followed by
+some punctuation, like https://funloop.org, then we want the punctuation to be
+excluded from the link. So we drop the punctuation at the end
+[[(rawLinkParser-isTrailing)]], with [[f:isPunctuation]]. The [[f:isAlphaNumChar]] helper
+behind it mirrors the one in [[https://hackage.haskell.org/package/network-uri][network-uri]]. This also drops the punctuation in
+front of a ~)~, as in ~(see https://example.com/a.)~. If we only dropped a
+punctuation character that has a space or the end of the line after it, the
+link would take that ~.~.
 
 However, the above rule about excluding punctuation doesn't apply for the ~/~
 (slash) character because sometimes a URL may end with a slash. In such cases,
 we would still want to include the slash as part of the URL.
+
+A ~)~ can be part of the link too, as in
+https://en.wikipedia.org/wiki/Fork_(software_development), but only if it
+closes a ~(~ of the link. A ~)~ that closes nothing ends the link
+[[(rawLinkParser-unbalanced)]], as in ~(see https://example.com)~, where it closes a
+parenthesis of the prose. Orgmode does the same, for one level of parentheses.
+If we ended the link at every ~)~, the link above would lose its last ~)~. As in
+Orgmode, a ~[~ or ~]~ also ends the link [[(rawLinkParser-isRawLinkChar)]], so that a
+footnote reference right after it, as in ~https://example.com[fn:1]~, is not read
+as a part of it. See [[ti:0006-links-raw-parentheses]].
+
+#+name: ti:0006-links-raw-parentheses
+#+header: :tangle test/Lilac/ParseSpec/0006-links-raw-parentheses
+#+begin_src org
+https://a.org/b_(c) (see https://a.org/d.) https://a.org/e[fn:1]
+
+[fn:1] A footnote.
+#+end_src
+
+#+name: t:0006-links-raw-parentheses
+#+begin_src haskell
+it "0006-links-raw-parentheses" $ do
+  input <- LU.readFrom "test/Lilac/ParseSpec/" "0006-links-raw-parentheses"
+  let names = case L.parseOrgDoc (nilOidOrgDocPrefix <> input) of
+        Right doc ->
+          [ T.concat [styledText.body | styledText <- link.name]
+          | CParagraph (Prose pTokens) <- doc.cells,
+            PTokenLink link _ <- pTokens
+          ]
+        Left message -> [message]
+  names `shouldBe` ["https://a.org/b_(c)", "https://a.org/d", "https://a.org/e", "1"]
+#+end_src
 
 The [[f:isPunctuation]] predicate (and its parts) are generic and useful enough that we
 expose them as top-level functions.
@@ -18457,6 +18501,7 @@ Below are all of the individual test cases.
 <<t:0006-links-nonlink>>
 <<t:0006-links-slashSeparatedWords>>
 <<t:0006-links-raw>>
+<<t:0006-links-raw-parentheses>>
 <<t:0006-links-raw-after-punctuation>>
 <<t:0006-links>>
 <<t:0006-links-web-protocols>>
