@@ -179,6 +179,21 @@ spec = do
     "0001-comments-only"
     (L.defaultOrgDoc nilOid [])
 
+  it "0001-comments-in-list-item" $ do
+    let parse :: [Text] -> Either Text OrgDoc
+        parse ls = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines ls
+    forM_
+      [ ["    # a comment"],
+        ["    #+begin_comment", "    secret", "    #+end_comment"]
+      ]
+      $ \comment ->
+        parse (["  - item", ""] <> comment <> ["", "  - item2"])
+          `shouldBe` parse ["  - item", "", "  - item2"]
+    parse ["  - item", "", "      - child", "", "        # a comment", "", "  - item2"]
+      `shouldBe` parse ["  - item", "", "      - child", "", "  - item2"]
+    parse ["  - item", "", "      - child", "", "    # a comment", "", "  - item2"]
+      `shouldSatisfy` isRight
+
   shouldParseWithState
     "0001-blankline"
     (L.defaultOrgDoc nilOid [])

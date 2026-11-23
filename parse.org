@@ -1370,6 +1370,7 @@ skipNewlinesAndComments =
       pState <- get
       _ <-
         MP.optional
+          . MP.try -- (ref:whiteSpaceParser-try)
           . MP.label "indentation for next thing"
           $ MP.count pState.continuationIndent (char ' ')
       pure ()
@@ -1397,6 +1398,34 @@ following a newline. Such indentation could be an error (for example, for
 headings or paragraphs), or a necessary part of a cell (such as ~CListItem~ cells
 in [[f:listItemsEndParser]]), and so we leave that determination up to other
 parsers.
+
+After the newlines, ~whiteSpaceParser~ reads the indentation of the list item
+that we are in, if the next line has it, so that a comment in a list item can be
+indented like the text of the item. It must not read only part of it, which
+~MP.count~ does when the line has fewer spaces, such as the next item at a lower
+level. ~MP.optional~ only gives up on a parser that read nothing. So without
+care, a comment line or a ~#+begin_comment~ block indented in a list item, and
+followed by the next item, would fail at the bullet of that item with
+~unexpected '-'~ and ~expecting space~. So we let it read all of the indentation or none of it
+[[(whiteSpaceParser-try)]]. See [[t:0001-comments-in-list-item]].
+
+#+name: t:0001-comments-in-list-item
+#+begin_src haskell
+it "0001-comments-in-list-item" $ do
+  let parse :: [Text] -> Either Text OrgDoc
+      parse ls = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines ls
+  forM_
+    [ ["    # a comment"],
+      ["    #+begin_comment", "    secret", "    #+end_comment"]
+    ]
+    $ \comment ->
+      parse (["  - item", ""] <> comment <> ["", "  - item2"])
+        `shouldBe` parse ["  - item", "", "  - item2"]
+  parse ["  - item", "", "      - child", "", "        # a comment", "", "  - item2"]
+    `shouldBe` parse ["  - item", "", "      - child", "", "  - item2"]
+  parse ["  - item", "", "      - child", "", "    # a comment", "", "  - item2"]
+    `shouldSatisfy` isRight
+#+end_src
 
 It's important that we use ~takeWhile1P~ for ~whiteSpaceParser~ (where the ~1~ denotes
 that it requires at least 1 newline character) because otherwise if it is
@@ -19290,6 +19319,7 @@ Below are all of the individual test cases.
 <<t:self-parse>>
 <<t:0001-blankline>>
 <<t:0001-comments-only>>
+<<t:0001-comments-in-list-item>>
 <<t:0002-doc-metadata-properties-drawer-empty>>
 <<t:0002-doc-metadata-missing-value>>
 <<t:0002-doc-metadata-whitespace-before-value>>

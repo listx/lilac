@@ -361,6 +361,7 @@ skipNewlinesAndComments =
       pState <- get
       _ <-
         MP.optional
+          . MP.try --
           . MP.label "indentation for next thing"
           $ MP.count pState.continuationIndent (char ' ')
       pure ()
