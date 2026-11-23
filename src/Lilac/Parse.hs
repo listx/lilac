@@ -1241,7 +1241,10 @@ textParser styleMask
     normalChar = do
       pState <- get
       let toAvoid =
-            [ (pState.insideCitation, string ";"),
+            [ ( pState.insideTableCell && not pState.insideLinkDisplayName,
+                string "|" --
+              ),
+              (pState.insideCitation, string ";"),
               (pState.insideCitePrefix, citeIdParser),
               ( pState.insideCitation
                   && (pState.bracketBalance == 0),
@@ -1366,10 +1369,13 @@ verbatimCodeParser styleMask = do
 
 slashSeparatedWords :: OrgParser Text
 slashSeparatedWords = do
-  let wordParser :: OrgParser Text
+  pState <- get
+  let pipeEndsWord =
+        pState.insideTableCell && not pState.insideLinkDisplayName
+      wordParser :: OrgParser Text
       wordParser = do
         _ <- cannotStartWithClosingPunc
-        MP.takeWhile1P (Just "slash-separated words") isWordChar
+        MP.takeWhile1P (Just "slash-separated words") $ isWordChar pipeEndsWord
   firstWord <- wordParser
   remainingWords <-
     MP.some $ do
@@ -1393,7 +1399,11 @@ slashSeparatedWords = do
             string ")",
             string "]]"
           ]
-    isWordChar c = not (isSpace c) && c `notElem` (keys styleMarkers <> "\\]})") --
+    isWordChar :: Bool -> Char -> Bool
+    isWordChar pipeEndsWord c =
+      not (isSpace c)
+        && notElem c (keys styleMarkers <> "\\]})") --
+        && not (pipeEndsWord && c == '|') --
     lastWordIsMeaningless :: [Text] -> Bool
     lastWordIsMeaningless = \case
       [] -> True

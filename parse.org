@@ -3339,7 +3339,10 @@ textParser styleMask
     normalChar = do
       pState <- get
       let toAvoid =
-            [ (pState.insideCitation, string ";"),
+            [ ( pState.insideTableCell && not pState.insideLinkDisplayName,
+                string "|" -- (ref:f:textParser-pipe)
+              ),
+              (pState.insideCitation, string ";"),
               (pState.insideCitePrefix, citeIdParser),
               ( pState.insideCitation
                   && (pState.bracketBalance == 0),
@@ -3917,6 +3920,14 @@ this "|" without issue. In a table cell, ~\vert{}~ is also a ~|~ inside code and
 verbatim text, which can't have a raw ~|~ there either (see
 [[f:verbatimCodeParser]]).
 
+In a table cell, a raw ~|~ always ends the cell, as in Orgmode, even right after a
+word, so [[f:textParser]] [[(f:textParser-pipe)]] and [[f:slashSeparatedWords]]
+[[(f:slashSeparatedWords-pipe)]] stop at it there. If they read it as part of the
+word, we would weave ~| a|b |~ as one cell with ~a|b~ in it, and ~| a | b|~ would
+fail with ~unexpected newline~. See [[ti:0012-tables-pipe-after-word]]. In the
+description of a link, they still read the ~|~, so that [[f:linkParser]] can say
+how to write one there.
+
 There is one exception to the "style markers must always be balanced" rule, and
 it's what we call "slash-separated words". These are cases where we see one or
 more slash characters inside an alphanumeric word, such as and/or, or a plain
@@ -3927,10 +3938,13 @@ don't want the slashes to be treated as italic style markers.
 #+begin_src haskell
 slashSeparatedWords :: OrgParser Text
 slashSeparatedWords = do
-  let wordParser :: OrgParser Text
+  pState <- get
+  let pipeEndsWord =
+        pState.insideTableCell && not pState.insideLinkDisplayName
+      wordParser :: OrgParser Text
       wordParser = do
         _ <- cannotStartWithClosingPunc
-        MP.takeWhile1P (Just "slash-separated words") isWordChar
+        MP.takeWhile1P (Just "slash-separated words") $ isWordChar pipeEndsWord
   firstWord <- wordParser
   remainingWords <-
     MP.some $ do
@@ -3954,7 +3968,11 @@ slashSeparatedWords = do
             string ")",
             string "]]"
           ]
-    isWordChar c = not (isSpace c) && c `notElem` (keys styleMarkers <> "\\]})") -- (ref:f:slashSeparatedWords-isWordChar)
+    isWordChar :: Bool -> Char -> Bool
+    isWordChar pipeEndsWord c =
+      not (isSpace c)
+        && notElem c (keys styleMarkers <> "\\]})") -- (ref:f:slashSeparatedWords-isWordChar)
+        && not (pipeEndsWord && c == '|') -- (ref:f:slashSeparatedWords-pipe)
     lastWordIsMeaningless :: [Text] -> Bool
     lastWordIsMeaningless = \case
       [] -> True
@@ -18487,6 +18505,38 @@ shouldParseWithState
     }
 #+end_src
 
+#+name: ti:0012-tables-pipe-after-word
+#+header: :tangle test/Lilac/ParseSpec/0012-tables-pipe-after-word
+#+begin_src org
+| a|b/c|d |
+#+end_src
+
+#+name: t:0012-tables-pipe-after-word
+#+begin_src haskell
+shouldParseWithState
+  "0012-tables-pipe-after-word"
+  ( nilOrgDoc
+      [ CTable
+          Table
+            { parentOid = nilOid,
+              meta = fromList [("__table_number", "1")],
+              caption = Prose [],
+              textAlign = mempty,
+              grid =
+                fromList
+                  [ ((1, 1), Prose [ptext "a" []]),
+                    ((1, 2), Prose [ptext "b/c" []]),
+                    ((1, 3), Prose [ptext "d" []])
+                  ]
+            }
+      ]
+      []
+  )
+  defaultOrgParserState
+    { tableNumber = 1
+    }
+#+end_src
+
 The ~spacesInsideProse~ [[(f:tableCellParser-spacesInsideProse)]] is a special space
 consumer inside table cells, where newlines and pipe characters are prohibited.
 This way, when [[f:proseParser]] uses it to find some contiguous amount of text, it
@@ -20406,6 +20456,7 @@ Below are all of the individual test cases.
 <<t:0012-tables-style-across-cells>>
 <<t:0012-tables-code-across-cells>>
 <<t:0012-tables-code-vert>>
+<<t:0012-tables-pipe-after-word>>
 <<t:0013-footnotes-broken-link>>
 <<t:0013-footnotes-inline>>
 <<t:0013-footnotes-inline-named-definition>>

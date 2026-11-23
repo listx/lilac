@@ -3869,6 +3869,29 @@ spec = do
       { tableNumber = 1
       }
 
+  shouldParseWithState
+    "0012-tables-pipe-after-word"
+    ( nilOrgDoc
+        [ CTable
+            Table
+              { parentOid = nilOid,
+                meta = fromList [("__table_number", "1")],
+                caption = Prose [],
+                textAlign = mempty,
+                grid =
+                  fromList
+                    [ ((1, 1), Prose [ptext "a" []]),
+                      ((1, 2), Prose [ptext "b/c" []]),
+                      ((1, 3), Prose [ptext "d" []])
+                    ]
+              }
+        ]
+        []
+    )
+    defaultOrgParserState
+      { tableNumber = 1
+      }
+
   shouldFailWithMessage
     "0013-footnotes-broken-link"
     "broken footnote links: \"hello\""
