@@ -4516,6 +4516,9 @@ spec = do
     styles "[cite/text:@a]" `shouldBe` Right [Just "t"]
     styles "[cite/na:@a]" `shouldBe` Right [Just "na"]
     styles "[cite/noauthor:@a]" `shouldBe` Right [Just "na"]
+    forM_ ["[cite:]", "[cite/t: ]"] $ \citation ->
+      parse citation
+        `shouldSatisfy` either (T.isInfixOf "a citation needs at least one key, as in \"[cite:@key]\"") (const False)
     forM_ ["[cite/a:@a]", "[cite/nocite:@a]", "[cite/t/f:@a]", "[cite/bogus:@a]"] $ \citation ->
       parse citation
         `shouldSatisfy` either (T.isInfixOf "Lilac only supports the citation styles \"/t\" (or \"/text\") and \"/na\" (or \"/noauthor\")") (const False)
@@ -4525,19 +4528,10 @@ spec = do
     "unbalanced brackets"
     58
 
-  shouldFailWithError
+  shouldFailWithMessage
     "0014-citations-unbalanced-brackets-prefix-closing"
-    ( utoks "]"
-        <> etoks "[["
-        <> etoks "[fn:"
-        <> etoks "\\("
-        <> etoks "@"
-        <> etoks "\\"
-        <> elabel "(raw link) protocol"
-        <> etoks "\n"
-        <> elabel "normal characters"
-    )
-    57
+    "a citation needs at least one key, as in \"[cite:@key]\""
+    50
 
   shouldFail "0014-citations-unbalanced-brackets-suffix-opening"
 

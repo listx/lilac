@@ -3832,6 +3832,10 @@ citationParser = do
       $ "citations are not allowed in headings;"
       <> " cite the work in the text under the heading instead"
   _ <- MP.optional intraCellWhitespaceParser
+  isEmpty <- MP.option False $ True <$ MP.lookAhead (MP.hidden $ char ']')
+  when isEmpty $ do
+    MP.setOffset o
+    fail "a citation needs at least one key, as in \"[cite:@key]\"" --
   citationPrefix <-
     MP.optional $ do
       _ <- MP.notFollowedBy pseudoCiteParser
