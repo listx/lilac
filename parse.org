@@ -5528,15 +5528,35 @@ link would drop a failure here. See
 registerFilePathErrors :: Int -> Text -> OrgParser ()
 registerFilePathErrors offset path
   | "/" `T.isPrefixOf` path || "~" `T.isPrefixOf` path =
-      register "a \"file:\" link needs a path relative to its document, because the site has no other files"
+      register offset "a \"file:\" link needs a path relative to its document, because the site has no other files"
+  | (beforeSearch, search) <- T.breakOn "::" path, -- (ref:f:registerFilePathErrors-search)
+    not $ T.null search =
+      register (offset + T.length beforeSearch)
+        $ "Lilac doesn't support search options in \"file:\" links; to link to a part of a Lilac document,"
+        <> " use the ID of the document or of a heading, as in \"[[id:UUID::name]]\""
   | otherwise = pure ()
   where
-    register :: String -> OrgParser ()
-    register =
+    register :: Int -> String -> OrgParser ()
+    register o =
       MP.registerParseError
-        . MP.FancyError offset
+        . MP.FancyError o
         . Set.singleton
         . MP.ErrorFail
+#+end_src
+
+Orgmode also lets a ~file:~ link end with a search option after ~::~, as in
+~[[file:notes.org::*Heading]]~, which Lilac doesn't support
+[[(f:registerFilePathErrors-search)]]. Otherwise we would take the whole of
+~notes.org::*Heading~ as the path, and ~lilac weave~ would fail with
+~Found broken file paths~, though ~notes.org~ is there. See [[t:0006-links-file-search-option]].
+
+#+name: t:0006-links-file-search-option
+#+begin_src haskell
+it "0006-links-file-search-option" $ do
+  L.parseOrgDoc (nilOidOrgDocPrefix <> "See [[file:notes.org::*Heading][notes]].\n")
+    `shouldSatisfy` either (T.isPrefixOf "5:21:\n") (const False)
+  L.parseOrgDoc (nilOidOrgDocPrefix <> "See [[file:notes.org::*Heading][notes]].\n")
+    `shouldSatisfy` either (T.isInfixOf "Lilac doesn't support search options in \"file:\" links") (const False)
 #+end_src
 
 #+name: t:0006-links-file-absolute
@@ -18942,6 +18962,7 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-code-lines>>
 <<t:0006-links-inside-parentheses>>
 <<t:0006-links-file-absolute>>
+<<t:0006-links-file-search-option>>
 <<t:0006-links-nonlink>>
 <<t:0006-links-slashSeparatedWords>>
 <<t:0006-links-raw>>

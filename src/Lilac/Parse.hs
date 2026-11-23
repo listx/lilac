@@ -1482,13 +1482,18 @@ fileLinkParser = do
 registerFilePathErrors :: Int -> Text -> OrgParser ()
 registerFilePathErrors offset path
   | "/" `T.isPrefixOf` path || "~" `T.isPrefixOf` path =
-      register "a \"file:\" link needs a path relative to its document, because the site has no other files"
+      register offset "a \"file:\" link needs a path relative to its document, because the site has no other files"
+  | (beforeSearch, search) <- T.breakOn "::" path, --
+    not $ T.null search =
+      register (offset + T.length beforeSearch)
+        $ "Lilac doesn't support search options in \"file:\" links; to link to a part of a Lilac document,"
+        <> " use the ID of the document or of a heading, as in \"[[id:UUID::name]]\""
   | otherwise = pure ()
   where
-    register :: String -> OrgParser ()
-    register =
+    register :: Int -> String -> OrgParser ()
+    register o =
       MP.registerParseError
-        . MP.FancyError offset
+        . MP.FancyError o
         . Set.singleton
         . MP.ErrorFail
 

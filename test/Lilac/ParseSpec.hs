@@ -1032,6 +1032,12 @@ spec = do
       L.parseOrgDoc (nilOidOrgDocPrefix <> "See " <> link <> ".\n")
         `shouldSatisfy` either (T.isInfixOf "a \"file:\" link needs a path relative to its document") (const False)
 
+  it "0006-links-file-search-option" $ do
+    L.parseOrgDoc (nilOidOrgDocPrefix <> "See [[file:notes.org::*Heading][notes]].\n")
+      `shouldSatisfy` either (T.isPrefixOf "5:21:\n") (const False)
+    L.parseOrgDoc (nilOidOrgDocPrefix <> "See [[file:notes.org::*Heading][notes]].\n")
+      `shouldSatisfy` either (T.isInfixOf "Lilac doesn't support search options in \"file:\" links") (const False)
+
   shouldParseWith
     "0006-links-nonlink"
     $ nilOrgDoc
