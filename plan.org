@@ -345,8 +345,10 @@ of the cells of tables and of what Orgmode does to some text, came next. Its
 findings are under [[id:f9db9f5c-263d-44d6-aed1-437c8c23b345][Audit of the cells of tables]]. A forty-seventh audit, of
 source blocks and of the keywords of Babel, came next. Its findings are under
 [[id:e5023051-6525-4601-8b11-c371d532e462][Audit of source blocks and of Babel keywords]]. A forty-eighth audit, of headings
-and of tangling against Orgmode, came last. Its findings are under
-[[id:c9ee35ef-c779-4d90-b470-b56198fe87f5][Audit of headings and of Noweb expansion]], at the end of this section.
+and of tangling against Orgmode, came next. Its findings are under
+[[id:c9ee35ef-c779-4d90-b470-b56198fe87f5][Audit of headings and of Noweb expansion]]. A forty-ninth audit, of the column
+groups of tables and of the start lines of rich blocks, came last. Its findings
+are under [[id:07f6f9a9-6798-4ced-834b-51b803c1a8ca][Audit of column groups and of rich blocks]], at the end of this section.
 
 ** Wrong output
 
@@ -3043,3 +3045,38 @@ Lilac puts an empty line between the expansions of Noweb references that are on
 lines next to each other (see [[id:51f2edd8-5f8e-4c63-841f-da6c5c41680a][Pad consecutive Noweb links]]). So a file that
 Lilac tangles has more empty lines than the one that Orgmode tangles from the
 same block. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so.
+
+** Audit of column groups and of rich blocks
+:PROPERTIES:
+:ID:       07f6f9a9-6798-4ced-834b-51b803c1a8ca
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (502 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It read the code of the column groups of a table again after the fixes of
+[[id:f9db9f5c-263d-44d6-aed1-437c8c23b345][Audit of the cells of tables]], and wove tables with a column of marking
+characters and rows of column groups of other lengths. It also tried rich blocks
+with types in other cases and with other characters, and with text after the
+type. Much of it already holds. ~#+BEGIN_WARNING~ and ~#+begin_Note~ are the
+rich blocks that they are in lowercase. We reproduced every item below with a
+~lilac~ built from the commit that fixed the last of the items above.
+
+*** TODO weave: give a table as many column groups as it has columns
+
+A table with a column of marking characters, but without a row of column groups,
+such as ~| ! | a | b |~ above ~|   | 1 | 2 |~, gets three ~<col>~ elements for its
+two columns. So the browser draws an empty column, with a line on its left, at
+the right of the table.
+
+Also, a row of column groups can be shorter than the table. We then leave the
+columns after its last cell out of every group, so they have no line on their
+left.
+
+*** TODO parse: read rich blocks with digits, ~-~, or ~_~ in their type
+
+Orgmode reads ~#+begin_my-box~, ~#+begin_my_box~, and ~#+begin_box2~ as special
+blocks, and ~#+begin_note Title~ as a special block with ~Title~ as its parameter.
+Lilac fails for all of them at the start of the line with ~unexpected '#'~ and
+~expecting end of input~, which doesn't say what is wrong.
