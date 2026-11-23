@@ -255,7 +255,7 @@ import System.FilePath (isAbsolute, normalise, splitDirectories)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
-import System.Process.Typed (proc, readProcessStdout, readProcessStdout_, setWorkingDir)
+import System.Process.Typed (proc, readProcessStdout, setWorkingDir)
 import Text.Megaparsec qualified as MP
 import Toml (decode)
 import Toml.Schema
@@ -2382,17 +2382,24 @@ out of the ~index.org~ file (which is from [[text:index.org]]).
 bootstrapLilac :: InitOpts -> IO ()
 bootstrapLilac initOpts = do
   self <- getExecutablePath -- (ref:f:bootstrapLilac-self)
-  let runLilac :: [String] -> IO ()
-      runLilac args = do
-        outputLBS <- readProcessStdout_ $ proc self args
+  let run :: String -> FilePath -> [String] -> IO ()
+      run description program args = do
+        (exitCode, outputLBS) <- readProcessStdout $ proc program args
         putLBS outputLBS
+        unless (exitCode == ExitSuccess) -- (ref:f:bootstrapLilac-failed)
+          . die
+          $ "lilac init: "
+          <> show description
+          <> " failed, after the new files were written; fix the error above, and then run make"
+      runLilac :: [String] -> IO ()
+      runLilac args = run (intercalate " " $ "lilac" : args) self args
   runLilac ["compile", "index.org"]
   runLilac ["archive", "index.lobj", "--out-file", "hello-world.larc"]
   runLilac ["tangle", "hello-world.larc", "--out-dir", "."] -- (ref:f:bootstrapLilac-tangle)
   when initOpts.onlyLocalImports $ do
-    putLBS =<< readProcessStdout_ (proc "bash" ["vendor-mathjax.sh"])
-    putLBS =<< readProcessStdout_ (proc "bash" ["vendor-source-fonts.sh"])
-  putLBS =<< readProcessStdout_ (proc "make" ["LILAC=" <> self, "tangle", "weave"]) -- (ref:f:bootstrapLilac-make)
+    run "bash vendor-mathjax.sh" "bash" ["vendor-mathjax.sh"]
+    run "bash vendor-source-fonts.sh" "bash" ["vendor-source-fonts.sh"]
+  run "make tangle weave" "make" ["LILAC=" <> self, "tangle", "weave"] -- (ref:f:bootstrapLilac-make)
   putTextLn
     "Done. Run `git add` on the generated files, and then run `make` to tangle, weave, and lint."
 #+end_src
@@ -2405,11 +2412,20 @@ started by its path (as in ~result/bin/lilac init~).
 
 We call ~make~ [[(f:bootstrapLilac-make)]] with only the ~tangle~ and ~weave~ targets,
 and not the default ~all~ target. That target also runs ~lint~, which fails in a
-new repo because none of the generated files are tracked by Git yet. A failing
-~make~ would make ~lilac init~ exit with an error and a backtrace even though it
-had generated every file, so we leave linting to the user. We don't run ~git add~
-for them, because ~lilac init~ shouldn't change the Git index without being
-asked. Instead we tell them what to do next.
+new repo because none of the generated files are tracked by Git yet, so we
+leave linting to the user. We don't run ~git add~ for them, because ~lilac init~
+shouldn't change the Git index without being asked. Instead we tell them what to
+do next.
+
+~make~ can still fail, because the Makefile compiles every Org file in the
+project, and not only the new ~index.org~. An Org file of the project that
+doesn't compile then stops it. So does a failed download in one of the vendoring
+scripts. Each command prints its own errors on standard error, so we only add
+which of them failed, that the files were written, and what to do next
+[[(f:bootstrapLilac-failed)]]. You may think that we could run them with
+~readProcessStdout_~. But that throws an exception when the command fails, and
+~lilac init~ would end with ~Received ExitFailure 2 when running~, the whole
+command line of ~make~, and a backtrace.
 
 ** Files to write
 
@@ -3472,7 +3488,9 @@ the file [[(t:cli-init-unsafe-names)]].
 
 ~lilac init~ in a directory that has a ~site~ already fails, and leaves the site
 as it was [[(t:cli-init-site)]]. The test runs it in a new directory inside the
-project of [[f:withProject]], because the project has a ~site~ of its own.
+project of [[f:withProject]], because the project has a ~site~ of its own. An Org
+file of the user's that doesn't compile makes the first ~make~ fail, and ~lilac
+init~ then says so, without a backtrace [[(t:cli-init-make-fails)]].
 
 #+name: t:cli-init
 #+begin_src haskell
@@ -3507,6 +3525,16 @@ describe "lilac init" $ do
     readFileBS (fresh </> "site" </> "index.html") `shouldReturn` "mine"
     doesDirectoryExist (fresh </> "site" </> "vendor") `shouldReturn` True
     doesFileExist (fresh </> "index.org") `shouldReturn` False
+  it "says that make failed, without a backtrace" $ \dir -> do
+    let fresh = dir </> "fresh"
+    createDirectory fresh
+    writeFileText (fresh </> "notes.org") "Some notes.\n" -- (ref:t:cli-init-make-fails)
+    (exitCode, output) <- runIn fresh "lilac" ["init"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "required document ID property not found"
+    toString output
+      `shouldContain` "lilac init: \"make tangle weave\" failed, after the new files were written"
+    toString output `shouldNotContain` "HasCallStack"
   it "builds a change to Lilac.toml, with what needs it, in one make" $ \dir -> do
     writeFileBS (dir </> "ieee.csl") =<< readFileBS "csl-styles/ieee.csl" -- (ref:t:cli-init-one-make)
     writeFileText (dir </> "bib.json") "[{\"id\": \"a\", \"type\": \"book\", \"title\": \"A Book\"}]"

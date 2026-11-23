@@ -88,6 +88,16 @@ spec = around withProject $ do
       readFileBS (fresh </> "site" </> "index.html") `shouldReturn` "mine"
       doesDirectoryExist (fresh </> "site" </> "vendor") `shouldReturn` True
       doesFileExist (fresh </> "index.org") `shouldReturn` False
+    it "says that make failed, without a backtrace" $ \dir -> do
+      let fresh = dir </> "fresh"
+      createDirectory fresh
+      writeFileText (fresh </> "notes.org") "Some notes.\n" --
+      (exitCode, output) <- runIn fresh "lilac" ["init"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "required document ID property not found"
+      toString output
+        `shouldContain` "lilac init: \"make tangle weave\" failed, after the new files were written"
+      toString output `shouldNotContain` "HasCallStack"
     it "builds a change to Lilac.toml, with what needs it, in one make" $ \dir -> do
       writeFileBS (dir </> "ieee.csl") =<< readFileBS "csl-styles/ieee.csl" --
       writeFileText (dir </> "bib.json") "[{\"id\": \"a\", \"type\": \"book\", \"title\": \"A Book\"}]"

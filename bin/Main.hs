@@ -235,7 +235,7 @@ import System.FilePath (isAbsolute, normalise, splitDirectories)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
-import System.Process.Typed (proc, readProcessStdout, readProcessStdout_, setWorkingDir)
+import System.Process.Typed (proc, readProcessStdout, setWorkingDir)
 import Text.Megaparsec qualified as MP
 import Toml (decode)
 import Toml.Schema
@@ -1111,17 +1111,24 @@ mkIndexOrg initOpts uuid =
 bootstrapLilac :: InitOpts -> IO ()
 bootstrapLilac initOpts = do
   self <- getExecutablePath --
-  let runLilac :: [String] -> IO ()
-      runLilac args = do
-        outputLBS <- readProcessStdout_ $ proc self args
+  let run :: String -> FilePath -> [String] -> IO ()
+      run description program args = do
+        (exitCode, outputLBS) <- readProcessStdout $ proc program args
         putLBS outputLBS
+        unless (exitCode == ExitSuccess) --
+          . die
+          $ "lilac init: "
+          <> show description
+          <> " failed, after the new files were written; fix the error above, and then run make"
+      runLilac :: [String] -> IO ()
+      runLilac args = run (intercalate " " $ "lilac" : args) self args
   runLilac ["compile", "index.org"]
   runLilac ["archive", "index.lobj", "--out-file", "hello-world.larc"]
   runLilac ["tangle", "hello-world.larc", "--out-dir", "."] --
   when initOpts.onlyLocalImports $ do
-    putLBS =<< readProcessStdout_ (proc "bash" ["vendor-mathjax.sh"])
-    putLBS =<< readProcessStdout_ (proc "bash" ["vendor-source-fonts.sh"])
-  putLBS =<< readProcessStdout_ (proc "make" ["LILAC=" <> self, "tangle", "weave"]) --
+    run "bash vendor-mathjax.sh" "bash" ["vendor-mathjax.sh"]
+    run "bash vendor-source-fonts.sh" "bash" ["vendor-source-fonts.sh"]
+  run "make tangle weave" "make" ["LILAC=" <> self, "tangle", "weave"] --
   putTextLn
     "Done. Run `git add` on the generated files, and then run `make` to tangle, weave, and lint."
 
