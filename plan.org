@@ -347,8 +347,10 @@ source blocks and of the keywords of Babel, came next. Its findings are under
 [[id:e5023051-6525-4601-8b11-c371d532e462][Audit of source blocks and of Babel keywords]]. A forty-eighth audit, of headings
 and of tangling against Orgmode, came next. Its findings are under
 [[id:c9ee35ef-c779-4d90-b470-b56198fe87f5][Audit of headings and of Noweb expansion]]. A forty-ninth audit, of the column
-groups of tables and of the start lines of rich blocks, came last. Its findings
-are under [[id:07f6f9a9-6798-4ced-834b-51b803c1a8ca][Audit of column groups and of rich blocks]], at the end of this section.
+groups of tables and of the start lines of rich blocks, came next. Its findings
+are under [[id:07f6f9a9-6798-4ced-834b-51b803c1a8ca][Audit of column groups and of rich blocks]]. A fiftieth audit, of what can
+come between the keywords of a cell and the cell, came last. Its findings are
+under [[id:e8b1f8cd-bce5-4bd1-9c54-9c1e69164deb][Audit of the lines below keywords]], at the end of this section.
 
 ** Wrong output
 
@@ -3080,3 +3082,38 @@ Orgmode reads ~#+begin_my-box~, ~#+begin_my_box~, and ~#+begin_box2~ as special
 blocks, and ~#+begin_note Title~ as a special block with ~Title~ as its parameter.
 Lilac fails for all of them at the start of the line with ~unexpected '#'~ and
 ~expecting end of input~, which doesn't say what is wrong.
+
+** Audit of the lines below keywords
+:PROPERTIES:
+:ID:       e8b1f8cd-bce5-4bd1-9c54-9c1e69164deb
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (505 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It linked to named cells of each kind without a description, and put an indented
+cell, an empty line, and a comment line below ~#+name:~, ~#+header:~, and
+~#+caption:~ lines. Much of it already holds. We weave a link without a
+description with the name of its cell, as [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf][Parse]] shows for tables. We
+reproduced every item below with a ~lilac~ built from the commit that fixed the
+last of the items above.
+
+*** TODO parse: say that a cell below keywords is indented
+
+An indented cell fails with ~invalid indentation~. But below keywords, an
+indented block fails with ~the "#+header:" lines must be followed by a block~,
+or with
+~this comes after a "#+name:" line, but only a block, table, figure, or equation can come after one~,
+though a block is there.
+
+*** TODO parse: fail for an empty line or a comment between keywords and their cell
+
+In Orgmode, the keywords of a cell have to be right above it. After an empty
+line, they are keywords of their own, and before a comment line, they belong to
+the comment. Lilac skips empty lines and comments after each keyword. So it
+tangles a block with ~#+header: :tangle q.txt~ and an empty line above it, which
+Orgmode doesn't. It also names a table that Orgmode doesn't name. A test of the
+parser, [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::ti:0012-tables-inside-lists][ti:0012-tables-inside-lists]], even had a comment between ~#+name:~ and its
+table.
