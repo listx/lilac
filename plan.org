@@ -321,9 +321,10 @@ headings, came next. Its findings are under
 [[id:8f8db2a7-5647-430b-9a17-4cb1cca308ee][Audit of the manual, of footnotes, and of commented headings]]. A
 thirty-fifth audit, of angle links and of brackets in links, came next. Its
 findings are under [[id:2d95fbe2-b1c1-4d2c-a085-60db3d052404][Audit of angle links and of brackets in links]]. A
-thirty-sixth audit, of links in tables and in styled text, came last. Its
-findings are under [[id:b9da8a39-8fad-4a26-a37e-755854274d4a][Audit of links in tables and in styled text]], at the end of
-this section.
+thirty-sixth audit, of links in tables and in styled text, came next. Its
+findings are under [[id:b9da8a39-8fad-4a26-a37e-755854274d4a][Audit of links in tables and in styled text]]. A
+thirty-seventh audit, of the names of links, came last. Its findings are under
+[[id:c6252a18-587d-4819-bd19-2075f623f375][Audit of the names of links]], at the end of this section.
 
 ** Wrong output
 
@@ -2604,3 +2605,27 @@ same goes for a ~|~ in the description of a link, or in an angle link.
 
 We weave ~*https://x.y*~ as a link that is not bold, while ~*[[https://x.y]]*~ is
 bold, because [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:rawLinkParser][f:rawLinkParser]] gives the text of the link no style.
+
+** Audit of the names of links
+:PROPERTIES:
+:ID:       c6252a18-587d-4819-bd19-2075f623f375
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (484 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It wove each kind of link (to a document, a heading, a file, a named cell, a line
+label, and a web page, in brackets, raw, and in angle brackets) in styled text,
+with and without a description. Much of it already holds. Each link keeps the
+style around it, and a link to a document without a description shows the title
+of the document with its markup. We reproduced every item below with a ~lilac~
+built from the commit that fixed the last of the items above.
+
+*** TODO weave: keep the markup of a heading in the name of a link to it
+
+A link to a heading without a description, such as ~[[id:UUID]]~, shows the text
+of the heading as its name, but without its markup. So a link to
+~* The \~x\~ tool~ shows ~The x tool~, though the heading itself shows ~x~ as
+code. A link to a document does show the markup of its title.
