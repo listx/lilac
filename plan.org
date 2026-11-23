@@ -333,8 +333,9 @@ release notes, of errors in captions, and of inline source blocks, came next. It
 findings are under [[id:87eed41b-118c-4ca7-a88c-7393484cfd7a][Audit of errors in captions and of inline source blocks]]. A
 forty-first audit, of macros, came next. Its findings are under
 [[id:4f1f6ee3-add7-4918-b9e7-94c6ea867d2a][Audit of macros]]. A forty-second audit, of other inline syntax of Orgmode, came
-last. Its findings are under [[id:f79b1186-aee0-49e0-8c9b-da72c500645b][Audit of other inline syntax]], at the end of this
-section.
+next. Its findings are under [[id:f79b1186-aee0-49e0-8c9b-da72c500645b][Audit of other inline syntax]]. A forty-third audit,
+of the lines of Orgmode that are not paragraphs, came last. Its findings are under
+[[id:9fef9dca-a1b3-4e7b-9715-c2d73317d04f][Audit of lines that are not paragraphs]], at the end of this section.
 
 ** Wrong output
 
@@ -2779,3 +2780,45 @@ as text, with the ~@@html:~ and ~@@~, without a word.
 Orgmode exports ~x^2~ and ~x^{10}~ with the ~2~ and ~10~ as superscripts, and ~H_2O~
 with a subscript, unless ~#+options: ^:nil~ is set. Lilac weaves them as text, and
 the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so.
+
+** Audit of lines that are not paragraphs
+:PROPERTIES:
+:ID:       9fef9dca-a1b3-4e7b-9715-c2d73317d04f
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (487 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It tried the kinds of lines that Orgmode reads as something other than a
+paragraph and that the audits above didn't: fixed-width lines, dynamic blocks,
+tables of the table.el package, and clock lines. We reproduced every item below
+with a ~lilac~ built from the commit that fixed the last of the items above.
+
+*** TODO parse: fail for fixed-width lines
+
+Orgmode exports lines that start with ~: ~, such as the results of a block, as
+they are, like an example block. Lilac weaves them as a paragraph, with the ~:~ of
+each line in it, and the lines joined, as in ~: fixed width : line two~. It does
+so without a word.
+
+*** TODO parse: fail for dynamic blocks
+
+~#+BEGIN: clocktable :scope file~ starts a dynamic block in Orgmode, which Lilac
+doesn't support. Lilac takes it as a keyword above the table in it, and fails at
+the ~#+END:~ line with ~a keyword needs a value after its ":"~.
+
+*** TODO parse: fail for tables of the table.el package
+
+A table that starts with a line such as ~+---+---+~ fails with ~a table needs an
+empty line before it~ at its second line, which doesn't say that Lilac only reads
+Org tables.
+
+*** TODO parse: fail for planning and clock lines under a heading
+
+A ~CLOCK:~ line right after a heading fails with ~this "=" turns on a style that
+is not turned off again~, because of its ~=>~. We weave a planning line such as
+~SCHEDULED: <2026-01-01 Thu>~ there as a paragraph. Orgmode leaves both
+out of what it exports, and the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] only says to leave planning lines
+out of documents that are woven.
