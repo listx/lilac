@@ -314,8 +314,12 @@ audit, of the values of keywords, came next. Its findings are under
 [[id:b36ad4d6-0ab0-40ca-b139-b9caabd6e9c9][Audit of the values of keywords]]. A thirty-second audit, of block headers and
 of the keywords at the top of a document, came next. Its findings are under
 [[id:68e47146-a5c8-4009-b009-375c3b2364bb][Audit of block headers and of the keywords of a document]]. A thirty-third audit,
-of tables and citations, came last. Its findings are under
-[[id:c4dcc8f9-8434-4959-843e-941a785561ea][Audit of tables and citations]], at the end of this section.
+of tables and citations, came next. Its findings are under
+[[id:c4dcc8f9-8434-4959-843e-941a785561ea][Audit of tables and citations]]. A thirty-fourth audit, of the User Manual
+against the checks added by the audits above, and of footnotes and commented
+headings, came last. Its findings are under
+[[id:8f8db2a7-5647-430b-9a17-4cb1cca308ee][Audit of the manual, of footnotes, and of commented headings]], at the end of
+this section.
 
 ** Wrong output
 
@@ -2506,3 +2510,33 @@ doesn't exist, such as ~/bogus~, without a word.
 ~[cite:]~ fails with ~expecting "[[", "[fn:", "\(", '@', '\', (raw link) protocol,
 intra-cell whitespace, or normal characters~, which doesn't say that the citation
 has no key.
+
+** Audit of the manual, of footnotes, and of commented headings
+:PROPERTIES:
+:ID:       8f8db2a7-5647-430b-9a17-4cb1cca308ee
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (480 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It checked that the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] tells Orgmode users about each Orgmode feature
+that the audits above made fail. It also tried footnotes referred to twice, from
+a table, and from another footnote, and commented headings with a TODO keyword
+and a priority, against Orgmode 9.7. Much of it already holds. A footnote
+referred to twice keeps its number, and a footnote referred to from another
+footnote gets the next number. We reproduced every item below with a ~lilac~
+built from the commit that fixed the last of the items above.
+
+*** TODO doc: say which citation styles and languages Lilac takes
+
+Lilac fails for a citation style other than ~/t~ and ~/na~, and for a
+~#+language:~ that is not a language tag. But the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so. It lists the other Orgmode features that Lilac doesn't support.
+
+*** TODO parse: fail for a commented heading with a TODO keyword or a priority
+
+Orgmode finds ~COMMENT~ after the TODO keyword and the priority of a heading, so
+it leaves ~* TODO COMMENT Notes~, ~* [#A] COMMENT Notes~, and ~* TODO [#B] COMMENT
+Notes~ out of what it exports and tangles. But Lilac only looks for ~COMMENT~ as
+the first word of a heading, so it weaves and tangles these.
