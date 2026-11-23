@@ -369,6 +369,17 @@ spec = do
     "#+setupfile is not supported, because Lilac only reads the content of the document itself"
     24
 
+  it "0002-doc-metadata-exclude-tags" $ do
+    let doc ls =
+          L.parseOrgDoc
+            . T.unlines
+            $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:"]
+            <> ls
+    doc ["#+title: t", "#+exclude_tags: private", "", "text"]
+      `shouldSatisfy` either (T.isInfixOf "#+exclude_tags is not supported, because Lilac weaves every heading, whatever its tags") (const False)
+    doc ["#+title: t", "", "text", "", "#+SELECT_TAGS: public", "#+begin_src sh", "x", "#+end_src"]
+      `shouldSatisfy` either (T.isInfixOf "#+select_tags is not supported, because Lilac weaves every heading, whatever its tags") (const False)
+
   shouldFailWithMessage
     "0004-headings"
     "found 4 asterisks for this heading, but lilac_maxHeadingLevel = 3"
@@ -1813,6 +1824,37 @@ spec = do
             $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", "* A heading", "", heading]
     forM_ ["* ", "** \t"] $ \heading ->
       doc heading `shouldSatisfy` either (T.isInfixOf "a heading needs text after its \"*\"") (const False)
+
+  it "0004-headings-left-out" $ do
+    let doc heading =
+          L.parseOrgDoc
+            $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", "* A heading", "", heading, "", "text"]
+        failsWith msg = either (T.isInfixOf msg) (const False)
+    doc "* COMMENT Notes" `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
+    doc "** COMMENT" `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
+    doc "** Old :ARCHIVE:" `shouldSatisfy` failsWith "the tag \":ARCHIVE:\""
+    doc "** Notes :draft:noexport:" `shouldSatisfy` failsWith "the tag \":noexport:\""
+    doc "** Notes  :noexport: \t" `shouldSatisfy` failsWith "the tag \":noexport:\""
+    doc "** Notes :my_tag:noexport:"
+      `shouldBe` Left
+        ( T.unlines
+            [ "7:10:",
+              "  |",
+              "7 | ** Notes :my_tag:noexport:",
+              "  |          ^",
+              "the tag \":noexport:\" would be woven as text, along with everything under the heading, but Orgmode leaves all of it out of what it exports; take out the tag, and leave out of the document what isn't meant to be woven"
+            ]
+        )
+    forM_
+      [ "** COMMENTS",
+        "** Comment on it",
+        "** A COMMENT",
+        "** The ~:noexport:~ tag",
+        "** The :noexport: tag",
+        "** Notes :noexport",
+        "** Notes :tag:"
+      ]
+      $ \heading -> doc heading `shouldSatisfy` isRight
 
   shouldFailWithMessage
     "0007-blocks-inside-list-item"

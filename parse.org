@@ -820,6 +820,7 @@ import Data.Bits.Bitwise (toListLE)
 import Data.Char
   ( GeneralCategory (CurrencySymbol),
     generalCategory,
+    isAlphaNum,
     isAscii,
     isAsciiLower,
     isAsciiUpper,
@@ -993,6 +994,7 @@ import Relude
     String,
     Text,
     abs,
+    all,
     any,
     catMaybes,
     concatMap,
@@ -1101,6 +1103,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:cellParser>>
 <<f:detectInvalidIndentation>>
 <<f:headingParser>>
+<<f:failIfLeftOutHeading>>
 <<f:failIfHeadingNestsWithoutDirectParent>>
 <<f:genSectionNumber>>
 <<f:genHeadingOidStack>>
@@ -1623,12 +1626,47 @@ metadata of the next cell. See [[ti:0002-doc-metadata-include]] and
 #+begin_src haskell
 failIfUnsupportedKeyword :: Int -> Text -> OrgParser ()
 failIfUnsupportedKeyword offset key =
-  when (key `elem` ["include", "setupfile"]) $ do
+  forM_ (lookup key reasons) $ \reason -> do
     MP.setOffset offset
     fail
       $ "#+"
       <> T.unpack key
-      <> " is not supported, because Lilac only reads the content of the document itself"
+      <> " is not supported, because "
+      <> reason
+  where
+    reasons :: Map Text String
+    reasons =
+      fromList
+        [ ("include", fileReason),
+          ("setupfile", fileReason),
+          ("exclude_tags", tagsReason), -- (ref:f:failIfUnsupportedKeyword-tags)
+          ("select_tags", tagsReason)
+        ]
+    fileReason = "Lilac only reads the content of the document itself"
+    tagsReason = "Lilac weaves every heading, whatever its tags"
+#+end_src
+
+Two more keywords leave content out instead of pulling it in
+[[(f:failIfUnsupportedKeyword-tags)]]. Orgmode doesn't export a heading with a tag
+that ~#+exclude_tags:~ names, and if ~#+select_tags:~ names a tag that some heading
+has, it exports only those headings. Lilac treats the tags of a heading as part
+of its text, so it would weave all of them, including what the author meant to
+keep out of the page. See [[t:0002-doc-metadata-exclude-tags]], and
+[[f:failIfLeftOutHeading]] for the ~:noexport:~ tag, which Orgmode leaves out even
+without ~#+exclude_tags:~.
+
+#+name: t:0002-doc-metadata-exclude-tags
+#+begin_src haskell
+it "0002-doc-metadata-exclude-tags" $ do
+  let doc ls =
+        L.parseOrgDoc
+          . T.unlines
+          $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:"]
+          <> ls
+  doc ["#+title: t", "#+exclude_tags: private", "", "text"]
+    `shouldSatisfy` either (T.isInfixOf "#+exclude_tags is not supported, because Lilac weaves every heading, whatever its tags") (const False)
+  doc ["#+title: t", "", "text", "", "#+SELECT_TAGS: public", "#+begin_src sh", "x", "#+end_src"]
+    `shouldSatisfy` either (T.isInfixOf "#+select_tags is not supported, because Lilac weaves every heading, whatever its tags") (const False)
 #+end_src
 
 Orgmode exports the markup in the title of a document, so ~#+title: The \~lilac\~
@@ -9708,6 +9746,7 @@ headingParser = do
       spacesToEndOfLine
       True <$ char '\n'
   when hasNoText $ fail "a heading needs text after its \"*\""
+  failIfLeftOutHeading -- (ref:f:headingParser-left-out)
   modify (\s -> s {insideHeading = True})
   prose <- proseParser $ whitespaceCompressor spacesInsideHeading -- (ref:f:headingParser-spacesInsideHeading)
   spacesToEndOfLine
@@ -9796,6 +9835,99 @@ it "0004-headings-no-text" $ do
           $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", "* A heading", "", heading]
   forM_ ["* ", "** \t"] $ \heading ->
     doc heading `shouldSatisfy` either (T.isInfixOf "a heading needs text after its \"*\"") (const False)
+#+end_src
+
+Orgmode leaves some headings out of what it exports, with everything under them,
+and authors use this to keep notes and unfinished code out of the output:
+
+  - A [[https://orgmode.org/manual/Comment-Lines.html][commented heading]], whose text starts with the word ~COMMENT~, is neither
+    exported nor tangled.
+
+  - An [[https://orgmode.org/manual/Internal-archiving.html][archived heading]], tagged ~:ARCHIVE:~, is exported without anything under
+    it, and its blocks are not tangled.
+
+  - A heading tagged ~:noexport:~ (see [[https://orgmode.org/manual/Export-Settings.html][Export Settings]]) is not exported, but its
+    blocks are tangled.
+
+Lilac doesn't support any of these, and treats ~COMMENT~ and the tags as part of
+the text of the heading. If we took them as text without a word, Lilac would
+weave what the author meant to keep out of the page. For the first two, it would
+also tangle blocks that Orgmode doesn't. So [[f:failIfLeftOutHeading]] fails
+for them [[(f:headingParser-left-out)]], at the word or the tag. It looks ahead at
+the text of the heading before [[f:proseParser]] reads it, because a tag such as
+~:my_tag:~ isn't prose that can be read (its ~_~ starts an underline that is never
+turned off). Like Orgmode, it only takes ~COMMENT~ in uppercase, and only takes
+the tags at the end of the heading, after a space, as in ~* Notes :noexport:~.
+The word ~COMMENT~ elsewhere, as in ~* A COMMENT~, and a tag that is not in a
+group of tags at the end, as in ~* The :noexport: tag~, are text. See
+[[t:0004-headings-left-out]].
+
+#+name: f:failIfLeftOutHeading
+#+begin_src haskell
+failIfLeftOutHeading :: OrgParser ()
+failIfLeftOutHeading = do
+  o <- MP.getOffset
+  text <- T.stripEnd <$> MP.lookAhead (MP.takeWhileP Nothing (/= '\n'))
+  let firstWord = T.takeWhile (not . isSpaceOrTab) text
+      lastWord = T.takeWhileEnd (not . isSpaceOrTab) text
+      tags = filter (not . T.null) $ T.splitOn ":" lastWord
+      hasRoomForTag = T.length lastWord > 2
+      isTagGroup =
+        hasRoomForTag
+          && T.isPrefixOf ":" lastWord
+          && T.isSuffixOf ":" lastWord
+          && not (null tags)
+          && all (T.all isTagChar) tags
+      tagOffset = o + T.length text - T.length lastWord
+  when (firstWord == "COMMENT") $ do
+    fail
+      "\"COMMENT\" at the start of a heading would be woven as text, along with everything under the heading, but Orgmode leaves all of it out of what it exports and tangles; to leave text out of the page, put it in a \"#+begin_comment\" block"
+  when isTagGroup $ do
+    when ("ARCHIVE" `elem` tags) $ do
+      MP.setOffset tagOffset
+      fail
+        "the tag \":ARCHIVE:\" would be woven as text, along with everything under the heading, but Orgmode leaves out what is under it, and doesn't tangle its blocks; take out the tag, or move the heading to a document that isn't woven"
+    when ("noexport" `elem` tags) $ do
+      MP.setOffset tagOffset
+      fail
+        "the tag \":noexport:\" would be woven as text, along with everything under the heading, but Orgmode leaves all of it out of what it exports; take out the tag, and leave out of the document what isn't meant to be woven"
+  where
+    isSpaceOrTab c = c == ' ' || c == '\t'
+    isTagChar c = isAlphaNum c || c `elem` ['_', '@', '#', '%']
+#+end_src
+
+#+name: t:0004-headings-left-out
+#+begin_src haskell
+it "0004-headings-left-out" $ do
+  let doc heading =
+        L.parseOrgDoc
+          $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", "* A heading", "", heading, "", "text"]
+      failsWith msg = either (T.isInfixOf msg) (const False)
+  doc "* COMMENT Notes" `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
+  doc "** COMMENT" `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
+  doc "** Old :ARCHIVE:" `shouldSatisfy` failsWith "the tag \":ARCHIVE:\""
+  doc "** Notes :draft:noexport:" `shouldSatisfy` failsWith "the tag \":noexport:\""
+  doc "** Notes  :noexport: \t" `shouldSatisfy` failsWith "the tag \":noexport:\""
+  doc "** Notes :my_tag:noexport:"
+    `shouldBe` Left
+      ( T.unlines
+          [ "7:10:",
+            "  |",
+            "7 | ** Notes :my_tag:noexport:",
+            "  |          ^",
+            "the tag \":noexport:\" would be woven as text, along with everything under the heading, but Orgmode leaves all of it out of what it exports; take out the tag, and leave out of the document what isn't meant to be woven"
+          ]
+      )
+  forM_
+    [ "** COMMENTS",
+      "** Comment on it",
+      "** A COMMENT",
+      "** The ~:noexport:~ tag",
+      "** The :noexport: tag",
+      "** Notes :noexport",
+      "** Notes :tag:"
+    ]
+    $ \heading -> doc heading `shouldSatisfy` isRight
 #+end_src
 
 #+name: f:failIfHeadingNestsWithoutDirectParent
@@ -18931,6 +19063,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-title-link>>
 <<t:0002-doc-metadata-title-open-style>>
 <<t:0002-meta-include>>
+<<t:0002-doc-metadata-exclude-tags>>
 <<t:0004-headings>>
 <<t:0004-headings-20>>
 <<t:0004-headings-extension-before-title>>
@@ -19008,6 +19141,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-spaces-at-end-of-line>>
 <<t:0004-headings-spaces-at-end>>
 <<t:0004-headings-no-text>>
+<<t:0004-headings-left-out>>
 <<t:0007-blocks-inside-list-item>>
 <<t:0007-blocks-inside-list-item-named>>
 <<t:0007-block-src-lang-names>>

@@ -88,6 +88,7 @@ import Data.Bits.Bitwise (toListLE)
 import Data.Char
   ( GeneralCategory (CurrencySymbol),
     generalCategory,
+    isAlphaNum,
     isAscii,
     isAsciiLower,
     isAsciiUpper,
@@ -261,6 +262,7 @@ import Relude
     String,
     Text,
     abs,
+    all,
     any,
     catMaybes,
     concatMap,
@@ -548,12 +550,24 @@ parseTitle title =
 
 failIfUnsupportedKeyword :: Int -> Text -> OrgParser ()
 failIfUnsupportedKeyword offset key =
-  when (key `elem` ["include", "setupfile"]) $ do
+  forM_ (lookup key reasons) $ \reason -> do
     MP.setOffset offset
     fail
       $ "#+"
       <> T.unpack key
-      <> " is not supported, because Lilac only reads the content of the document itself"
+      <> " is not supported, because "
+      <> reason
+  where
+    reasons :: Map Text String
+    reasons =
+      fromList
+        [ ("include", fileReason),
+          ("setupfile", fileReason),
+          ("exclude_tags", tagsReason), --
+          ("select_tags", tagsReason)
+        ]
+    fileReason = "Lilac only reads the content of the document itself"
+    tagsReason = "Lilac weaves every heading, whatever its tags"
 
 failIfHeaderArgs :: Int -> Text -> OrgParser ()
 failIfHeaderArgs offset text =
@@ -723,6 +737,7 @@ headingParser = do
       spacesToEndOfLine
       True <$ char '\n'
   when hasNoText $ fail "a heading needs text after its \"*\""
+  failIfLeftOutHeading --
   modify (\s -> s {insideHeading = True})
   prose <- proseParser $ whitespaceCompressor spacesInsideHeading --
   spacesToEndOfLine
@@ -769,6 +784,37 @@ headingParser = do
     spacesInsideHeading = do
       _ <- MP.try . MP.lookAhead $ onlySpaces >> MP.satisfy (\c -> c /= '\n' && c /= '\t')
       onlySpaces
+
+failIfLeftOutHeading :: OrgParser ()
+failIfLeftOutHeading = do
+  o <- MP.getOffset
+  text <- T.stripEnd <$> MP.lookAhead (MP.takeWhileP Nothing (/= '\n'))
+  let firstWord = T.takeWhile (not . isSpaceOrTab) text
+      lastWord = T.takeWhileEnd (not . isSpaceOrTab) text
+      tags = filter (not . T.null) $ T.splitOn ":" lastWord
+      hasRoomForTag = T.length lastWord > 2
+      isTagGroup =
+        hasRoomForTag
+          && T.isPrefixOf ":" lastWord
+          && T.isSuffixOf ":" lastWord
+          && not (null tags)
+          && all (T.all isTagChar) tags
+      tagOffset = o + T.length text - T.length lastWord
+  when (firstWord == "COMMENT") $ do
+    fail
+      "\"COMMENT\" at the start of a heading would be woven as text, along with everything under the heading, but Orgmode leaves all of it out of what it exports and tangles; to leave text out of the page, put it in a \"#+begin_comment\" block"
+  when isTagGroup $ do
+    when ("ARCHIVE" `elem` tags) $ do
+      MP.setOffset tagOffset
+      fail
+        "the tag \":ARCHIVE:\" would be woven as text, along with everything under the heading, but Orgmode leaves out what is under it, and doesn't tangle its blocks; take out the tag, or move the heading to a document that isn't woven"
+    when ("noexport" `elem` tags) $ do
+      MP.setOffset tagOffset
+      fail
+        "the tag \":noexport:\" would be woven as text, along with everything under the heading, but Orgmode leaves all of it out of what it exports; take out the tag, and leave out of the document what isn't meant to be woven"
+  where
+    isSpaceOrTab c = c == ' ' || c == '\t'
+    isTagChar c = isAlphaNum c || c `elem` ['_', '@', '#', '%']
 
 failIfHeadingNestsWithoutDirectParent :: Int -> Int -> OrgParser ()
 failIfHeadingNestsWithoutDirectParent current found =
