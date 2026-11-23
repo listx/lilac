@@ -300,8 +300,10 @@ shape of the pages, and of tangling against Orgmode, came next, and found
 nothing. It is described under [[id:0e657b8e-e513-48c1-bd3c-a6c8345bbad2][Audit of the examples, of the shape of the pages, and
 of tangling against Orgmode]]. A twenty-fifth audit, of what Orgmode leaves out of
 its output, came next. Its findings are under [[id:0eb2c233-648d-44ce-9269-270f2a9c641b][Audit of what Orgmode leaves out]].
-A twenty-sixth audit, of where paragraphs end, came last. Its findings are under
-[[id:ee5ef383-7c0e-44f6-81da-ff1483ecd956][Audit of where paragraphs end]], at the end of this section.
+A twenty-sixth audit, of where paragraphs end, came next. Its findings are under
+[[id:ee5ef383-7c0e-44f6-81da-ff1483ecd956][Audit of where paragraphs end]]. A twenty-seventh audit, of the targets of Noweb
+references and of the warnings of the build, came last. Its findings are under
+[[id:a782fb54-562a-4bab-a8d4-7f87efe4a2f0][Audit of Noweb targets and of build warnings]], at the end of this section.
 
 ** Wrong output
 
@@ -2245,3 +2247,50 @@ A stray ~#+end_note~ (or one that doesn't end the open rich block) on the line
 after a paragraph line fails with ~this "_" turns on a style that is not turned
 off again~, while after an empty line it fails with ~there is no rich block to end
 here~.
+
+** Audit of Noweb targets and of build warnings
+:PROPERTIES:
+:ID:       a782fb54-562a-4bab-a8d4-7f87efe4a2f0
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (472 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It tried the checks added by the two audits above in footnote definitions,
+glossary terms, rich blocks, and link descriptions, and all of them hold there.
+It then wrote Noweb references to each kind of named cell, and with spaces
+inside the brackets, and compared what Lilac tangles with what Orgmode 9.7
+tangles. A reference to a table, a figure, an equation, or a rich block already
+fails with ~Found Noweb references to something other than a block~. Last, it
+built Lilac and its tests from scratch with ~-Werror~, as CI does. We reproduced
+every item below with a ~lilac~ built from the commit that fixed the last of the
+items above.
+
+*** TODO build: fix the warnings that fail the ~-Werror~ build of CI
+
+CI runs ~make test CABAL_FLAGS=--ghc-options=-Werror~ from scratch. This fails on
+warnings that a build which only compiles the changed modules again doesn't
+show again. They are ~-Wmonomorphism-restriction~ and
+~-Wmissing-local-signatures~ for local bindings in ~Lilac.Parse~ and its tests,
+and ~-Wunused-imports~ for the import of ~repeat~ in ~Lilac.Compile~. The local
+bindings come from the commits "parse: fail for a keyword above a cell that
+doesn't use it" and "parse: say what ~#+print_glossary:~ needs when it has
+nothing after it", and from the fixes of the two audits above. The checks of
+these audits ran ~make test CABAL_FLAGS="--ghc-options=-Werror -fforce-recomp"~,
+which hands ~-fforce-recomp~ to Cabal instead of GHC. So nothing was recompiled.
+
+*** TODO archive: fail for a Noweb reference to an example block
+
+A Noweb reference to a named ~#+begin_example~ block (or a quote, verse, or
+export block) is expanded with the text of the block. Orgmode only expands
+references to source blocks, and expands this one to nothing. Lilac already
+fails for ~:tangle~ on such a block, because only source blocks are tangled.
+
+*** TODO parse: don't take ~<<x >>~ as a Noweb reference
+
+A name with a space before the ~>>~ is read as a Noweb reference, so the shell
+line ~cat <<EOF >>log~ is a reference to a block named ~EOF~, and ~lilac archive~
+fails with ~Found Noweb references to blocks that don't exist~. In Orgmode, the
+name of a Noweb reference can't start or end with a space, so Orgmode tangles
+that line as it is. Lilac already leaves ~<< x>>~ alone.
