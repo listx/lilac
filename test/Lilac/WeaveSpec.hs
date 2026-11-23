@@ -248,6 +248,11 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-table-empty-row"
+    [ "<tbody><tr class=\"table-body-row\"><td>a</td></tr><tr class=\"table-body-row\"><td></td></tr><tr class=\"table-body-row\"><td>b</td></tr></tbody>"
+    ]
+
+  weaveExpect
     "0300-weave-table-leading-line"
     [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
       "<tr class=\"table-body-row\"><td>x</td><td>y</td></tr>"

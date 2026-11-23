@@ -5290,9 +5290,33 @@ getTableCellsFromRow table n =
     hideMarkingCharInFirstColumn = \case
       [] -> []
       (((_row, _col), prose) : cells)
-        | prose == tableHorizontalLine -> [Prose []]
+        | prose == tableHorizontalLine -> [prose] -- (ref:f:getTableCellsFromRow-hline)
         | hasMarkingColumn table -> map snd cells
         | otherwise -> prose : map snd cells
+#+end_src
+
+A horizontal line is a row of its own, with [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:tableHorizontalLine][f:tableHorizontalLine]] as its only
+cell, which we keep as it is [[(f:getTableCellsFromRow-hline)]], so that
+[[f:splitTableHead]] and [[f:weaveTableBody]] can tell it apart from a row of cells.
+If we gave it as a single empty cell, we could not tell it apart from a row with
+one empty cell, as in a table of one column. We would then weave such a row as
+a horizontal line.
+See [[t:0300-weave-table-empty-row]].
+
+#+name: ti:0300-weave-table-empty-row
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-table-empty-row
+#+begin_src org
+| a |
+|   |
+| b |
+#+end_src
+
+#+name: t:0300-weave-table-empty-row
+#+begin_src haskell
+weaveExpect
+  "0300-weave-table-empty-row"
+  [ "<tbody><tr class=\"table-body-row\"><td>a</td></tr><tr class=\"table-body-row\"><td></td></tr><tr class=\"table-body-row\"><td>b</td></tr></tbody>"
+  ]
 #+end_src
 
 [[f:hasMarkingColumn]] checks whether the first column of the table is a column of
@@ -5484,7 +5508,7 @@ splitTableHead table rows
   where
     rowsAfterLeadingLines = dropWhile isLine rows
     (headRows, afterHead) = break isLine rowsAfterLeadingLines
-    isLine row = getTableCellsFromRow table row == [Prose []]
+    isLine row = getTableCellsFromRow table row == [tableHorizontalLine]
 #+end_src
 
 Each row of the head holds the names of the columns. These follow the alignment
@@ -5524,7 +5548,7 @@ weaveTableBody table rows = do
     forM_ (map (getTableCellsFromRow table) rows) $ \row -> do
       case row of
         -- (ref:f:weaveTableBody-hline)
-        [Prose []] -> do
+        [cell] | cell == tableHorizontalLine -> do
           tr_ [class_ "table-horizontal-line"] $ do
             forM_ [1 .. numCols] $ \_ -> do
               td_ [] $ toHtml @Text ""
@@ -9437,6 +9461,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-table-marking-chars-as-text>>
 <<t:0300-weave-table-colgroups>>
 <<t:0300-weave-table-width-cookies>>
+<<t:0300-weave-table-empty-row>>
 <<t:0300-weave-table-leading-line>>
 <<t:0300-weave-table-no-head>>
 <<t:0300-weave-table-two-head-rows>>

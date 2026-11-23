@@ -1428,7 +1428,7 @@ getTableCellsFromRow table n =
     hideMarkingCharInFirstColumn = \case
       [] -> []
       (((_row, _col), prose) : cells)
-        | prose == tableHorizontalLine -> [Prose []]
+        | prose == tableHorizontalLine -> [prose] --
         | hasMarkingColumn table -> map snd cells
         | otherwise -> prose : map snd cells
 
@@ -1498,7 +1498,7 @@ splitTableHead table rows
   where
     rowsAfterLeadingLines = dropWhile isLine rows
     (headRows, afterHead) = break isLine rowsAfterLeadingLines
-    isLine row = getTableCellsFromRow table row == [Prose []]
+    isLine row = getTableCellsFromRow table row == [tableHorizontalLine]
 
 weaveTableHead :: Table -> [Int] -> HtmlWeaver ()
 weaveTableHead table rows = do
@@ -1514,7 +1514,7 @@ weaveTableBody table rows = do
     forM_ (map (getTableCellsFromRow table) rows) $ \row -> do
       case row of
         --
-        [Prose []] -> do
+        [cell] | cell == tableHorizontalLine -> do
           tr_ [class_ "table-horizontal-line"] $ do
             forM_ [1 .. numCols] $ \_ -> do
               td_ [] $ toHtml @Text ""
