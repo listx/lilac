@@ -324,9 +324,11 @@ spec = around withProject $ do
     it "reports a tangled file that Git doesn't track" $ \dir -> do
       runInOk dir "git" ["init", "--quiet"]
       runInOk dir "git" ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes"]
-      (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
+      (exitCode, out, err) <-
+        readProcess . setWorkingDir dir $ proc "lilac" ["lint", "hello-world.larc"]
       exitCode `shouldBe` ExitFailure 1
-      toString output `shouldContain` "tangled but not tracked: .git-orderfile"
+      out `shouldBe` ""
+      toString (decodeUtf8 err :: Text) `shouldContain` "tangled but not tracked: .git-orderfile"
     it "fails for a pathspec that doesn't exclude anything" $ \dir -> do
       runInOk dir "git" ["init", "--quiet"]
       writeFileText

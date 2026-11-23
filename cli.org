@@ -1421,7 +1421,10 @@ lintOptsHandler =
 [[f:lilacLint]] just reads all tangled paths in blocks across all cells in all
 objects in all archives, as ~tangledFiles~ [[(f:lilacLint-tangledFiles)]]. It compares
 this to the list of tracked files, which are obtained by asking Git via
-[[f:gitLsFiles]]. The final diff is displayed with [[f:diffSorted]].
+[[f:gitLsFiles]]. The final diff is displayed with [[f:diffSorted]], on standard
+error [[(f:lilacLint-stderr)]], as the errors of the other subcommands are. If it
+went to standard output, ~lilac lint a.larc >/dev/null~ would fail without saying
+why.
 
 We only count each tangle path once [[(f:lilacLint-ordNub)]]. Otherwise, an archive
 that is named twice, as in ~lilac lint a.larc ./a.larc~, would give each of its
@@ -1450,14 +1453,14 @@ lilacLint globalOpts lintOpts = do
         sort . ordNub . concat <$> mapM getTangledPathsFromArchive inputPaths -- (ref:f:lilacLint-ordNub)
       let diff = diffSorted tangledFiles trackedFiles
       when (not $ null diff) $ do
-        putStrLn "Tangled files and tracked files do not match."
-        putStrLn "---------------------------------------------"
+        T.hPutStrLn stderr "Tangled files and tracked files do not match." -- (ref:f:lilacLint-stderr)
+        T.hPutStrLn stderr "---------------------------------------------"
         forM_ diff $ \(b, path) -> do
           let prefix =
                 if b
                   then "tracked but not tangled: "
                   else "tangled but not tracked: "
-          putTextLn $ prefix <> path
+          T.hPutStrLn stderr $ prefix <> path
         exitFailure
     getTangledPathsFromArchive :: OsPath -> IO [Text]
     getTangledPathsFromArchive inputPath = do
@@ -3754,9 +3757,11 @@ describe "lilac lint" $ do
   it "reports a tangled file that Git doesn't track" $ \dir -> do
     runInOk dir "git" ["init", "--quiet"]
     runInOk dir "git" ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes"]
-    (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
+    (exitCode, out, err) <-
+      readProcess . setWorkingDir dir $ proc "lilac" ["lint", "hello-world.larc"]
     exitCode `shouldBe` ExitFailure 1
-    toString output `shouldContain` "tangled but not tracked: .git-orderfile"
+    out `shouldBe` ""
+    toString (decodeUtf8 err :: Text) `shouldContain` "tangled but not tracked: .git-orderfile"
   it "fails for a pathspec that doesn't exclude anything" $ \dir -> do
     runInOk dir "git" ["init", "--quiet"]
     writeFileText

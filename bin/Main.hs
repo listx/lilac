@@ -1141,14 +1141,14 @@ lilacLint globalOpts lintOpts = do
         sort . ordNub . concat <$> mapM getTangledPathsFromArchive inputPaths --
       let diff = diffSorted tangledFiles trackedFiles
       when (not $ null diff) $ do
-        putStrLn "Tangled files and tracked files do not match."
-        putStrLn "---------------------------------------------"
+        T.hPutStrLn stderr "Tangled files and tracked files do not match." --
+        T.hPutStrLn stderr "---------------------------------------------"
         forM_ diff $ \(b, path) -> do
           let prefix =
                 if b
                   then "tracked but not tangled: "
                   else "tangled but not tracked: "
-          putTextLn $ prefix <> path
+          T.hPutStrLn stderr $ prefix <> path
         exitFailure
     getTangledPathsFromArchive :: OsPath -> IO [Text]
     getTangledPathsFromArchive inputPath = do
