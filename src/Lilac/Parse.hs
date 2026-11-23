@@ -812,8 +812,8 @@ propertiesParser :: OrgParser (Map Text Text)
 propertiesParser =
   fromList
     <$> MP.between
-      (lexeme $ string ":PROPERTIES:\n")
-      (string ":END:\n")
+      (lexeme $ endLineParser ":PROPERTIES:") --
+      (endLineParser ":END:")
       (many $ lexeme propertiesEntryParser)
 
 propertiesEntryParser :: OrgParser (Text, Text)

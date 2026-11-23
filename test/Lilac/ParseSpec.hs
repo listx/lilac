@@ -645,6 +645,16 @@ spec = do
     doc ":ID:       00000000-0000-0000-0000-000000000000 \t"
       `shouldBe` doc ":ID:       00000000-0000-0000-0000-000000000000"
 
+  it "0004-properties-drawer-spaces-at-end-of-line" $ do
+    let doc spaces =
+          L.parseOrgDoc
+            . T.unlines
+            $ [":PROPERTIES:" <> spaces, ":ID:       00000000-0000-0000-0000-000000000000", ":END:" <> spaces, ""]
+            <> ["* Foo", ":PROPERTIES:" <> spaces, ":ID:       00000000-0000-0000-0000-000000000001", ":END:" <> spaces]
+    doc " \t" `shouldBe` doc ""
+    fmap (.headingOids) (doc " \t")
+      `shouldBe` Right [fromWords 0 1]
+
   shouldFailWithMessage
     "0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels"
     "indentation does not fit into existing levels"

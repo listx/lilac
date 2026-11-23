@@ -10138,8 +10138,8 @@ propertiesParser :: OrgParser (Map Text Text)
 propertiesParser =
   fromList
     <$> MP.between
-      (lexeme $ string ":PROPERTIES:\n")
-      (string ":END:\n")
+      (lexeme $ endLineParser ":PROPERTIES:") -- (ref:f:propertiesParser-endLineParser)
+      (endLineParser ":END:")
       (many $ lexeme propertiesEntryParser)
 #+end_src
 
@@ -10152,6 +10152,28 @@ we already wrap all cells with [[f:lexeme]] in [[f:cellParser]], and the last th
 [[f:headingParser]] parses is [[f:propertiesParser]] (if [[f:headingParser]] parsed
 something else after calling [[f:propertiesParser]], we would need to wrap ~:END:~
 with [[f:lexeme]] as well).
+
+Both lines may have spaces and tabs after them, as in Orgmode, because
+[[f:endLineParser]] skips them [[(f:propertiesParser-endLineParser)]], as it does
+for the other lines that start or end something. Suppose that we wanted the
+newline right after ~:PROPERTIES:~ and ~:END:~. Then under a heading, a space
+after ~:PROPERTIES:~ would turn the drawer into a paragraph, without an error.
+The heading would lose its ID, and links to it would fail as if no heading had
+it. At the top of the document, it would fail with
+~required document ID property not found~, though the ID is there. See [[t:0004-properties-drawer-spaces-at-end-of-line]].
+
+#+name: t:0004-properties-drawer-spaces-at-end-of-line
+#+begin_src haskell
+it "0004-properties-drawer-spaces-at-end-of-line" $ do
+  let doc spaces =
+        L.parseOrgDoc
+          . T.unlines
+          $ [":PROPERTIES:" <> spaces, ":ID:       00000000-0000-0000-0000-000000000000", ":END:" <> spaces, ""]
+          <> ["* Foo", ":PROPERTIES:" <> spaces, ":ID:       00000000-0000-0000-0000-000000000001", ":END:" <> spaces]
+  doc " \t" `shouldBe` doc ""
+  fmap (.headingOids) (doc " \t")
+    `shouldBe` Right [fromWords 0 1]
+#+end_src
 
 #+name: f:propertiesEntryParser
 #+begin_src haskell
@@ -18466,6 +18488,7 @@ Below are all of the individual test cases.
 <<t:0004-properties-drawer-not-empty-with-comments>>
 <<t:0004-properties-drawer-header-args>>
 <<t:0004-properties-trailing-spaces>>
+<<t:0004-properties-drawer-spaces-at-end-of-line>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid>>
 <<t:0005-paragraph-indentation-mismatch-over-list-body>>
