@@ -306,9 +306,11 @@ references and of the warnings of the build, came next. Its findings are under
 [[id:a782fb54-562a-4bab-a8d4-7f87efe4a2f0][Audit of Noweb targets and of build warnings]]. A twenty-eighth audit, of the
 examples and of names, came next. Its findings are under
 [[id:9ba2c19f-fa24-4313-a57f-e51f421ac2df][Audit of the examples and of names]]. A twenty-ninth audit, of the claims of the
-User Manual and of comments in lists, came last. Its findings are under
-[[id:3e501219-1b3d-4112-8a57-734021294425][Audit of the claims of the manual and of comments in lists]], at the end of this
-section.
+User Manual and of comments in lists, came next. Its findings are under
+[[id:3e501219-1b3d-4112-8a57-734021294425][Audit of the claims of the manual and of comments in lists]]. A thirtieth audit,
+of comments in other cells and of Lilac extensions, came last. Its findings are
+under [[id:3c0561bc-2140-4da8-ab99-5bee7b365dd9][Audit of comments in other cells and of Lilac extensions]], at the end of
+this section.
 
 ** Wrong output
 
@@ -2369,3 +2371,42 @@ A comment line or a ~#+begin_comment~ block indented like the text of a list ite
 compiles if more of the item comes after it. But if the next item comes after
 it, ~lilac compile~ fails at the bullet of that item with ~unexpected '-'~ and
 ~expecting space~. The same comment without indentation compiles.
+
+** Audit of comments in other cells and of Lilac extensions
+:PROPERTIES:
+:ID:       3c0561bc-2140-4da8-ab99-5bee7b365dd9
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (475 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It put comment lines between the rows of a table, between ~#+name:~ and a block,
+and between glossary terms, and tried rich blocks of types that Lilac doesn't
+know, and the ~#+lilac_~ extensions written in each case and with each kind of
+value. Much of it already holds. A comment ends a table, as in Orgmode. A
+comment between the keywords of a block and the block is skipped. A rich block
+of an unknown type is woven with a class that says so. We reproduced every item
+below with a ~lilac~ built from the commit that fixed the last of the items
+above.
+
+*** TODO parse: read the ~#+lilac_~ extensions like other keywords
+
+The ~#+lilac_~ extensions are the only keywords that Lilac matches in one case
+only, and it doesn't check what comes after their value:
+
+  - ~#+LILAC_MAXHEADINGLEVEL: 5~ is taken as a keyword that Lilac has no use
+    for, so the document keeps the default of 3 levels without a word.
+
+  - ~#+lilac_maxheadinglevel: 5~, and an extension that Lilac doesn't know, such
+    as ~#+lilac_maxDepth: 5~, fail with an error that says that only a block,
+    table, figure, or equation can come after such a line.
+
+  - ~#+lilac_maxHeadingLevel: 3.0~ sets the level to 3, and ~.0~ is woven as a
+    paragraph at the top of the page.
+
+  - A space after the value, or a comment such as ~# four~, fails with ~invalid
+    indentation~.
+
+  - ~18446744073709551615~ wraps around to ~-1~, and prohibits headings.
