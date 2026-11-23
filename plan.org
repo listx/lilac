@@ -308,9 +308,10 @@ examples and of names, came next. Its findings are under
 [[id:9ba2c19f-fa24-4313-a57f-e51f421ac2df][Audit of the examples and of names]]. A twenty-ninth audit, of the claims of the
 User Manual and of comments in lists, came next. Its findings are under
 [[id:3e501219-1b3d-4112-8a57-734021294425][Audit of the claims of the manual and of comments in lists]]. A thirtieth audit,
-of comments in other cells and of Lilac extensions, came last. Its findings are
-under [[id:3c0561bc-2140-4da8-ab99-5bee7b365dd9][Audit of comments in other cells and of Lilac extensions]], at the end of
-this section.
+of comments in other cells and of Lilac extensions, came next. Its findings are
+under [[id:3c0561bc-2140-4da8-ab99-5bee7b365dd9][Audit of comments in other cells and of Lilac extensions]]. A thirty-first
+audit, of the values of keywords, came last. Its findings are under
+[[id:b36ad4d6-0ab0-40ca-b139-b9caabd6e9c9][Audit of the values of keywords]], at the end of this section.
 
 ** Wrong output
 
@@ -2410,3 +2411,29 @@ only, and it doesn't check what comes after their value:
     indentation~.
 
   - ~18446744073709551615~ wraps around to ~-1~, and prohibits headings.
+
+** Audit of the values of keywords
+:PROPERTIES:
+:ID:       b36ad4d6-0ab0-40ca-b139-b9caabd6e9c9
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (476 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It gave the keywords that take a fixed kind of value (~#+print_glossary:~,
+~#+print_bibliography:~, and the ~#+type:~, ~#+width:~, and ~#+height:~ of a
+figure) values with more words after them, in another case, and of the wrong
+kind. Much of it already holds. ~#+print_glossary:~ and ~#+type:~ fail for
+anything but the values that they take, and ~#+print_bibliography:~ fails for
+options. We reproduced every item below with a ~lilac~ built from the commit that
+fixed the last of the items above.
+
+*** TODO parse: fail for a size of a figure that is not a length
+
+The ~#+width:~ and ~#+height:~ of a figure take a number of pixels or a
+percentage (see [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Figure][data:Figure]]). But we take any value, and weave it into the
+~style~ of the image as it is. So we weave ~#+width: abc~, ~#+width: 50% x~, or
+~#+width: -5px~ as ~style="width: abc"~ and so on. Browsers ignore these, and the
+image keeps its own size without a word.
