@@ -302,8 +302,10 @@ of tangling against Orgmode]]. A twenty-fifth audit, of what Orgmode leaves out 
 its output, came next. Its findings are under [[id:0eb2c233-648d-44ce-9269-270f2a9c641b][Audit of what Orgmode leaves out]].
 A twenty-sixth audit, of where paragraphs end, came next. Its findings are under
 [[id:ee5ef383-7c0e-44f6-81da-ff1483ecd956][Audit of where paragraphs end]]. A twenty-seventh audit, of the targets of Noweb
-references and of the warnings of the build, came last. Its findings are under
-[[id:a782fb54-562a-4bab-a8d4-7f87efe4a2f0][Audit of Noweb targets and of build warnings]], at the end of this section.
+references and of the warnings of the build, came next. Its findings are under
+[[id:a782fb54-562a-4bab-a8d4-7f87efe4a2f0][Audit of Noweb targets and of build warnings]]. A twenty-eighth audit, of the
+examples and of names, came last. Its findings are under
+[[id:9ba2c19f-fa24-4313-a57f-e51f421ac2df][Audit of the examples and of names]], at the end of this section.
 
 ** Wrong output
 
@@ -2294,3 +2296,39 @@ line ~cat <<EOF >>log~ is a reference to a block named ~EOF~, and ~lilac archive
 fails with ~Found Noweb references to blocks that don't exist~. In Orgmode, the
 name of a Noweb reference can't start or end with a space, so Orgmode tangles
 that line as it is. Lilac already leaves ~<< x>>~ alone.
+
+** Audit of the examples and of names
+:PROPERTIES:
+:ID:       9ba2c19f-fa24-4313-a57f-e51f421ac2df
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (473 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It compiled every Org example in the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]], in ~index.org~, and in the
+documents of the code again, to see that the checks added by the audits above
+don't break any of them, and they don't. The four that fail are meant to fail,
+or are fragments. It then tried tangle paths in quotes, names with more than one
+space in a row, and each error of ~lilac archive~ with the same mistake made
+twice. We reproduced every item below with a ~lilac~ built from the commit that
+fixed the last of the items above.
+
+*** TODO parse: read a name with spaces in a row as Noweb references and links do
+
+A Noweb reference or a link reads each run of spaces in its name as one space,
+so that a link can be wrapped onto the next line. But ~#+name:~ keeps the spaces
+as they are. So a block named ~x  y~, with two spaces, can't be referred
+to at all: ~<<x  y>>~ looks for ~x y~, and ~lilac archive~ fails with ~Found Noweb
+references to blocks that don't exist~. Two blocks can also be named ~x y~ and
+~x  y~, which look the same on the page.
+
+*** TODO archive: list each Noweb reference and each ~file:~ link to a document once
+
+~Found Noweb references to blocks that don't exist~ and ~Found Noweb references to
+something other than a source block~ list a reference once for each time that a
+block has it, and ~Found "[[file:...]]" links to Lilac documents~ lists a document
+once for each link to it. The other errors of ~lilac archive~ list each link
+once, and [[id:05f19b4f-46de-46ea-ad00-11f97903bb65][an item of an earlier audit]] says that the errors about Noweb references
+do too.
