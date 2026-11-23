@@ -341,8 +341,10 @@ of the checks of the audit above, came next. Its findings are under
 the keywords above other cells, of citations with a numeric style, and of the
 command line, came next, and found nothing. It is described under
 [[id:fec4488a-93c0-4166-8195-2ce25c37e935][Audit of keywords above cells and of the command line]]. A forty-sixth audit,
-of the cells of tables and of what Orgmode does to some text, came last. Its
-findings are under [[id:f9db9f5c-263d-44d6-aed1-437c8c23b345][Audit of the cells of tables]], at the end of this section.
+of the cells of tables and of what Orgmode does to some text, came next. Its
+findings are under [[id:f9db9f5c-263d-44d6-aed1-437c8c23b345][Audit of the cells of tables]]. A forty-seventh audit, of
+source blocks and of the keywords of Babel, came last. Its findings are under
+[[id:e5023051-6525-4601-8b11-c371d532e462][Audit of source blocks and of Babel keywords]], at the end of this section.
 
 ** Wrong output
 
@@ -2952,3 +2954,57 @@ ellipsis, unless ~#+options: -:nil~ is set, and centers the text of a
 ~#+begin_center~ block. Lilac weaves the special strings as they are, and a
 center block as a rich block with the title "Center". The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says
 neither.
+
+** Audit of source blocks and of Babel keywords
+:PROPERTIES:
+:ID:       e5023051-6525-4601-8b11-c371d532e462
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (500 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It tangled and wove blocks with lines escaped by a comma, with indented lines,
+with switches such as ~-n~, and with escaped Noweb references, tried the keywords
+that Orgmode reads above a cell or for Babel, and linked to headings in the ways
+that Orgmode can. Much of it already holds. We remove the commas as Orgmode
+does, both when tangling and when weaving, and switches fail with an error that
+says where the headers go. We reproduced every item below with a ~lilac~ built
+from the commit that fixed the last of the items above.
+
+*** TODO parse: fail for ~#+headers:~ and the old spellings of ~#+name:~
+
+Orgmode reads ~#+headers:~ as ~#+header:~, and ~#+tblname:~, ~#+srcname:~,
+~#+source:~, ~#+label:~, ~#+data:~, and ~#+resname:~ as ~#+name:~. Lilac takes them as
+keywords that it has no use for. So we don't tangle a block with
+~#+headers: :tangle x.txt~, and a link to a table with ~#+tblname: foo~ fails with
+~Found broken links~, without a word about why.
+
+*** TODO parse: fail for ~#+call:~, ~#+results:~, and ~#+toc:~
+
+Orgmode runs the block that a ~#+call:~ line names, and exports its results there.
+It leaves the ~#+results:~ of a block out of what it exports by default, and puts
+a table of contents where a ~#+toc:~ line is.
+
+Lilac leaves out ~#+call:~ and ~#+toc:~ lines in the keywords at the top of a
+document without a word. Below a paragraph, they fail with
+~only a block, table, figure, or equation can come after one~. Lilac weaves a
+table below ~#+results: foo~, and a ~#+RESULTS:~ line without a value fails with
+~a keyword needs a value after its ":"~.
+
+*** TODO archive: say that a link to a heading by its text or its custom ID is not supported
+
+Orgmode links to a heading with ~[[*Heading]]~, and to one with a ~:CUSTOM_ID:~
+property with ~[[#custom-id]]~. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that Lilac only links to
+a heading by its ID. But such a link fails with ~Found broken links~, and only
+names ~id:...::*Heading~, as for a cell that doesn't exist.
+
+*** TODO doc: say that the indentation of the lines of a block is kept
+
+By default (with ~org-src-preserve-indentation~ set to ~nil~), Orgmode removes the
+indentation that all of the lines of a block share, when it tangles and exports
+the block. Lilac keeps it, as Orgmode does with that variable set to ~t~, and
+its own documents need it. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so. Also, when Emacs
+edits the lines of a block with ~org-src-preserve-indentation~ set to ~nil~, it
+indents them by two spaces.
