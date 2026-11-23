@@ -4782,6 +4782,13 @@ spec = do
     let parse line = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines [line]
     parse "#+print_glossary: global  " `shouldBe` parse "#+print_glossary: global"
 
+  it "0015-glossary-location-missing" $ do
+    let parse line = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines [line]
+        failsWith message = either (T.isInfixOf message) (const False)
+    parse "#+print_glossary:" `shouldSatisfy` failsWith "a keyword needs a value after its \":\""
+    parse "#+print_glossary:\tlocal" `shouldSatisfy` failsWith "a keyword line cannot have a tab after its \":\""
+    parse "#+print_glossary: all" `shouldSatisfy` failsWith "only \"local\" or \"global\" can come after \"#+print_glossary:\""
+
   shouldFailWithMessage
     "0016-metadata-reserved-underscores"
     "cannot use leading double underscores for metadata key: \"__block_type\""

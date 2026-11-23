@@ -16300,20 +16300,41 @@ all glossary terms found in the entire [[id:25827c17-2015-434b-b686-db3d72b2ee4d
 #+begin_src haskell
 glossaryLocationParser :: OrgParser Cell
 glossaryLocationParser = do
-  _ <- string' "#+print_glossary:"
+  _ <- string' "#+print_glossary"
+  keywordSeparatorParser "separator" -- (ref:f:glossaryLocationParser-separator)
   _ <- MP.takeWhileP (Just "space") (== ' ')
+  o <- MP.getOffset
   isGlobal <-
     MP.choice
       [ string "local" >> pure False,
-        string "global" >> pure True
+        string "global" >> pure True,
+        MP.setOffset o >> fail onlyLocalOrGlobal -- (ref:f:glossaryLocationParser-neither)
       ]
-  endOfCommandLine
-    "only \"local\" or \"global\" can come after \"#+print_glossary:\""
+  endOfCommandLine onlyLocalOrGlobal
   pure . CCommand $ PrintGlossary isGlobal
+  where
+    onlyLocalOrGlobal = "only \"local\" or \"global\" can come after \"#+print_glossary:\""
 #+end_src
 
 The line ends after ~local~ or ~global~, except for spaces (see
 [[f:endOfCommandLine]]).
+Anything else after the ~:~ fails with the same message
+[[(f:glossaryLocationParser-neither)]]. We read the ~:~ and the space after it with
+[[f:keywordSeparatorParser]] [[(f:glossaryLocationParser-separator)]], as for any
+other keyword. So for a line with nothing after the ~:~, the error says that it
+needs a value. For a tab after the ~:~, the error says to use a space instead.
+Otherwise these lines would fail with ~unexpected newline~ (or
+~unexpected "<tab>local"~) and ~expecting "global", "local", or space~. See [[t:0015-glossary-location-missing]].
+
+#+name: t:0015-glossary-location-missing
+#+begin_src haskell
+it "0015-glossary-location-missing" $ do
+  let parse line = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines [line]
+      failsWith message = either (T.isInfixOf message) (const False)
+  parse "#+print_glossary:" `shouldSatisfy` failsWith "a keyword needs a value after its \":\""
+  parse "#+print_glossary:\tlocal" `shouldSatisfy` failsWith "a keyword line cannot have a tab after its \":\""
+  parse "#+print_glossary: all" `shouldSatisfy` failsWith "only \"local\" or \"global\" can come after \"#+print_glossary:\""
+#+end_src
 
 #+name: ti:0015-glossary-location-trailing-text
 #+header: :tangle test/Lilac/ParseSpec/0015-glossary-location-trailing-text
@@ -19026,6 +19047,7 @@ Below are all of the individual test cases.
 <<t:0015-glossary-location-global>>
 <<t:0015-glossary-location-trailing-text>>
 <<t:0015-glossary-location-trailing-spaces>>
+<<t:0015-glossary-location-missing>>
 <<t:0016-metadata-reserved-underscores>>
 <<t:0017-rich-blocks-basic>>
 <<t:0017-rich-blocks-complex>>

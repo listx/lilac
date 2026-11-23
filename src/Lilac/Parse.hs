@@ -3269,16 +3269,20 @@ isGlossaryTermDelimiter = \case
 
 glossaryLocationParser :: OrgParser Cell
 glossaryLocationParser = do
-  _ <- string' "#+print_glossary:"
+  _ <- string' "#+print_glossary"
+  keywordSeparatorParser "separator" --
   _ <- MP.takeWhileP (Just "space") (== ' ')
+  o <- MP.getOffset
   isGlobal <-
     MP.choice
       [ string "local" >> pure False,
-        string "global" >> pure True
+        string "global" >> pure True,
+        MP.setOffset o >> fail onlyLocalOrGlobal --
       ]
-  endOfCommandLine
-    "only \"local\" or \"global\" can come after \"#+print_glossary:\""
+  endOfCommandLine onlyLocalOrGlobal
   pure . CCommand $ PrintGlossary isGlobal
+  where
+    onlyLocalOrGlobal = "only \"local\" or \"global\" can come after \"#+print_glossary:\""
 
 validateOidText :: (MonadFail m) => Text -> m OID
 validateOidText oidText = case Lilac.Types.fromText oidText of
