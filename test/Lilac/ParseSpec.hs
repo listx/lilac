@@ -2129,6 +2129,25 @@ spec = do
     36
 
   shouldFailWithMessage
+    "0007-blocks-caption"
+    "the \"#+caption:\" line above this block does nothing, because only a table or a figure uses it"
+    32
+
+  it "0007-keywords-unused-by-cell" $ do
+    let parse lines = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines lines
+        failsWith message = either (T.isInfixOf message) (const False)
+    parse ["#+caption: A note.", "#+begin_note", "a", "#+end_note"]
+      `shouldSatisfy` failsWith "above this rich block does nothing, because only a table or a figure uses it"
+    parse ["#+caption: An equation.", "\\begin{equation}", "x", "\\end{equation}"]
+      `shouldSatisfy` failsWith "above this equation does nothing, because only a table or a figure uses it"
+    parse ["#+width: 50%", "\\[", "x", "\\]"]
+      `shouldSatisfy` failsWith "the \"#+width:\" line above this equation does nothing, because only a figure uses it"
+    parse ["#+type: figure", "| a |"]
+      `shouldSatisfy` failsWith "the \"#+type:\" line above this table does nothing, because only a figure uses it"
+    parse ["#+caption: A table.", "#+attr_html: :class x", "| a |"]
+      `shouldSatisfy` isRight
+
+  shouldFailWithMessage
     "0007-blocks-duplicate-tangle-paths"
     "tangle path \"some/path.sh\" is not unique"
     101

@@ -1192,6 +1192,8 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:mathFragmentStandaloneParser>>
 <<f:figureParser>>
 <<f:metaParser>>
+<<f:metaEntriesParser>>
+<<f:cellMetaParser>>
 <<f:failIfRepeatedKey>>
 <<f:metaEntryParser>>
 <<f:tableParser>>
@@ -10603,14 +10605,22 @@ use the name if one exists because they are usually much more human-friendly).
 #+name: f:metaParser
 #+begin_src haskell
 metaParser :: OrgParser (Map Text Text)
-metaParser = do
+metaParser = fromList . map snd <$> metaEntriesParser
+#+end_src
+
+[[f:metaEntriesParser]] does the work, and also gives the offset of each line, for
+[[f:cellMetaParser]] below.
+
+#+name: f:metaEntriesParser
+#+begin_src haskell
+metaEntriesParser :: OrgParser [(Int, (Text, Text))]
+metaEntriesParser = do
   metaEntries <- many $ (,) <$> MP.getOffset <*> lexeme metaEntryParser
   failIfRepeatedKey (\key -> "#+" <> key <> ":") metaEntries -- (ref:f:metaParser-repeated)
-  let metaKVsMap = fromList $ map snd metaEntries
-  case lookup "name" metaKVsMap of
+  case lookup "name" . fromList @(Map Text Text) $ map snd metaEntries of
     Just cellName -> assertUniqueCellName cellName
     Nothing -> pure ()
-  pure metaKVsMap
+  pure metaEntries
 #+end_src
 
 A cell can only have one value for each key, so [[f:failIfRepeatedKey]] fails for a
@@ -10619,6 +10629,91 @@ the last one would win, and the first would be dropped without a word. For a
 ~#+name:~, the dropped name would not even be checked for uniqueness, so another
 cell could take it. [[f:blockStartParser]] does the same for the block headers. See
 [[ti:0007-blocks-repeated-name]] and [[ti:0007-blocks-repeated-header]].
+
+Lilac gives a meaning to a few keywords above a cell, but each only to some
+kinds of cell: ~#+caption:~ to a table or a figure, and ~#+type:~, ~#+width:~, and
+~#+height:~ to a figure. Above any other cell, such as a ~#+caption:~ above a
+block, these would do nothing, without a word, and [[f:blockStartParser]] would
+even drop them from the metadata. So once a parser knows which kind of cell it has, it
+reads the keywords with [[f:cellMetaParser]], which fails for those that the cell
+doesn't use, as Lilac does for block headers that it doesn't understand (see
+[[id:6d2cc73c-c051-4013-b0fb-91b070f297ad][Block headers]] in the User Manual). We still take any other keyword, such as
+Orgmode's ~#+attr_html:~, as for the metadata of the document (see
+[[f:docMetaEntryParser]]).
+
+The error points at the first line after the keywords
+[[(f:cellMetaParser-fail)]], and not at the keyword itself, where it would be
+lost. The parsers that [[f:cellParser]] tried before this one, such as
+[[f:richBlockStartParser]] for a block, failed at that line, because they looked
+ahead past the keywords. Megaparsec reports the error that comes last in the
+input, even over one from a parser that consumed input. See
+[[ti:0007-blocks-caption]] and [[t:0007-keywords-unused-by-cell]].
+
+#+name: f:cellMetaParser
+#+begin_src haskell
+cellMetaParser :: Text -> [Text] -> OrgParser (Map Text Text)
+cellMetaParser cell usedKeys = do
+  metaEntries <- metaEntriesParser
+  forM_ metaEntries $ \(_, (key, _)) ->
+    case lookup key keywordUsers of
+      Just users
+        | key `notElem` usedKeys ->
+            fail -- (ref:f:cellMetaParser-fail)
+              . T.unpack
+              $ "the "
+              <> show ("#+" <> key <> ":")
+              <> " line above this "
+              <> cell
+              <> " does nothing, because only "
+              <> users
+              <> " uses it"
+      _ -> pure ()
+  pure . fromList $ map snd metaEntries
+  where
+    keywordUsers :: Map Text Text
+    keywordUsers =
+      fromList
+        [ ("caption", "a table or a figure"),
+          ("type", "a figure"),
+          ("width", "a figure"),
+          ("height", "a figure")
+        ]
+#+end_src
+
+#+name: ti:0007-blocks-caption
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-caption
+#+begin_src org
+,#+name: foo
+,#+caption: A block.
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-caption
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-caption"
+  "the \"#+caption:\" line above this block does nothing, because only a table or a figure uses it"
+  32
+#+end_src
+
+#+name: t:0007-keywords-unused-by-cell
+#+begin_src haskell
+it "0007-keywords-unused-by-cell" $ do
+  let parse lines = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines lines
+      failsWith message = either (T.isInfixOf message) (const False)
+  parse ["#+caption: A note.", "#+begin_note", "a", "#+end_note"]
+    `shouldSatisfy` failsWith "above this rich block does nothing, because only a table or a figure uses it"
+  parse ["#+caption: An equation.", "\\begin{equation}", "x", "\\end{equation}"]
+    `shouldSatisfy` failsWith "above this equation does nothing, because only a table or a figure uses it"
+  parse ["#+width: 50%", "\\[", "x", "\\]"]
+    `shouldSatisfy` failsWith "the \"#+width:\" line above this equation does nothing, because only a figure uses it"
+  parse ["#+type: figure", "| a |"]
+    `shouldSatisfy` failsWith "the \"#+type:\" line above this table does nothing, because only a figure uses it"
+  parse ["#+caption: A table.", "#+attr_html: :class x", "| a |"]
+    `shouldSatisfy` isRight
+#+end_src
 
 #+name: f:failIfRepeatedKey
 #+begin_src haskell
@@ -11587,7 +11682,7 @@ blockStartParser = do
         _ <- blockMetaParser
         _ <- string' "#+begin_" -- (ref:f:blockStartParser-lookAhead)
         blockTypeParser
-  metaKVs <- metaParser
+  metaKVs <- cellMetaParser "block" ["name"]
   let blockName = case lookup "name" metaKVs of
         Just name -> Just ("name", name)
         Nothing -> Nothing
@@ -13231,7 +13326,7 @@ data RichBlockDelimiter
 richBlockStartParser :: OrgParser Cell
 richBlockStartParser = do
   _ <- MP.try $ MP.lookAhead (metaParser >> startDelimiter)
-  metaKVs <- metaParser
+  metaKVs <- cellMetaParser "rich block" ["name"]
   beginOffset <- MP.getOffset
   _ <- string' "#+begin_"
   pState <- get
@@ -16566,7 +16661,7 @@ The [[f:tableParser]] parses tables.
 tableParser :: OrgParser Cell
 tableParser = do
   _ <- MP.try $ MP.lookAhead (metaParser >> (void tableLineParser <|> tableRowStart)) -- (ref:f:tableParser-start)
-  metaKVs <- metaParser
+  metaKVs <- cellMetaParser "table" ["name", "caption"]
   pState <- get
   (caption, pStateNew) <- case lookup "caption" metaKVs of
     Nothing -> pure (Prose [], pState)
@@ -17614,7 +17709,7 @@ mathFragmentNumberedParser = do
   pState <- get
   let number = pState.equationNumber + 1
 
-  metaKVs <- metaParser
+  metaKVs <- cellMetaParser "equation" ["name"]
   beginOffset <- MP.getOffset
   _ <- lexeme $ string "\\begin{equation}"
   failIfNeverClosed
@@ -17656,7 +17751,7 @@ same as [[f:mathFragmentNumberedParser]].
 mathFragmentUnnumberedParser :: OrgParser MathFragment
 mathFragmentUnnumberedParser = do
   pState <- get
-  metaKVs <- metaParser
+  metaKVs <- cellMetaParser "equation" ["name"]
   beginOffset <- MP.getOffset
   _ <- lexeme $ string "\\["
   failIfNeverClosed
@@ -18612,6 +18707,8 @@ Below are all of the individual test cases.
 <<t:0007-blocks-duplicate-names>>
 <<t:0007-blocks-repeated-name>>
 <<t:0007-blocks-repeated-header>>
+<<t:0007-blocks-caption>>
+<<t:0007-keywords-unused-by-cell>>
 <<t:0007-blocks-duplicate-tangle-paths>>
 <<t:0007-blocks-duplicate-tangle-paths-anonymous>>
 <<t:0007-blocks-headers-without-block>>

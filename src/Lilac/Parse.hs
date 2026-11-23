@@ -1885,7 +1885,7 @@ blockStartParser = do
         _ <- blockMetaParser
         _ <- string' "#+begin_" --
         blockTypeParser
-  metaKVs <- metaParser
+  metaKVs <- cellMetaParser "block" ["name"]
   let blockName = case lookup "name" metaKVs of
         Just name -> Just ("name", name)
         Nothing -> Nothing
@@ -2284,7 +2284,7 @@ getBlockContents blockBody = T.concat $ map bTokenToText blockBody
 richBlockStartParser :: OrgParser Cell
 richBlockStartParser = do
   _ <- MP.try $ MP.lookAhead (metaParser >> startDelimiter)
-  metaKVs <- metaParser
+  metaKVs <- cellMetaParser "rich block" ["name"]
   beginOffset <- MP.getOffset
   _ <- string' "#+begin_"
   pState <- get
@@ -2631,7 +2631,7 @@ mathFragmentNumberedParser = do
   pState <- get
   let number = pState.equationNumber + 1
 
-  metaKVs <- metaParser
+  metaKVs <- cellMetaParser "equation" ["name"]
   beginOffset <- MP.getOffset
   _ <- lexeme $ string "\\begin{equation}"
   failIfNeverClosed
@@ -2660,7 +2660,7 @@ trimTrailingWhitespace = T.dropWhileEnd (\c -> T.elem c " \n\r\t")
 mathFragmentUnnumberedParser :: OrgParser MathFragment
 mathFragmentUnnumberedParser = do
   pState <- get
-  metaKVs <- metaParser
+  metaKVs <- cellMetaParser "equation" ["name"]
   beginOffset <- MP.getOffset
   _ <- lexeme $ string "\\["
   failIfNeverClosed
@@ -2764,14 +2764,44 @@ figureParser = do
         ]
 
 metaParser :: OrgParser (Map Text Text)
-metaParser = do
+metaParser = fromList . map snd <$> metaEntriesParser
+
+metaEntriesParser :: OrgParser [(Int, (Text, Text))]
+metaEntriesParser = do
   metaEntries <- many $ (,) <$> MP.getOffset <*> lexeme metaEntryParser
   failIfRepeatedKey (\key -> "#+" <> key <> ":") metaEntries --
-  let metaKVsMap = fromList $ map snd metaEntries
-  case lookup "name" metaKVsMap of
+  case lookup "name" . fromList @(Map Text Text) $ map snd metaEntries of
     Just cellName -> assertUniqueCellName cellName
     Nothing -> pure ()
-  pure metaKVsMap
+  pure metaEntries
+
+cellMetaParser :: Text -> [Text] -> OrgParser (Map Text Text)
+cellMetaParser cell usedKeys = do
+  metaEntries <- metaEntriesParser
+  forM_ metaEntries $ \(_, (key, _)) ->
+    case lookup key keywordUsers of
+      Just users
+        | key `notElem` usedKeys ->
+            fail --
+              . T.unpack
+              $ "the "
+              <> show ("#+" <> key <> ":")
+              <> " line above this "
+              <> cell
+              <> " does nothing, because only "
+              <> users
+              <> " uses it"
+      _ -> pure ()
+  pure . fromList $ map snd metaEntries
+  where
+    keywordUsers :: Map Text Text
+    keywordUsers =
+      fromList
+        [ ("caption", "a table or a figure"),
+          ("type", "a figure"),
+          ("width", "a figure"),
+          ("height", "a figure")
+        ]
 
 failIfRepeatedKey :: (Text -> Text) -> [(Int, (Text, Text))] -> OrgParser ()
 failIfRepeatedKey showKey = go Set.empty
@@ -2826,7 +2856,7 @@ metaEntryParser = do
 tableParser :: OrgParser Cell
 tableParser = do
   _ <- MP.try $ MP.lookAhead (metaParser >> (void tableLineParser <|> tableRowStart)) --
-  metaKVs <- metaParser
+  metaKVs <- cellMetaParser "table" ["name", "caption"]
   pState <- get
   (caption, pStateNew) <- case lookup "caption" metaKVs of
     Nothing -> pure (Prose [], pState)
