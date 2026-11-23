@@ -310,8 +310,11 @@ User Manual and of comments in lists, came next. Its findings are under
 [[id:3e501219-1b3d-4112-8a57-734021294425][Audit of the claims of the manual and of comments in lists]]. A thirtieth audit,
 of comments in other cells and of Lilac extensions, came next. Its findings are
 under [[id:3c0561bc-2140-4da8-ab99-5bee7b365dd9][Audit of comments in other cells and of Lilac extensions]]. A thirty-first
-audit, of the values of keywords, came last. Its findings are under
-[[id:b36ad4d6-0ab0-40ca-b139-b9caabd6e9c9][Audit of the values of keywords]], at the end of this section.
+audit, of the values of keywords, came next. Its findings are under
+[[id:b36ad4d6-0ab0-40ca-b139-b9caabd6e9c9][Audit of the values of keywords]]. A thirty-second audit, of block headers and
+of the keywords at the top of a document, came last. Its findings are under
+[[id:68e47146-a5c8-4009-b009-375c3b2364bb][Audit of block headers and of the keywords of a document]], at the end of this
+section.
 
 ** Wrong output
 
@@ -2437,3 +2440,34 @@ percentage (see [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Figure][data:Fig
 ~style~ of the image as it is. So we weave ~#+width: abc~, ~#+width: 50% x~, or
 ~#+width: -5px~ as ~style="width: abc"~ and so on. Browsers ignore these, and the
 image keeps its own size without a word.
+
+** Audit of block headers and of the keywords of a document
+:PROPERTIES:
+:ID:       68e47146-a5c8-4009-b009-375c3b2364bb
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (477 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It gave each block header values in another case, with more words after them,
+and without a value, and gave the keywords at the top of a document values with
+markup and of the wrong kind. Much of it already holds. Every block header fails
+for a value that it doesn't take, and says which ones it takes. ~#+cite_export:~
+and ~#+bibliography:~ fail for a file that isn't there. We reproduced every item
+below with a ~lilac~ built from the commit that fixed the last of the items
+above.
+
+*** TODO weave: weave the markup in the author and the date of a document
+
+Orgmode reads the ~#+author:~ and ~#+date:~ of a document as markup, as it does
+the ~#+title:~, and Lilac weaves the title with its markup. But we weave the
+author and the date as plain text. So ~#+author: *A.* Thor~ shows its ~*~
+signs, and we don't find a style that is never turned off in them.
+
+*** TODO parse: fail for a ~#+language:~ that is not a language tag
+
+The ~#+language:~ of a document becomes the ~lang~ of its page as it is. So we
+weave ~#+language: de x~ as ~lang="de x"~, which browsers ignore, without a
+word.
