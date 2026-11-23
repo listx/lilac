@@ -58,6 +58,11 @@ import Test.Hspec
 spec :: Spec
 spec = around withProject $ do
   describe "lilac init" $ do
+    it "says to run git init outside of a Git working tree" $ \_ -> do
+      withSystemTempDirectory "lilac-cli-no-git" $ \dir -> do
+        (exitCode, output) <- runIn dir "lilac" ["init"]
+        exitCode `shouldBe` ExitSuccess
+        toString output `shouldContain` "Done. Run `git init`, then `git add`"
     it "writes the starter files, and tangles and weaves them" $ \dir -> do
       missing <-
         filterM

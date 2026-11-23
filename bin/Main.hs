@@ -7,7 +7,7 @@ import Control.Concurrent.STM
   ( newBroadcastTChanIO,
     newTVarIO,
   )
-import Control.Exception (SomeException, catch, evaluate, finally, throwIO)
+import Control.Exception (SomeException, catch, evaluate, finally, throwIO, try)
 import Data.Aeson (FromJSON, ToJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
@@ -238,7 +238,7 @@ import System.FilePath (isAbsolute, normalise, splitDirectories)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
-import System.Process.Typed (proc, readProcessStdout, setWorkingDir)
+import System.Process.Typed (nullStream, proc, readProcessStdout, setStderr, setWorkingDir)
 import Text.Megaparsec qualified as MP
 import Toml (decode)
 import Toml.Schema
@@ -1179,8 +1179,22 @@ bootstrapLilac initOpts = do
     run "bash vendor-mathjax.sh" "bash" ["vendor-mathjax.sh"]
     run "bash vendor-source-fonts.sh" "bash" ["vendor-source-fonts.sh"]
   run "make tangle weave" "make" ["LILAC=" <> self, "tangle", "weave"] --
+  insideGit <- isInsideGitWorkTree
   putTextLn
-    "Done. Run `git add` on the generated files, and then run `make` to tangle, weave, and lint."
+    $ "Done. Run "
+    <> (if insideGit then "" else "`git init`, then ") --
+    <> "`git add` on the generated files, and then run `make` to tangle, weave, and lint."
+
+isInsideGitWorkTree :: IO Bool
+isInsideGitWorkTree = do
+  result <-
+    try @IOException
+      . readProcessStdout
+      . setStderr nullStream
+      $ proc "git" ["rev-parse", "--is-inside-work-tree"]
+  pure $ case result of
+    Right (ExitSuccess, _) -> True
+    _ -> False
 
 lilacLint :: GlobalOpts -> LintOpts -> IO ()
 lilacLint globalOpts lintOpts = do

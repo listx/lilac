@@ -27,7 +27,7 @@ import Control.Concurrent.STM
   ( newBroadcastTChanIO,
     newTVarIO,
   )
-import Control.Exception (SomeException, catch, evaluate, finally, throwIO)
+import Control.Exception (SomeException, catch, evaluate, finally, throwIO, try)
 import Data.Aeson (FromJSON, ToJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
@@ -258,7 +258,7 @@ import System.FilePath (isAbsolute, normalise, splitDirectories)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
-import System.Process.Typed (proc, readProcessStdout, setWorkingDir)
+import System.Process.Typed (nullStream, proc, readProcessStdout, setStderr, setWorkingDir)
 import Text.Megaparsec qualified as MP
 import Toml (decode)
 import Toml.Schema
@@ -294,6 +294,7 @@ import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
 <<f:lilacInit>>
 <<f:mkIndexOrg>>
 <<f:bootstrapLilac>>
+<<f:isInsideGitWorkTree>>
 <<f:lilacLint>>
 <<f:failIfNotExcluding>>
 <<f:isExcludingPathspec>>
@@ -2516,8 +2517,30 @@ bootstrapLilac initOpts = do
     run "bash vendor-mathjax.sh" "bash" ["vendor-mathjax.sh"]
     run "bash vendor-source-fonts.sh" "bash" ["vendor-source-fonts.sh"]
   run "make tangle weave" "make" ["LILAC=" <> self, "tangle", "weave"] -- (ref:f:bootstrapLilac-make)
+  insideGit <- isInsideGitWorkTree
   putTextLn
-    "Done. Run `git add` on the generated files, and then run `make` to tangle, weave, and lint."
+    $ "Done. Run "
+    <> (if insideGit then "" else "`git init`, then ") -- (ref:f:bootstrapLilac-git-init)
+    <> "`git add` on the generated files, and then run `make` to tangle, weave, and lint."
+#+end_src
+
+The ~lint~ step of ~make~ only works in a Git working tree, so if there is none
+here, we also say to run ~git init~ first [[(f:bootstrapLilac-git-init)]].
+[[f:isInsideGitWorkTree]] asks Git, and keeps its error to itself. If we only said
+~git add~, that would fail outside of a repository, and so would ~make~.
+
+#+name: f:isInsideGitWorkTree
+#+begin_src haskell
+isInsideGitWorkTree :: IO Bool
+isInsideGitWorkTree = do
+  result <-
+    try @IOException
+      . readProcessStdout
+      . setStderr nullStream
+      $ proc "git" ["rev-parse", "--is-inside-work-tree"]
+  pure $ case result of
+    Right (ExitSuccess, _) -> True
+    _ -> False
 #+end_src
 
 We run the subcommands with the binary that is running ~lilac init~
@@ -3627,6 +3650,11 @@ init~ then says so, without a backtrace [[(t:cli-init-make-fails)]].
 #+name: t:cli-init
 #+begin_src haskell
 describe "lilac init" $ do
+  it "says to run git init outside of a Git working tree" $ \_ -> do
+    withSystemTempDirectory "lilac-cli-no-git" $ \dir -> do
+      (exitCode, output) <- runIn dir "lilac" ["init"]
+      exitCode `shouldBe` ExitSuccess
+      toString output `shouldContain` "Done. Run `git init`, then `git add`"
   it "writes the starter files, and tangles and weaves them" $ \dir -> do
     missing <-
       filterM
