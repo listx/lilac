@@ -74,7 +74,9 @@ import Relude
     STM,
     Text,
     Type,
+    any,
     atomically,
+    isPrefixOf,
     newEmptyMVar,
     not,
     notElem,
@@ -112,7 +114,6 @@ import System.FilePath
     makeRelative,
     splitDirectories,
     takeExtension,
-    takeFileName,
     (</>),
   )
 import System.IO (stderr)
@@ -641,7 +642,8 @@ fsWatcher dir fsChan activePaths shutdownMVar fsWatcherDone logLock verbose = do
       Added {} -> notHidden $ eventPath e
       Modified {} -> notHidden $ eventPath e
       _ -> False
-    notHidden path = not $ "." `T.isPrefixOf` T.pack (takeFileName path)
+    notHidden path =
+      not . any ("." `isPrefixOf`) . splitDirectories $ makeRelative normalizedDir path -- (ref:f:fsWatcher-notHidden)
     signalFsEvent :: FilePath -> TChan FilePath -> Event -> IO ()
     signalFsEvent watchedDir chan event = do
       let relPath = makeRelative watchedDir $ eventPath event
@@ -656,7 +658,12 @@ fsWatcher dir fsChan activePaths shutdownMVar fsWatcherDone logLock verbose = do
 
 We look for file modification (or creation) events in ~isSiteFsEvent~
 [[(f:fsWatcher-isSiteFsEvent)]], other than for hidden files (such as the
-temporary files of an editor). If such an event is detected, we write the
+temporary files of an editor) and files in hidden directories
+[[(f:fsWatcher-notHidden)]]. Looking only at the name of the file would not be
+enough. The ~site~ of a project that is published to GitHub Pages is often a Git
+repository, as ours is (see [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Publish][make:Publish]]). Then every Git command that writes
+to ~site/.git~, even ~git status~, would reload every open page. The static file server doesn't
+serve any of these files either. If such an event is detected, we write the
 relative path of that file to the shared ~TChan~ channel in ~signalFsEvent~
 [[(f:fsWatcher-writeTChan)]], and then other threads can listen to this event
 [[(f:waitForMatch-readTChan)]] to issue a reload request to the client over the

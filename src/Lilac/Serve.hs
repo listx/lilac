@@ -46,7 +46,9 @@ import Relude
     STM,
     Text,
     Type,
+    any,
     atomically,
+    isPrefixOf,
     newEmptyMVar,
     not,
     notElem,
@@ -84,7 +86,6 @@ import System.FilePath
     makeRelative,
     splitDirectories,
     takeExtension,
-    takeFileName,
     (</>),
   )
 import System.IO (stderr)
@@ -251,7 +252,8 @@ fsWatcher dir fsChan activePaths shutdownMVar fsWatcherDone logLock verbose = do
       Added {} -> notHidden $ eventPath e
       Modified {} -> notHidden $ eventPath e
       _ -> False
-    notHidden path = not $ "." `T.isPrefixOf` T.pack (takeFileName path)
+    notHidden path =
+      not . any ("." `isPrefixOf`) . splitDirectories $ makeRelative normalizedDir path --
     signalFsEvent :: FilePath -> TChan FilePath -> Event -> IO ()
     signalFsEvent watchedDir chan event = do
       let relPath = makeRelative watchedDir $ eventPath event
