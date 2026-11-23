@@ -325,8 +325,11 @@ thirty-sixth audit, of links in tables and in styled text, came next. Its
 findings are under [[id:b9da8a39-8fad-4a26-a37e-755854274d4a][Audit of links in tables and in styled text]]. A
 thirty-seventh audit, of the names of links, came next. Its findings are under
 [[id:c6252a18-587d-4819-bd19-2075f623f375][Audit of the names of links]]. A thirty-eighth audit, of the names of headings
-and documents on a page, came last. Its findings are under
-[[id:3ed91423-9a09-4932-badd-be6dfc5f8db9][Audit of the names of headings and documents]], at the end of this section.
+and documents on a page, came next. Its findings are under
+[[id:3ed91423-9a09-4932-badd-be6dfc5f8db9][Audit of the names of headings and documents]]. A thirty-ninth audit, of names
+in other places and of TODO keywords, came last. Its findings are under
+[[id:240ed433-c7cc-4416-9c20-e335c7110b2e][Audit of names in other places and of TODO keywords]], at the end of this
+section.
 
 ** Wrong output
 
@@ -2657,3 +2660,30 @@ uses it, name a heading (or a paragraph by its heading) as plain text. So we
 name a backlink from under ~* The \~x\~ tool~ ~¶ in § 1 The x tool~, without the
 code. The table of contents, a link to the heading, and the name of a
 glossary term in backlinks keep their markup.
+
+** Audit of names in other places and of TODO keywords
+:PROPERTIES:
+:ID:       240ed433-c7cc-4416-9c20-e335c7110b2e
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (484 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It followed the names of headings into the places that use them outside the
+page itself (the data of precise backlinks, which the frontend reads as HTML,
+and the order of backlinks), printed glossaries more than once and in more than
+one document, put a named table with a caption in a list item, and tried
+commented headings with the TODO keywords of a ~#+todo:~ line. Much of it already
+holds. The frontend reads the names of precise backlinks as HTML, a glossary can
+be printed more than once, and a table in a list item keeps its caption and its
+name. We reproduced every item below with a ~lilac~ built from the commit that
+fixed the last of the items above.
+
+*** TODO parse: skip the TODO keywords of ~#+todo:~ before ~COMMENT~
+
+Lilac skips ~TODO~ and ~DONE~ before it looks for ~COMMENT~ at the start of a
+heading. But a document can name its own TODO keywords, as in
+~#+todo: NEXT | DONE~, and Orgmode then leaves ~* NEXT COMMENT Notes~ out of what
+it exports and tangles, while Lilac weaves and tangles it.
