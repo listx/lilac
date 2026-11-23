@@ -296,9 +296,11 @@ audit, of the fixes of the last audits and of file links, came next. Its
 findings are under [[id:bccbaed2-56a9-429d-9f13-c2a3d683a89d][Audit of the fixes of the last audits, and of file links]].
 A twenty-third audit, of the kinds of links, came next. Its findings are under
 [[id:05f19b4f-46de-46ea-ad00-11f97903bb65][Audit of the kinds of links]]. A twenty-fourth audit, of the examples, of the
-shape of the pages, and of tangling against Orgmode, came last, and found
+shape of the pages, and of tangling against Orgmode, came next, and found
 nothing. It is described under [[id:0e657b8e-e513-48c1-bd3c-a6c8345bbad2][Audit of the examples, of the shape of the pages, and
-of tangling against Orgmode]], at the end of this section.
+of tangling against Orgmode]]. A twenty-fifth audit, of what Orgmode leaves out of
+its output, came last. Its findings are under [[id:0eb2c233-648d-44ce-9269-270f2a9c641b][Audit of what Orgmode leaves out]],
+at the end of this section.
 
 ** Wrong output
 
@@ -2159,3 +2161,48 @@ the release notes of the coming version with the changes of the audits above,
 and none of them is contradicted.
 
 It found nothing to fix.
+
+** Audit of what Orgmode leaves out
+:PROPERTIES:
+:ID:       0eb2c233-648d-44ce-9269-270f2a9c641b
+:END:
+
+We did this audit on 2026-11-24, right after the audit above. ~make tangle~,
+~make test~ (468 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It tried the parts of Orgmode that decide what is exported or tangled, such as
+commented and archived headings, export tags, keywords at the top of a document
+and above a cell, drawers, comma escapes in blocks, and inline footnotes, and
+compared what Lilac does with them against Orgmode 9.7. Much of it already
+holds. We take comma escapes out of tangled blocks, as Orgmode does.
+~:tangle no~ and ~:tangle yes~ fail with a message that says what they mean in
+Orgmode. ~#+include:~, ~#+setupfile:~, inline footnotes, and Orgmode entities
+fail with a message that says what to write instead. We reproduced every item
+below with a ~lilac~ built from the commit of the audit above. The items come roughly in order of severity.
+
+*** TODO parse: fail for a commented heading
+
+Orgmode neither exports nor tangles a heading that starts with ~COMMENT~, nor
+anything under it, so authors use it to keep notes and unfinished code out of
+the output. Lilac weaves ~* COMMENT Notes~ as a heading with the text
+~COMMENT Notes~, with everything under it. It also tangles its blocks. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]]
+doesn't say so.
+
+*** TODO parse: fail for a heading tagged ~:ARCHIVE:~ or ~:noexport:~
+
+Orgmode exports only the heading of a subtree tagged ~:ARCHIVE:~, and doesn't
+tangle its blocks. It doesn't export a subtree tagged ~:noexport:~ (or with a tag
+that ~#+exclude_tags:~ names) at all, though it tangles its blocks. Lilac weaves
+both with everything under them, and tangles the blocks of an archived subtree.
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that the tags of a heading are part of its text, but not
+that these tags do nothing, and ~#+exclude_tags:~ and ~#+select_tags:~ are taken
+without a word.
+
+*** TODO parse: fail for a properties drawer that isn't right after its heading
+
+A ~:PROPERTIES:~ drawer that comes after an empty line, or after a planning line
+such as ~SCHEDULED: <2026-01-01 Thu>~, is woven as a paragraph with the ID in it.
+The heading then has no ID, so links to it fail as if no heading had it. Orgmode
+doesn't read such a drawer as the properties of the heading either, but Lilac
+knows what the author meant, and could say so.
