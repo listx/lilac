@@ -143,6 +143,17 @@ spec = do
           ]
     )
 
+  expectArchiveError
+    ["0401-broken-links-heading-text"]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found broken links:",
+            "  id:00000000-0000-0000-0000-00000000d023::#heading (test/Lilac/CompileSpec/0401-broken-links-heading-text): a link to a heading by its CUSTOM_ID in Orgmode, which Lilac doesn't support; link to the :ID: of the heading instead",
+            "  id:00000000-0000-0000-0000-00000000d023::*Heading (test/Lilac/CompileSpec/0401-broken-links-heading-text): a link to a heading by its text in Orgmode, which Lilac doesn't support; link to the :ID: of the heading instead"
+          ]
+    )
+
   expectArchiveOk
     ["0401-broken-links-paragraph-ok"]
 

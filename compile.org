@@ -991,7 +991,16 @@ mkArchive pathObjs = do
               ": \""
                 <> T.unpack linkType
                 <> ":\" is a type of link in Orgmode, which Lilac doesn't support, so this is taken as the name of a cell"
+          | Just kind <- headingLinkKind link.name -> -- (ref:f:mkArchive-headingLink)
+              ": a link to a heading by its "
+                <> kind
+                <> " in Orgmode, which Lilac doesn't support; link to the :ID: of the heading instead"
           | otherwise -> ""
+    headingLinkKind :: Text -> Maybe String
+    headingLinkKind name
+      | T.isPrefixOf "*" name = Just "text"
+      | T.isPrefixOf "#" name = Just "CUSTOM_ID"
+      | otherwise = Nothing
     orgmodeLinkType :: LinkOid -> Maybe Text
     orgmodeLinkType link =
       case T.breakOn ":" link.name of
@@ -1122,6 +1131,39 @@ expectArchiveError
         ]
   )
 #+end_src
+
+In the same way, Orgmode links to a heading by its text with ~[[*Heading]]~, and
+by its ~:CUSTOM_ID:~ property with ~[[#custom-id]]~. Lilac only links to a heading
+by its ID, so we take these as the names of cells too. When no cell has such
+a name, the error says what Orgmode would link to
+[[(f:mkArchive-headingLink)]]. See [[t:0401-broken-links-heading-text]].
+
+#+name: ti:0401-broken-links-heading-text
+#+header: :tangle test/Lilac/CompileSpec/0401-broken-links-heading-text
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d023
+:END:
+
+,* Heading
+
+See [[*Heading]] and [[#heading]].
+#+end_src
+
+#+name: t:0401-broken-links-heading-text
+#+begin_src haskell
+expectArchiveError
+  ["0401-broken-links-heading-text"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found broken links:",
+          "  id:00000000-0000-0000-0000-00000000d023::#heading (test/Lilac/CompileSpec/0401-broken-links-heading-text): a link to a heading by its CUSTOM_ID in Orgmode, which Lilac doesn't support; link to the :ID: of the heading instead",
+          "  id:00000000-0000-0000-0000-00000000d023::*Heading (test/Lilac/CompileSpec/0401-broken-links-heading-text): a link to a heading by its text in Orgmode, which Lilac doesn't support; link to the :ID: of the heading instead"
+        ]
+  )
+#+end_src
+
 A Noweb link must also lead to a source block, and not to some other kind of cell
 [[(f:mkArchive-nowebLinksToNonBlocks)]] (see [[f:findNowebLinksToNonBlocks]]). This
 check gets all objects, because it works with the same offsets as the symbols,
@@ -5067,6 +5109,7 @@ Below are all of the individual test cases.
 <<t:0401-broken-links-paragraph>>
 <<t:0401-broken-links-unknown-id>>
 <<t:0401-broken-links-orgmode-link-type>>
+<<t:0401-broken-links-heading-text>>
 <<t:0401-broken-links-paragraph-ok>>
 <<t:0401-broken-links-rich-block-ok>>
 <<t:0401-broken-links-line-label>>

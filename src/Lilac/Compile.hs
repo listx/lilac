@@ -393,7 +393,16 @@ mkArchive pathObjs = do
               ": \""
                 <> T.unpack linkType
                 <> ":\" is a type of link in Orgmode, which Lilac doesn't support, so this is taken as the name of a cell"
+          | Just kind <- headingLinkKind link.name -> --
+              ": a link to a heading by its "
+                <> kind
+                <> " in Orgmode, which Lilac doesn't support; link to the :ID: of the heading instead"
           | otherwise -> ""
+    headingLinkKind :: Text -> Maybe String
+    headingLinkKind name
+      | T.isPrefixOf "*" name = Just "text"
+      | T.isPrefixOf "#" name = Just "CUSTOM_ID"
+      | otherwise = Nothing
     orgmodeLinkType :: LinkOid -> Maybe Text
     orgmodeLinkType link =
       case T.breakOn ":" link.name of
