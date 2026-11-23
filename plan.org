@@ -319,9 +319,11 @@ of tables and citations, came next. Its findings are under
 against the checks added by the audits above, and of footnotes and commented
 headings, came next. Its findings are under
 [[id:8f8db2a7-5647-430b-9a17-4cb1cca308ee][Audit of the manual, of footnotes, and of commented headings]]. A
-thirty-fifth audit, of angle links and of brackets in links, came last. Its
-findings are under [[id:2d95fbe2-b1c1-4d2c-a085-60db3d052404][Audit of angle links and of brackets in links]], at the end
-of this section.
+thirty-fifth audit, of angle links and of brackets in links, came next. Its
+findings are under [[id:2d95fbe2-b1c1-4d2c-a085-60db3d052404][Audit of angle links and of brackets in links]]. A
+thirty-sixth audit, of links in tables and in styled text, came last. Its
+findings are under [[id:b9da8a39-8fad-4a26-a37e-755854274d4a][Audit of links in tables and in styled text]], at the end of
+this section.
 
 ** Wrong output
 
@@ -2572,3 +2574,33 @@ the first space. ~<mailto:a@b.c>~ is no link at all, because a raw link needs a
 Orgmode writes a ~]~ in the target of a link as ~\]~, as in
 ~[[https://x.y/a\]b]]~. Lilac ends the target at the first ~]~, escaped or not,
 and fails with ~expecting '[' or ']'~ at the character after it.
+
+** Audit of links in tables and in styled text
+:PROPERTIES:
+:ID:       b9da8a39-8fad-4a26-a37e-755854274d4a
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (482 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It put angle links, bracket links, and raw links in table cells, headings,
+captions, the descriptions of other links, code, and styled text. Much of it
+already holds. We weave links in headings and captions as links, a link in code
+is text, and the description of a link keeps its styles. We reproduced every
+item below with a ~lilac~ built from the commit that fixed the last of the items
+above.
+
+*** TODO parse: fail for a ~|~ inside a link in a table cell
+
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that "a ~|~ always ends a table cell, as in Orgmode, even
+inside code", and code, verbatim text, and math stop at it. But a link doesn't.
+We weave ~| [[https://x.y/a|b]] | c |~ as a link to ~https://x.y/a%7Cb~ in one
+cell, while Orgmode splits it into the cells ~[[https://x.y/a~ and ~b]]~. The
+same goes for a ~|~ in the description of a link, or in an angle link.
+
+*** TODO parse: keep the style of a raw link
+
+We weave ~*https://x.y*~ as a link that is not bold, while ~*[[https://x.y]]*~ is
+bold, because [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:rawLinkParser][f:rawLinkParser]] gives the text of the link no style.
