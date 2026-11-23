@@ -578,11 +578,27 @@ failIfUnsupportedKeyword offset key =
           ("exclude_tags", tagsReason), --
           ("select_tags", tagsReason),
           ("macro", "Lilac doesn't expand macros"), --
-          ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\"") --
+          ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), --
+          ("call", "Lilac doesn't run blocks"), --
+          ("results", resultsReason),
+          ("result", resultsReason),
+          ("toc", "Lilac puts the table of contents of a page in its sidebar"),
+          ("headers", spellingOf "header"), --
+          ("data", spellingOf "name"),
+          ("label", spellingOf "name"),
+          ("resname", spellingOf "name"),
+          ("source", spellingOf "name"),
+          ("srcname", spellingOf "name"),
+          ("tblname", spellingOf "name")
         ]
-    fileReason, tagsReason :: String
+    fileReason, tagsReason, resultsReason :: String
     fileReason = "Lilac only reads the content of the document itself"
     tagsReason = "Lilac weaves every heading, whatever its tags"
+    resultsReason =
+      "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
+    spellingOf :: String -> String
+    spellingOf key =
+      "it is an old spelling of \"#+" <> key <> ":\"; write that instead"
 
 failIfHeaderArgs :: Int -> Text -> OrgParser ()
 failIfHeaderArgs offset text =

@@ -413,6 +413,23 @@ spec = do
     doc ["#+title: t", "", "text", "", "#+SELECT_TAGS: public", "#+begin_src sh", "x", "#+end_src"]
       `shouldSatisfy` either (T.isInfixOf "#+select_tags is not supported, because Lilac weaves every heading, whatever its tags") (const False)
 
+  it "0002-meta-babel-and-spellings" $ do
+    let doc ls =
+          L.parseOrgDoc
+            . T.unlines
+            $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:"]
+            <> ls
+    doc ["#+title: t", "#+call: foo()", "", "text"]
+      `shouldSatisfy` either (T.isInfixOf "#+call is not supported, because Lilac doesn't run blocks") (const False)
+    doc ["#+title: t", "", "text", "", "#+TOC: headlines 2", "", "more"]
+      `shouldSatisfy` either (T.isInfixOf "#+toc is not supported, because Lilac puts the table of contents") (const False)
+    doc ["#+title: t", "", "#+RESULTS:", "| a |"]
+      `shouldSatisfy` either (T.isInfixOf "#+results is not supported, because Lilac doesn't run blocks") (const False)
+    doc ["#+title: t", "", "#+headers: :tangle x.txt", "#+begin_src txt", "x", "#+end_src"]
+      `shouldSatisfy` either (T.isInfixOf "#+headers is not supported, because it is an old spelling of \"#+header:\"; write that instead") (const False)
+    doc ["#+title: t", "", "#+tblname: foo", "| a |"]
+      `shouldSatisfy` either (T.isInfixOf "#+tblname is not supported, because it is an old spelling of \"#+name:\"; write that instead") (const False)
+
   shouldFailWithMessage
     "0004-headings"
     "found 4 asterisks for this heading, but lilac_maxHeadingLevel = 3"

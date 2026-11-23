@@ -1701,11 +1701,27 @@ failIfUnsupportedKeyword offset key =
           ("exclude_tags", tagsReason), -- (ref:f:failIfUnsupportedKeyword-tags)
           ("select_tags", tagsReason),
           ("macro", "Lilac doesn't expand macros"), -- (ref:f:failIfUnsupportedKeyword-macro)
-          ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\"") -- (ref:f:failIfUnsupportedKeyword-dynamic-block)
+          ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), -- (ref:f:failIfUnsupportedKeyword-dynamic-block)
+          ("call", "Lilac doesn't run blocks"), -- (ref:f:failIfUnsupportedKeyword-babel)
+          ("results", resultsReason),
+          ("result", resultsReason),
+          ("toc", "Lilac puts the table of contents of a page in its sidebar"),
+          ("headers", spellingOf "header"), -- (ref:f:failIfUnsupportedKeyword-spellings)
+          ("data", spellingOf "name"),
+          ("label", spellingOf "name"),
+          ("resname", spellingOf "name"),
+          ("source", spellingOf "name"),
+          ("srcname", spellingOf "name"),
+          ("tblname", spellingOf "name")
         ]
-    fileReason, tagsReason :: String
+    fileReason, tagsReason, resultsReason :: String
     fileReason = "Lilac only reads the content of the document itself"
     tagsReason = "Lilac weaves every heading, whatever its tags"
+    resultsReason =
+      "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
+    spellingOf :: String -> String
+    spellingOf key =
+      "it is an old spelling of \"#+" <> key <> ":\"; write that instead"
 #+end_src
 
 Two more keywords leave content out instead of pulling it in
@@ -1716,6 +1732,42 @@ of its text, so it would weave all of them, including what the author meant to
 keep out of the page. See [[t:0002-doc-metadata-exclude-tags]], and
 [[f:failIfLeftOutHeading]] for the ~:noexport:~ tag, which Orgmode leaves out even
 without ~#+exclude_tags:~.
+
+Orgmode's Babel also has keywords [[(f:failIfUnsupportedKeyword-babel)]]. A
+~#+call:~ line runs the block that it names, and puts its results there, in
+what Orgmode exports. ~#+results:~ (or ~#+result:~) is above the results of a
+block. Orgmode leaves those results out of what it exports, unless the block
+says otherwise with an ~:exports~ header (which Lilac doesn't take). A ~#+toc:~
+line puts a table of contents there. Without a check, Lilac would leave out
+these lines from the keywords at the top of a document, without a word. Below a
+paragraph, they would fail with an error that doesn't say why. We would also
+weave the results below a ~#+results:~ line.
+
+Orgmode also reads a few old spellings of keywords
+[[(f:failIfUnsupportedKeyword-spellings)]]: ~#+headers:~ is ~#+header:~, and
+~#+tblname:~, ~#+srcname:~, and the others are ~#+name:~. Without a check, Lilac
+would take them as keywords that it has no use for. So we would not tangle a
+block with ~#+headers: :tangle x.txt~, without a word. See [[t:0002-meta-babel-and-spellings]].
+
+#+name: t:0002-meta-babel-and-spellings
+#+begin_src haskell
+it "0002-meta-babel-and-spellings" $ do
+  let doc ls =
+        L.parseOrgDoc
+          . T.unlines
+          $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:"]
+          <> ls
+  doc ["#+title: t", "#+call: foo()", "", "text"]
+    `shouldSatisfy` either (T.isInfixOf "#+call is not supported, because Lilac doesn't run blocks") (const False)
+  doc ["#+title: t", "", "text", "", "#+TOC: headlines 2", "", "more"]
+    `shouldSatisfy` either (T.isInfixOf "#+toc is not supported, because Lilac puts the table of contents") (const False)
+  doc ["#+title: t", "", "#+RESULTS:", "| a |"]
+    `shouldSatisfy` either (T.isInfixOf "#+results is not supported, because Lilac doesn't run blocks") (const False)
+  doc ["#+title: t", "", "#+headers: :tangle x.txt", "#+begin_src txt", "x", "#+end_src"]
+    `shouldSatisfy` either (T.isInfixOf "#+headers is not supported, because it is an old spelling of \"#+header:\"; write that instead") (const False)
+  doc ["#+title: t", "", "#+tblname: foo", "| a |"]
+    `shouldSatisfy` either (T.isInfixOf "#+tblname is not supported, because it is an old spelling of \"#+name:\"; write that instead") (const False)
+#+end_src
 
 #+name: t:0002-doc-metadata-exclude-tags
 #+begin_src haskell
@@ -20310,6 +20362,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-language>>
 <<t:0002-meta-include>>
 <<t:0002-doc-metadata-exclude-tags>>
+<<t:0002-meta-babel-and-spellings>>
 <<t:0004-headings>>
 <<t:0004-headings-20>>
 <<t:0004-headings-extension-before-title>>
