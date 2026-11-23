@@ -286,8 +286,10 @@ are under [[id:bf123aeb-ae79-427f-b02a-299d21e5d2e0][Audit of the woven pages an
 eighteenth audit, of how the parts of a document go together, came next. Its
 findings are under [[id:ff8df182-b492-4f82-9d0c-996bc569e14e][Audit of how the parts of a document go together]]. A
 nineteenth audit, of links between documents and of what blocks take, came
-last. Its findings are under [[id:3c186c65-e2bc-4d36-a1d8-29ce2c489c7c][Audit of links between documents, and of what
-blocks take]], at the end of this section.
+next; its findings are under [[id:3c186c65-e2bc-4d36-a1d8-29ce2c489c7c][Audit of links between documents, and of what
+blocks take]]. A twentieth audit, of documents with little in them and of errors
+in several files, came last. Its findings are under [[id:94305473-9b6b-449a-a5df-d9de735ef5fe][Audit of documents with
+little in them, and of errors in several files]], at the end of this section.
 
 ** Wrong output
 
@@ -2000,3 +2002,42 @@ a tab after the ~:~, and ~#+print_glossary: localx~ already says that only ~loca
 each time, the second with every file skipped. ~lilac weave~ weaves it twice.
 ~lilac compile~, ~lilac archive~, and ~lilac lint~ take a file that is given twice
 only once.
+
+** Audit of documents with little in them, and of errors in several files
+:PROPERTIES:
+:ID:       94305473-9b6b-449a-a5df-d9de735ef5fe
+:END:
+
+We did this audit on 2026-11-23, after we fixed all of the items above.
+~make tangle~, ~make test~ (461 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It wove documents with nothing but an ID, or with only a title, and compiled,
+tangled, and wove several files at once with mistakes in more than one of them.
+It also compared the keywords at the top of a document that Lilac weaves with
+those that it checks. Much of it already holds. An empty document gets a page,
+a place in the site contents, and its backlinks. Every subcommand says the same
+things with ~--verbose~. We reproduced every item below with a ~lilac~ built from
+the commit that fixed the last of the items above. The items come roughly in order of severity.
+
+*** TODO weave: give the page of a document without a title its heading
+
+We name a document without a ~#+title:~ by its file name in the ~<title>~ of its
+page, in the site contents, and in links to it. But its page has no ~<h1>~. That
+is also where the anchor ~#top~ is, so the last part of the breadcrumbs, and the
+backlinks of the page that are to the document itself (~^ Top~), lead nowhere.
+
+*** TODO compile: report the errors of every file
+
+~lilac compile a.org b.org~ with a mistake in both files reports only one of
+them, and which one depends on which of the two threads that compile them fails
+first. The ~Makefile~ of ~lilac init~ compiles every changed file at once, so the
+user fixes the mistakes one at a time, and may see a different one each time.
+~lilac archive~ lists every broken link of every object.
+
+*** TODO parse: fail for a repeated ~#+author:~ or ~#+date:~
+
+A second ~#+author:~ or ~#+date:~ line replaces the first, without a word, and only
+the last one is woven. Lilac fails for a repeated ~#+title:~, ~#+language:~, or
+~#+cite_export:~, because one of the values would be dropped. Orgmode joins the
+values of the lines with a space.
