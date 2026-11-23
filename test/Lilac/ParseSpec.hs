@@ -1002,6 +1002,17 @@ spec = do
     forM_ ["The src\\_dir{x} and call\\_me(x).", "The ~src_sh{x}~ code."] $ \line ->
       parse line `shouldSatisfy` isRight
 
+  it "0005-styled-strings-macro" $ do
+    let parse :: [Text] -> Either Text OrgDoc
+        parse ls = L.parseOrgDoc $ T.unlines (nilOidOrgDocPrefix : ls)
+    forM_ ["Say {{{title}}}.", "Say {{{greet(World, again)}}} now.", "* About {{{n}}}"] $ \line ->
+      parse [line]
+        `shouldSatisfy` either (T.isInfixOf "macros, such as \"{{{title}}}\", are not supported") (const False)
+    parse ["#+macro: greet Hello, $1!", "", "Hello."]
+      `shouldSatisfy` either (T.isInfixOf "#+macro is not supported, because Lilac doesn't expand macros") (const False)
+    forM_ ["Braces {{{ alone }}} and {x}.", "The ~{{{title}}}~ macro."] $ \line ->
+      parse [line] `shouldSatisfy` isRight
+
   shouldParseWith
     "0005-styled-strings-empty-pair"
     $ nilOrgDoc

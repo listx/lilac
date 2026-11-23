@@ -575,7 +575,8 @@ failIfUnsupportedKeyword offset key =
         [ ("include", fileReason),
           ("setupfile", fileReason),
           ("exclude_tags", tagsReason), --
-          ("select_tags", tagsReason)
+          ("select_tags", tagsReason),
+          ("macro", "Lilac doesn't expand macros") --
         ]
     fileReason, tagsReason :: String
     fileReason = "Lilac only reads the content of the document itself"
@@ -1138,6 +1139,7 @@ textParser styleMask
       word <-
         MP.choice
           [ inlineSourceBlockParser, --
+            macroParser, --
             MP.try $ slashSeparatedWords,
             MP.label "normal characters" normalChars,
             escapedSymbolParser styleMask, --
@@ -1733,6 +1735,30 @@ inlineSourceBlockParser = do
     $ "inline source blocks, such as \"src_sh{echo hi}\", and inline calls, such as \"call_square(4)\", are not supported;"
     <> " write the code as ~code~, or in a source block"
   pure text
+
+macroParser :: OrgParser Text
+macroParser = do
+  o <- MP.getOffset
+  text <-
+    MP.hidden . MP.try $ do
+      _ <- string "{{{"
+      first <- MP.satisfy isAsciiLetter
+      rest <- MP.takeWhileP Nothing (\c -> isAsciiLetter c || isDigit c || c == '-' || c == '_')
+      arguments <- MP.option "" $ do
+        _ <- char '('
+        inside <- MP.takeWhileP Nothing (\c -> c /= ')' && c /= '\n')
+        _ <- char ')'
+        pure $ "(" <> inside <> ")"
+      _ <- string "}}}"
+      pure $ "{{{" <> T.cons first rest <> arguments <> "}}}"
+  MP.registerParseError
+    . MP.FancyError o
+    . Set.singleton
+    . MP.ErrorFail
+    $ "macros, such as \"{{{title}}}\", are not supported, because Lilac doesn't expand them; write the text that it stands for instead"
+  pure text
+  where
+    isAsciiLetter c = isAsciiLower c || isAsciiUpper c
 
 mathFragmentInlineParser :: OrgParser Text -> OrgParser MathFragment
 mathFragmentInlineParser spaceConsumer = do

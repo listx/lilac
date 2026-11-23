@@ -1155,6 +1155,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:registerFilePathErrors>>
 <<f:rawLinkParser>>
 <<f:inlineSourceBlockParser>>
+<<f:macroParser>>
 <<f:mathFragmentInlineParser>>
 <<f:paragraphParser>>
 <<f:failIfUnexpectedNonGlossaryTerm>>
@@ -1691,7 +1692,8 @@ failIfUnsupportedKeyword offset key =
         [ ("include", fileReason),
           ("setupfile", fileReason),
           ("exclude_tags", tagsReason), -- (ref:f:failIfUnsupportedKeyword-tags)
-          ("select_tags", tagsReason)
+          ("select_tags", tagsReason),
+          ("macro", "Lilac doesn't expand macros") -- (ref:f:failIfUnsupportedKeyword-macro)
         ]
     fileReason, tagsReason :: String
     fileReason = "Lilac only reads the content of the document itself"
@@ -3272,6 +3274,7 @@ textParser styleMask
       word <-
         MP.choice
           [ inlineSourceBlockParser, -- (ref:f:textParser-inlineSourceBlockParser)
+            macroParser, -- (ref:f:textParser-macroParser)
             MP.try $ slashSeparatedWords,
             MP.label "normal characters" normalChars,
             escapedSymbolParser styleMask, -- (ref:call-escapedSymbolParser)
@@ -3397,6 +3400,56 @@ inlineSourceBlockParser = do
     $ "inline source blocks, such as \"src_sh{echo hi}\", and inline calls, such as \"call_square(4)\", are not supported;"
     <> " write the code as ~code~, or in a source block"
   pure text
+#+end_src
+
+Orgmode also expands [[https://orgmode.org/manual/Macro-Replacement.html][macros]], such as ~{{{title}}}~ or ~{{{greet(World)}}}~ for a
+macro that a ~#+macro:~ line defines, which Lilac doesn't. Without a check, we
+would weave such a reference as it is, braces and all, without a word. We would
+also take a ~#+macro:~ line as a keyword that Lilac has no use for. So [[f:macroParser]] reports an
+error for a reference [[(f:textParser-macroParser)]], in the same way as
+[[f:inlineSourceBlockParser]], and [[f:failIfUnsupportedKeyword]] fails for a
+~#+macro:~ line [[(f:failIfUnsupportedKeyword-macro)]]. See
+[[t:0005-styled-strings-macro]].
+
+#+name: f:macroParser
+#+begin_src haskell
+macroParser :: OrgParser Text
+macroParser = do
+  o <- MP.getOffset
+  text <-
+    MP.hidden . MP.try $ do
+      _ <- string "{{{"
+      first <- MP.satisfy isAsciiLetter
+      rest <- MP.takeWhileP Nothing (\c -> isAsciiLetter c || isDigit c || c == '-' || c == '_')
+      arguments <- MP.option "" $ do
+        _ <- char '('
+        inside <- MP.takeWhileP Nothing (\c -> c /= ')' && c /= '\n')
+        _ <- char ')'
+        pure $ "(" <> inside <> ")"
+      _ <- string "}}}"
+      pure $ "{{{" <> T.cons first rest <> arguments <> "}}}"
+  MP.registerParseError
+    . MP.FancyError o
+    . Set.singleton
+    . MP.ErrorFail
+    $ "macros, such as \"{{{title}}}\", are not supported, because Lilac doesn't expand them; write the text that it stands for instead"
+  pure text
+  where
+    isAsciiLetter c = isAsciiLower c || isAsciiUpper c
+#+end_src
+
+#+name: t:0005-styled-strings-macro
+#+begin_src haskell
+it "0005-styled-strings-macro" $ do
+  let parse :: [Text] -> Either Text OrgDoc
+      parse ls = L.parseOrgDoc $ T.unlines (nilOidOrgDocPrefix : ls)
+  forM_ ["Say {{{title}}}.", "Say {{{greet(World, again)}}} now.", "* About {{{n}}}"] $ \line ->
+    parse [line]
+      `shouldSatisfy` either (T.isInfixOf "macros, such as \"{{{title}}}\", are not supported") (const False)
+  parse ["#+macro: greet Hello, $1!", "", "Hello."]
+    `shouldSatisfy` either (T.isInfixOf "#+macro is not supported, because Lilac doesn't expand macros") (const False)
+  forM_ ["Braces {{{ alone }}} and {x}.", "The ~{{{title}}}~ macro."] $ \line ->
+    parse [line] `shouldSatisfy` isRight
 #+end_src
 
 #+name: t:0005-styled-strings-inline-source-block
@@ -19915,6 +19968,7 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-escape-marker>>
 <<t:0005-styled-strings-unknown-escape>>
 <<t:0005-styled-strings-inline-source-block>>
+<<t:0005-styled-strings-macro>>
 <<t:0005-styled-strings-empty-pair>>
 <<t:0005-styled-strings-unicode-spaces>>
 <<t:0005-styled-strings-tab>>
