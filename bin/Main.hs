@@ -99,6 +99,7 @@ import Lilac.Types
     defaultOrgParserState,
     encodeGPath,
     gciToObjPath,
+    getTangledBlocks,
   )
 import Lilac.Util qualified as LU
 import Lilac.Version (lilacVersion)
@@ -172,6 +173,7 @@ import Relude
     forM_,
     fromMaybe,
     fromString,
+    fst,
     intercalate,
     length,
     map,
@@ -721,15 +723,20 @@ whenDecodesAs _ explanation text =
 lilacTangle :: GlobalOpts -> TangleOpts -> IO ()
 lilacTangle globalOpts tangleOpts = do
   dieUnlessDirectory "tangle" tangleOpts.outDir --
-  mapM_ tangleArchiveFile tangleOpts.inputs
+  archives <- mapM expandArchiveFile tangleOpts.inputs --
+  dieForTanglePathsOfSeveralDocuments archives --
+  mapM_ tangleArchiveFile archives
   where
-    tangleArchiveFile gPath = do
+    expandArchiveFile gPath = do
       let fp = decodeGPath gPath
-          inputPath = P.unsafeEncodeUtf fp
-      archive <- decodeArchiveOrDie inputPath
+      archive <- decodeArchiveOrDie $ P.unsafeEncodeUtf fp
+      case LT.expandRootBlocks archive tangleOpts.outDir of
+        Left errMsg -> die errMsg --
+        Right blocks -> pure (fp, archive, sort blocks)
+    tangleArchiveFile (fp, archive, blocks) = do
       when (globalOpts.verbose) $ do
         putStrLn' $ "Tangling " <> fp
-      tangle globalOpts tangleOpts archive
+      tangle globalOpts tangleOpts archive blocks
       when (globalOpts.verbose)
         $ putStrLn' "Finished tangling."
     putStrLn' =
@@ -745,11 +752,39 @@ dieUnlessDirectory subcommand dir = do
     fp <- P.decodeUtf dir
     die $ "lilac " <> subcommand <> ": cannot write into " <> show fp <> ": not a directory"
 
-tangle :: GlobalOpts -> TangleOpts -> Archive -> IO ()
-tangle globalOpts tangleOpts archive = do
-  blocks <- case LT.expandRootBlocks archive tangleOpts.outDir of
-    Left errMsg -> die errMsg --
-    Right blocks -> pure $ sort blocks
+dieForTanglePathsOfSeveralDocuments :: [(FilePath, Archive, a)] -> IO ()
+dieForTanglePathsOfSeveralDocuments archives =
+  unless (null duplicates)
+    . die
+    . intercalate "\n"
+    $ "Found tangle paths that documents in more than one archive tangle to:"
+    : map showDuplicate duplicates
+  where
+    duplicates :: [(Text, [(GPath, FilePath)])]
+    duplicates =
+      [ (tanglePath, sources)
+      | (tanglePath, sources) <- M.toList sourcesByTanglePath,
+        length (ordNub $ map fst sources) > 1 --
+      ]
+    sourcesByTanglePath :: Map Text [(GPath, FilePath)]
+    sourcesByTanglePath =
+      M.fromListWith
+        (\new old -> old <> new)
+        [ (tanglePath, [(gPath, fp)])
+        | (fp, archive, _) <- archives,
+          (gPath, obj) <- M.toList archive.objects,
+          (tanglePath, _) <- getTangledBlocks obj.orgDoc.cells
+        ]
+    showDuplicate :: (Text, [(GPath, FilePath)]) -> String
+    showDuplicate (tanglePath, sources) =
+      "  "
+        <> T.unpack tanglePath
+        <> " ("
+        <> intercalate ", " [decodeGPath gPath <> " in " <> fp | (gPath, fp) <- ordNub sources]
+        <> ")"
+
+tangle :: GlobalOpts -> TangleOpts -> Archive -> [(OsPath, Text)] -> IO ()
+tangle globalOpts tangleOpts archive blocks = do
   putStrLn' $ "Blocks to process: " <> (show $ length blocks)
   (tangled, tangledPaths, skipped) <- foldlM f (0, [], 0) blocks
   putStrLn' $ "Tangled: " <> (show tangled)

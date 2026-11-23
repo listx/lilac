@@ -119,6 +119,7 @@ import Lilac.Types
     defaultOrgParserState,
     encodeGPath,
     gciToObjPath,
+    getTangledBlocks,
   )
 import Lilac.Util qualified as LU
 import Lilac.Version (lilacVersion)
@@ -192,6 +193,7 @@ import Relude
     forM_,
     fromMaybe,
     fromString,
+    fst,
     intercalate,
     length,
     map,
@@ -277,6 +279,7 @@ import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
 <<f:whenDecodesAs>>
 <<f:lilacTangle>>
 <<f:dieUnlessDirectory>>
+<<f:dieForTanglePathsOfSeveralDocuments>>
 <<f:tangle>>
 <<f:makeExecutable>>
 <<f:lilacWeave>>
@@ -1179,22 +1182,34 @@ and checked into version control.
 #+end_src
 
 The [[f:lilacTangle]] function calls [[f:tangle]] for each of the archive files in the
-given list of inputs.
+given list of inputs. It first expands the root blocks of every archive
+[[(f:lilacTangle-expand-all)]], with
+[[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:expandRootBlocks][f:expandRootBlocks]], and only writes files once all of them could be expanded.
+If any block cannot be expanded, we exit with the error
+[[(f:lilacTangle-expansion-error)]] before writing anything, so that we never
+write only some of the files. If we expanded and wrote one archive at a time, an
+error in the second archive would come after the files of the first one were
+written.
 
 #+name: f:lilacTangle
 #+begin_src haskell
 lilacTangle :: GlobalOpts -> TangleOpts -> IO ()
 lilacTangle globalOpts tangleOpts = do
   dieUnlessDirectory "tangle" tangleOpts.outDir -- (ref:f:lilacTangle-dieUnlessDirectory)
-  mapM_ tangleArchiveFile tangleOpts.inputs
+  archives <- mapM expandArchiveFile tangleOpts.inputs -- (ref:f:lilacTangle-expand-all)
+  dieForTanglePathsOfSeveralDocuments archives -- (ref:f:lilacTangle-dieForTanglePathsOfSeveralDocuments)
+  mapM_ tangleArchiveFile archives
   where
-    tangleArchiveFile gPath = do
+    expandArchiveFile gPath = do
       let fp = decodeGPath gPath
-          inputPath = P.unsafeEncodeUtf fp
-      archive <- decodeArchiveOrDie inputPath
+      archive <- decodeArchiveOrDie $ P.unsafeEncodeUtf fp
+      case LT.expandRootBlocks archive tangleOpts.outDir of
+        Left errMsg -> die errMsg -- (ref:f:lilacTangle-expansion-error)
+        Right blocks -> pure (fp, archive, sort blocks)
+    tangleArchiveFile (fp, archive, blocks) = do
       when (globalOpts.verbose) $ do
         putStrLn' $ "Tangling " <> fp
-      tangle globalOpts tangleOpts archive
+      tangle globalOpts tangleOpts archive blocks
       when (globalOpts.verbose)
         $ putStrLn' "Finished tangling."
     putStrLn' =
@@ -1222,6 +1237,53 @@ dieUnlessDirectory subcommand dir = do
     die $ "lilac " <> subcommand <> ": cannot write into " <> show fp <> ": not a directory"
 #+end_src
 
+Two documents of one archive can't tangle the same path, because ~lilac archive~
+fails for it (see
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]]). But two archives are made on their own, so a
+document of each can tangle the same path. Without a check, we would write the
+file for each archive in turn, and the last one would win without a word. So
+once every archive is
+expanded, [[f:lilacTangle]] fails for a tangle path that documents in more than
+one archive have [[(f:lilacTangle-dieForTanglePathsOfSeveralDocuments)]], and names
+each document with its archive. The same document in two archives tangles the
+same blocks, so we only count different documents
+[[(f:dieForTanglePathsOfSeveralDocuments-ordNub)]], as [[f:lilacLint]] counts a tangle
+path that comes from two archives only once.
+
+#+name: f:dieForTanglePathsOfSeveralDocuments
+#+begin_src haskell
+dieForTanglePathsOfSeveralDocuments :: [(FilePath, Archive, a)] -> IO ()
+dieForTanglePathsOfSeveralDocuments archives =
+  unless (null duplicates)
+    . die
+    . intercalate "\n"
+    $ "Found tangle paths that documents in more than one archive tangle to:"
+    : map showDuplicate duplicates
+  where
+    duplicates :: [(Text, [(GPath, FilePath)])]
+    duplicates =
+      [ (tanglePath, sources)
+      | (tanglePath, sources) <- M.toList sourcesByTanglePath,
+        length (ordNub $ map fst sources) > 1 -- (ref:f:dieForTanglePathsOfSeveralDocuments-ordNub)
+      ]
+    sourcesByTanglePath :: Map Text [(GPath, FilePath)]
+    sourcesByTanglePath =
+      M.fromListWith
+        (\new old -> old <> new)
+        [ (tanglePath, [(gPath, fp)])
+        | (fp, archive, _) <- archives,
+          (gPath, obj) <- M.toList archive.objects,
+          (tanglePath, _) <- getTangledBlocks obj.orgDoc.cells
+        ]
+    showDuplicate :: (Text, [(GPath, FilePath)]) -> String
+    showDuplicate (tanglePath, sources) =
+      "  "
+        <> T.unpack tanglePath
+        <> " ("
+        <> intercalate ", " [decodeGPath gPath <> " in " <> fp | (gPath, fp) <- ordNub sources]
+        <> ")"
+#+end_src
+
 In [[f:tangle]] we naively tangle each file, one at a time, in serial fashion. It
 does not write to the file if what would be written is the same as what's
 already there. This way, file modification timestamps can remain the same and
@@ -1230,11 +1292,8 @@ updated. However, we always do write the file if it doesn't exist on disk.
 
 #+name: f:tangle
 #+begin_src haskell
-tangle :: GlobalOpts -> TangleOpts -> Archive -> IO ()
-tangle globalOpts tangleOpts archive = do
-  blocks <- case LT.expandRootBlocks archive tangleOpts.outDir of
-    Left errMsg -> die errMsg -- (ref:f:tangle-expansion-error)
-    Right blocks -> pure $ sort blocks
+tangle :: GlobalOpts -> TangleOpts -> Archive -> [(OsPath, Text)] -> IO ()
+tangle globalOpts tangleOpts archive blocks = do
   putStrLn' $ "Blocks to process: " <> (show $ length blocks)
   (tangled, tangledPaths, skipped) <- foldlM f (0, [], 0) blocks
   putStrLn' $ "Tangled: " <> (show tangled)
@@ -1265,7 +1324,8 @@ tangle globalOpts tangleOpts archive = do
 
 
 Most of the heavy lifting around determining /what/ to tangle is done by
-[[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:expandRootBlocks][f:expandRootBlocks]]. We sort the paths so that the output is less confusing. Only
+[[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:expandRootBlocks][f:expandRootBlocks]], which [[f:lilacTangle]] calls before [[f:tangle]]. We sort the
+paths so that the output is less confusing. Only
 tangled paths are printed, because otherwise the output can be overly verbose.
 
 After writing the files, [[f:tangle]] makes each file with a shebang line
@@ -1290,8 +1350,6 @@ makeExecutable path = do
     . D.setPermissions path
     $ D.setOwnerExecutable True permissions
 #+end_src
-If any block cannot be expanded, we exit with the error before writing anything
-[[(f:tangle-expansion-error)]], so that we never write only some of the files.
 
 The function [[id:85a464eb-e220-40d7-ae49-5edc349ee6b4::f:readFileRobustly][f:readFileRobustly]] will return the empty string if there was any
 error encountered while reading the file. One common scenario is if the file
@@ -3536,6 +3594,20 @@ describe "lilac tangle" $ do
     setPermissions (dir </> "hello.sh") $ setOwnerExecutable False permissions
     runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
     isExecutable (dir </> "hello.sh") `shouldReturn` True
+  it "fails for a path that documents in two archives tangle to" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    writeFileText (dir </> "bar.org")
+      $ ":PROPERTIES:\n:ID:       0d6a1f3e-2b4c-4e8a-9f7d-1c2b3a4d5e6f\n:END:\n#+title: Bar\n\n"
+      <> helloBlock
+    runInOk dir "lilac" ["compile", "bar.org"]
+    runInOk dir "lilac" ["archive", "bar.lobj", "--out-file", "bar.larc"]
+    (exitCode, output) <-
+      runIn dir "lilac" ["tangle", "project.larc", "bar.larc", "--out-dir", "out"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "  hello.txt (foo.lobj in project.larc, bar.lobj in bar.larc)"
+    doesDirectoryExist (dir </> "out") `shouldReturn` False
+    runInOk dir "lilac" ["tangle", "project.larc", "project.larc", "--out-dir", "out"]
 #+end_src
 
 ** ~lilac weave~

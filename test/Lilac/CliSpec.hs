@@ -183,6 +183,20 @@ spec = around withProject $ do
       setPermissions (dir </> "hello.sh") $ setOwnerExecutable False permissions
       runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
       isExecutable (dir </> "hello.sh") `shouldReturn` True
+    it "fails for a path that documents in two archives tangle to" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      writeFileText (dir </> "bar.org")
+        $ ":PROPERTIES:\n:ID:       0d6a1f3e-2b4c-4e8a-9f7d-1c2b3a4d5e6f\n:END:\n#+title: Bar\n\n"
+        <> helloBlock
+      runInOk dir "lilac" ["compile", "bar.org"]
+      runInOk dir "lilac" ["archive", "bar.lobj", "--out-file", "bar.larc"]
+      (exitCode, output) <-
+        runIn dir "lilac" ["tangle", "project.larc", "bar.larc", "--out-dir", "out"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "  hello.txt (foo.lobj in project.larc, bar.lobj in bar.larc)"
+      doesDirectoryExist (dir </> "out") `shouldReturn` False
+      runInOk dir "lilac" ["tangle", "project.larc", "project.larc", "--out-dir", "out"]
 
   describe "lilac weave" $ do
     it "writes a page for each document" $ \dir -> do
