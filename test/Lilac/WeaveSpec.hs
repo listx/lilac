@@ -243,6 +243,12 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-table-colgroup-count"
+    [ "<colgroup><col><col class=\"table-vertical-thin-line-col\"></colgroup><tbody>",
+      "<colgroup><col></colgroup><colgroup><col class=\"table-vertical-thick-line-colgroup\"><col class=\"table-vertical-thin-line-col\"></colgroup><tbody>"
+    ]
+
+  weaveExpect
     "0300-weave-table-width-cookies"
     [ "<tbody><tr class=\"table-body-row\"><td>a</td><td class=\"table-cell-text-align-right\">b</td></tr><tr class=\"table-body-row\"><td>x</td>"
     ]

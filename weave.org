@@ -393,6 +393,7 @@ import Relude
     on,
     otherwise,
     pure,
+    replicate,
     reverse,
     runReaderT,
     sequence_,
@@ -5207,12 +5208,18 @@ weaveTableColumnGroups table = do
     getColgroups :: [Int] -- (ref:f:weaveTableColumnGroups-getColgroups)
     getColgroups =
       maybe
-        [getMaxCol table]
+        [wovenCols]
         ( colgroupSizes -- (ref:f:weaveTableColumnGroups-colgroups-helper)
+            . padMarkers -- (ref:f:weaveTableColumnGroups-padMarkers)
             . map tableCellText
             . getTableCellsFromRow table
         )
         getColgroupsRow
+    wovenCols :: Int -- (ref:f:weaveTableColumnGroups-wovenCols)
+    wovenCols = getMaxCol table - getGridColOffset table
+    padMarkers :: [Text] -> [Text]
+    padMarkers markers =
+      take wovenCols $ markers <> replicate (wovenCols - length markers) ""
     getColgroupsRow =
       listToMaybe -- (ref:f:weaveTableColumnGroups-getColgroupsRow)
         [ row
@@ -5236,9 +5243,39 @@ weaveTableColumnGroups table = do
 We start with ~getColgroups~ [[(f:weaveTableColumnGroups-getColgroups)]], which
 ultimately returns a list of column group sizes (each integer being how many
 columns are in that group). By default we assume that we only have 1 column
-group (which encompasses all columns in the table, via [[f:getMaxCol]]). However, if
-we can detect a special row which has a slash (~/~) in the first column, then we
-use its markers to generate the list of column group sizes.
+group, which encompasses all columns in the table that are woven
+[[(f:weaveTableColumnGroups-wovenCols)]]: those that [[f:getMaxCol]] counts, without
+a column of marking characters (see [[f:getGridColOffset]]). If we counted that
+column too, such a table would get one more ~<col>~ than it has columns. The
+browser would then draw an empty column, with a line on its left, at the right
+of the table.
+
+However, if we can detect a special row which has a slash (~/~) in the first
+column, then we use its markers to generate the list of column group sizes. That
+row can have fewer cells than the table has columns. So we give the columns
+after its last cell no marker [[(f:weaveTableColumnGroups-padMarkers)]], and they
+go in the group before them, as in Orgmode. Otherwise we would leave them out
+of every column group, and they would have no line on their left. See
+[[t:0300-weave-table-colgroup-count]].
+
+#+name: ti:0300-weave-table-colgroup-count
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-table-colgroup-count
+#+begin_src org
+| ! | a | b |
+|   | 1 | 2 |
+
+| / |   | < |
+|   | a | b | c |
+#+end_src
+
+#+name: t:0300-weave-table-colgroup-count
+#+begin_src haskell
+weaveExpect
+  "0300-weave-table-colgroup-count"
+  [ "<colgroup><col><col class=\"table-vertical-thin-line-col\"></colgroup><tbody>",
+    "<colgroup><col></colgroup><colgroup><col class=\"table-vertical-thick-line-colgroup\"><col class=\"table-vertical-thin-line-col\"></colgroup><tbody>"
+  ]
+#+end_src
 
 #+name: f:getMaxCol
 #+begin_src haskell
@@ -9460,6 +9497,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-table-text-align-marking-column>>
 <<t:0300-weave-table-marking-chars-as-text>>
 <<t:0300-weave-table-colgroups>>
+<<t:0300-weave-table-colgroup-count>>
 <<t:0300-weave-table-width-cookies>>
 <<t:0300-weave-table-empty-row>>
 <<t:0300-weave-table-leading-line>>

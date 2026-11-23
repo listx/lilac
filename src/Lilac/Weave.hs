@@ -344,6 +344,7 @@ import Relude
     on,
     otherwise,
     pure,
+    replicate,
     reverse,
     runReaderT,
     sequence_,
@@ -1393,12 +1394,18 @@ weaveTableColumnGroups table = do
     getColgroups :: [Int] --
     getColgroups =
       maybe
-        [getMaxCol table]
+        [wovenCols]
         ( colgroupSizes --
+            . padMarkers --
             . map tableCellText
             . getTableCellsFromRow table
         )
         getColgroupsRow
+    wovenCols :: Int --
+    wovenCols = getMaxCol table - getGridColOffset table
+    padMarkers :: [Text] -> [Text]
+    padMarkers markers =
+      take wovenCols $ markers <> replicate (wovenCols - length markers) ""
     getColgroupsRow =
       listToMaybe --
         [ row
