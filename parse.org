@@ -998,6 +998,7 @@ import Relude
     any,
     catMaybes,
     concatMap,
+    div,
     drop,
     elem,
     error,
@@ -1027,6 +1028,7 @@ import Relude
     not,
     notElem,
     null,
+    odd,
     optional,
     or,
     otherwise,
@@ -5450,8 +5452,22 @@ protocolWebLinkParser = do
     uriParser :: OrgParser Text
     uriParser = do
       protocol <- protocolParser
-      rest <- MP.takeWhile1P (Just "name character") (/= ']')
-      pure $ protocol <> rest
+      rest <- MP.some uriChunkParser
+      pure $ protocol <> T.concat rest
+    uriChunkParser :: OrgParser Text
+    uriChunkParser =
+      MP.choice
+        [ do
+            backslashes <- MP.takeWhile1P Nothing (== '\\') -- (ref:f:protocolWebLinkParser-backslashes)
+            let n = T.length backslashes
+                halved = T.replicate (n `div` 2) "\\"
+            bracket <- MP.optional . MP.lookAhead $ MP.oneOf ['[', ']']
+            case bracket of
+              Just b | odd n -> halved <> T.singleton b <$ MP.anySingle
+              Just _ -> pure halved
+              Nothing -> pure backslashes,
+          MP.takeWhile1P (Just "name character") (\c -> c /= ']' && c /= '\\')
+        ]
 #+end_src
 
 #+name: f:encodeWebTarget
@@ -5460,7 +5476,7 @@ encodeWebTarget :: Text -> Text
 encodeWebTarget =
   T.pack
     . encodeStrayPercents -- (ref:f:protocolWebLinkParser-encodeStrayPercents)
-    . N.escapeURIString N.isAllowedInURI -- (ref:f:protocolWebLinkParser-escapeURIString)
+    . N.escapeURIString (\c -> N.isAllowedInURI c && c `notElem` ['[', ']']) -- (ref:f:protocolWebLinkParser-escapeURIString)
     . T.unpack
     . T.intercalate " "
     . map T.strip
@@ -5491,6 +5507,39 @@ percent-encoded byte (as in ~%20~) from one that doesn't (as in ~100%~). So
 each ~%~ that isn't followed by two hex digits as ~%25~. A link without a display
 name still shows the target as it was written. See [[ti:0006-links-web-space]] and
 [[ti:0006-links-web-encode]].
+
+A target can have a ~[~ or ~]~ in it, which Orgmode writes with a backslash
+before it, as in ~[[https://x.y/a\]b]]~. As in Orgmode, a run of backslashes right
+before a bracket stands for half as many backslashes, and if there is an odd
+number of them, the bracket is part of the target
+[[(f:protocolWebLinkParser-backslashes)]]. Any other backslash is just a backslash.
+Otherwise we would end the target at the first ~]~, escaped or not, and fail with
+~expecting '[' or ']'~ at the character after it. A URL only allows a bracket
+around the address of an IPv6 host. So [[f:encodeWebTarget]] percent-encodes
+brackets as well [[(f:protocolWebLinkParser-escapeURIString)]], as browsers do in a
+path. A link to such a host can't work anyway, because its ~]~ ends the target.
+See [[t:0006-links-web-escaped-bracket]].
+
+#+name: t:0006-links-web-escaped-bracket
+#+begin_src haskell
+it "0006-links-web-escaped-bracket" $ do
+  let targets :: Text -> Either Text [Text]
+      targets line =
+        fmap
+          ( \doc ->
+              [ T.pack (show uri)
+              | CParagraph (Prose tokens) <- doc.cells,
+                PTokenLink link _ <- tokens,
+                LinkTargetURI uri <- [link.target]
+              ]
+          )
+          . L.parseOrgDoc
+          $ T.unlines [nilOidOrgDocPrefix, line]
+  targets "[[https://x.y/a\\]b]]" `shouldBe` Right ["https://x.y/a%5Db"]
+  targets "[[https://x.y/a\\[1\\]][x]]" `shouldBe` Right ["https://x.y/a%5B1%5D"]
+  targets "[[https://x.y/a\\b]]" `shouldBe` Right ["https://x.y/a%5Cb"]
+  targets "[[https://x.y/a\\\\]]" `shouldBe` Right ["https://x.y/a%5C"]
+#+end_src
 
 Orgmode also has [[https://orgmode.org/manual/Link-Format.html][angle links]], such as ~<https://example.com/a b>~. Orgmode reads
 them as links up to the ~>~, spaces and all, and weaves them without the angle
@@ -19750,6 +19799,7 @@ Below are all of the individual test cases.
 <<t:0006-links-web-space>>
 <<t:0006-links-web-encode>>
 <<t:0006-links-angle>>
+<<t:0006-links-web-escaped-bracket>>
 <<t:0006-links-web-invalid>>
 <<t:0006-links-oids>>
 <<t:0006-links-oids-lenient-whitespace>>

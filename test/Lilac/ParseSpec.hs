@@ -1656,6 +1656,24 @@ spec = do
       `shouldBe` Right [("mailto:a@b.c", ["mailto:a@b.c"])]
     links "a < b and a <b> and <foo:bar>" `shouldBe` Right []
 
+  it "0006-links-web-escaped-bracket" $ do
+    let targets :: Text -> Either Text [Text]
+        targets line =
+          fmap
+            ( \doc ->
+                [ T.pack (show uri)
+                | CParagraph (Prose tokens) <- doc.cells,
+                  PTokenLink link _ <- tokens,
+                  LinkTargetURI uri <- [link.target]
+                ]
+            )
+            . L.parseOrgDoc
+            $ T.unlines [nilOidOrgDocPrefix, line]
+    targets "[[https://x.y/a\\]b]]" `shouldBe` Right ["https://x.y/a%5Db"]
+    targets "[[https://x.y/a\\[1\\]][x]]" `shouldBe` Right ["https://x.y/a%5B1%5D"]
+    targets "[[https://x.y/a\\b]]" `shouldBe` Right ["https://x.y/a%5Cb"]
+    targets "[[https://x.y/a\\\\]]" `shouldBe` Right ["https://x.y/a%5C"]
+
   shouldFailWithMessage
     "0006-links-web-invalid"
     "the target of this link is not a valid URL: https://x.y/a#b#c"

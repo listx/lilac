@@ -266,6 +266,7 @@ import Relude
     any,
     catMaybes,
     concatMap,
+    div,
     drop,
     elem,
     error,
@@ -295,6 +296,7 @@ import Relude
     not,
     notElem,
     null,
+    odd,
     optional,
     or,
     otherwise,
@@ -1536,14 +1538,28 @@ protocolWebLinkParser = do
     uriParser :: OrgParser Text
     uriParser = do
       protocol <- protocolParser
-      rest <- MP.takeWhile1P (Just "name character") (/= ']')
-      pure $ protocol <> rest
+      rest <- MP.some uriChunkParser
+      pure $ protocol <> T.concat rest
+    uriChunkParser :: OrgParser Text
+    uriChunkParser =
+      MP.choice
+        [ do
+            backslashes <- MP.takeWhile1P Nothing (== '\\') --
+            let n = T.length backslashes
+                halved = T.replicate (n `div` 2) "\\"
+            bracket <- MP.optional . MP.lookAhead $ MP.oneOf ['[', ']']
+            case bracket of
+              Just b | odd n -> halved <> T.singleton b <$ MP.anySingle
+              Just _ -> pure halved
+              Nothing -> pure backslashes,
+          MP.takeWhile1P (Just "name character") (\c -> c /= ']' && c /= '\\')
+        ]
 
 encodeWebTarget :: Text -> Text
 encodeWebTarget =
   T.pack
     . encodeStrayPercents --
-    . N.escapeURIString N.isAllowedInURI --
+    . N.escapeURIString (\c -> N.isAllowedInURI c && c `notElem` ['[', ']']) --
     . T.unpack
     . T.intercalate " "
     . map T.strip
