@@ -1293,15 +1293,29 @@ same blocks, so we only count different documents
 [[(f:dieForTanglePathsOfSeveralDocuments-ordNub)]], as [[f:lilacLint]] counts a tangle
 path that comes from two archives only once.
 
+In the same way, ~lilac archive~ fails for a tangle path that is the directory of
+another one, as ~x~ is of ~x/y~ (see
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findTanglePathsAsDirectories][f:findTanglePathsAsDirectories]]), but only within one archive. With ~x~ in
+one archive and ~x/y~ in another, ~lilac tangle~ would write the file ~x~ for the
+first archive. It would then fail for the second, because it couldn't make the
+directory ~x~. So we fail for these too
+[[(f:dieForTanglePathsOfSeveralDocuments-asDirectories)]], before writing anything. Such a pair of paths can only come from two archives,
+because ~lilac archive~ has already failed for a pair within one.
+
 #+name: f:dieForTanglePathsOfSeveralDocuments
 #+begin_src haskell
 dieForTanglePathsOfSeveralDocuments :: [(FilePath, Archive, a)] -> IO ()
-dieForTanglePathsOfSeveralDocuments archives =
+dieForTanglePathsOfSeveralDocuments archives = do
   unless (null duplicates)
     . die
     . intercalate "\n"
     $ "Found tangle paths that documents in more than one archive tangle to:"
     : map showDuplicate duplicates
+  unless (null asDirectories) -- (ref:f:dieForTanglePathsOfSeveralDocuments-asDirectories)
+    . die
+    . intercalate "\n"
+    $ "Found tangle paths that other tangle paths need as a directory:"
+    : map showAsDirectory asDirectories
   where
     duplicates :: [(Text, [(GPath, FilePath)])]
     duplicates =
@@ -1318,13 +1332,30 @@ dieForTanglePathsOfSeveralDocuments archives =
           (gPath, obj) <- M.toList archive.objects,
           (tanglePath, _) <- getTangledBlocks obj.orgDoc.cells
         ]
+    asDirectories :: [((Text, [(GPath, FilePath)]), (Text, [(GPath, FilePath)]))]
+    asDirectories =
+      [ (file, inside)
+      | file@(filePath, _) <- M.toList sourcesByTanglePath,
+        inside@(insidePath, _) <- M.toList sourcesByTanglePath,
+        (filePath <> "/") `T.isPrefixOf` insidePath
+      ]
     showDuplicate :: (Text, [(GPath, FilePath)]) -> String
     showDuplicate (tanglePath, sources) =
+      "  " <> T.unpack tanglePath <> " (" <> showSources sources <> ")"
+    showAsDirectory :: ((Text, [(GPath, FilePath)]), (Text, [(GPath, FilePath)])) -> String
+    showAsDirectory ((filePath, fileSources), (insidePath, insideSources)) =
       "  "
-        <> T.unpack tanglePath
+        <> T.unpack filePath
         <> " ("
-        <> intercalate ", " [decodeGPath gPath <> " in " <> fp | (gPath, fp) <- ordNub sources]
+        <> showSources fileSources
+        <> ") is the directory of "
+        <> T.unpack insidePath
+        <> " ("
+        <> showSources insideSources
         <> ")"
+    showSources :: [(GPath, FilePath)] -> String
+    showSources sources =
+      intercalate ", " [decodeGPath gPath <> " in " <> fp | (gPath, fp) <- ordNub sources]
 #+end_src
 
 In [[f:tangle]] we naively tangle each file, one at a time, in serial fashion. It
@@ -3765,6 +3796,20 @@ describe "lilac tangle" $ do
     toString output `shouldContain` "  hello.txt (foo.lobj in project.larc, bar.lobj in bar.larc)"
     doesDirectoryExist (dir </> "out") `shouldReturn` False
     runInOk dir "lilac" ["tangle", "project.larc", "project.larc", "--out-dir", "out"]
+  it "fails for a path that a document in another archive needs as a directory" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    writeFileText (dir </> "bar.org")
+      $ ":PROPERTIES:\n:ID:       0d6a1f3e-2b4c-4e8a-9f7d-1c2b3a4d5e6f\n:END:\n#+title: Bar\n\n"
+      <> "#+header: :tangle hello.txt/inner.txt\n#+begin_src txt\ninner\n#+end_src\n"
+    runInOk dir "lilac" ["compile", "bar.org"]
+    runInOk dir "lilac" ["archive", "bar.lobj", "--out-file", "bar.larc"]
+    (exitCode, output) <-
+      runIn dir "lilac" ["tangle", "project.larc", "bar.larc", "--out-dir", "out"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output
+      `shouldContain` "  hello.txt (foo.lobj in project.larc) is the directory of hello.txt/inner.txt (bar.lobj in bar.larc)"
+    doesDirectoryExist (dir </> "out") `shouldReturn` False
 #+end_src
 
 ** ~lilac weave~

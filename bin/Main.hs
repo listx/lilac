@@ -777,12 +777,17 @@ dieUnlessDirectory subcommand dir = do
     die $ "lilac " <> subcommand <> ": cannot write into " <> show fp <> ": not a directory"
 
 dieForTanglePathsOfSeveralDocuments :: [(FilePath, Archive, a)] -> IO ()
-dieForTanglePathsOfSeveralDocuments archives =
+dieForTanglePathsOfSeveralDocuments archives = do
   unless (null duplicates)
     . die
     . intercalate "\n"
     $ "Found tangle paths that documents in more than one archive tangle to:"
     : map showDuplicate duplicates
+  unless (null asDirectories) --
+    . die
+    . intercalate "\n"
+    $ "Found tangle paths that other tangle paths need as a directory:"
+    : map showAsDirectory asDirectories
   where
     duplicates :: [(Text, [(GPath, FilePath)])]
     duplicates =
@@ -799,13 +804,30 @@ dieForTanglePathsOfSeveralDocuments archives =
           (gPath, obj) <- M.toList archive.objects,
           (tanglePath, _) <- getTangledBlocks obj.orgDoc.cells
         ]
+    asDirectories :: [((Text, [(GPath, FilePath)]), (Text, [(GPath, FilePath)]))]
+    asDirectories =
+      [ (file, inside)
+      | file@(filePath, _) <- M.toList sourcesByTanglePath,
+        inside@(insidePath, _) <- M.toList sourcesByTanglePath,
+        (filePath <> "/") `T.isPrefixOf` insidePath
+      ]
     showDuplicate :: (Text, [(GPath, FilePath)]) -> String
     showDuplicate (tanglePath, sources) =
+      "  " <> T.unpack tanglePath <> " (" <> showSources sources <> ")"
+    showAsDirectory :: ((Text, [(GPath, FilePath)]), (Text, [(GPath, FilePath)])) -> String
+    showAsDirectory ((filePath, fileSources), (insidePath, insideSources)) =
       "  "
-        <> T.unpack tanglePath
+        <> T.unpack filePath
         <> " ("
-        <> intercalate ", " [decodeGPath gPath <> " in " <> fp | (gPath, fp) <- ordNub sources]
+        <> showSources fileSources
+        <> ") is the directory of "
+        <> T.unpack insidePath
+        <> " ("
+        <> showSources insideSources
         <> ")"
+    showSources :: [(GPath, FilePath)] -> String
+    showSources sources =
+      intercalate ", " [decodeGPath gPath <> " in " <> fp | (gPath, fp) <- ordNub sources]
 
 tangle :: GlobalOpts -> TangleOpts -> Archive -> [(OsPath, Text)] -> IO ()
 tangle globalOpts tangleOpts archive blocks = do
