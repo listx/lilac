@@ -271,9 +271,11 @@ findings are under [[id:88b3aa26-acb6-450f-afec-4e46d52197f6][Audit of names, pa
 audit, of Noweb references, line labels, and the names of blocks, came next. Its
 findings are under [[id:180b617b-07a7-421a-80e1-891f0a7ae1fc][Audit of Noweb references, line labels, and the names of
 blocks]]. An eleventh audit, of footnotes, glossaries, citations, and math, came
-next. Its findings are under [[id:d5a6a6a6-2061-4ad8-b1b7-a76f99ca10e3][Audit of footnotes, glossaries, citations, and
-math]]. A twelfth audit, of building a project over time, came last. Its findings
-are under [[id:89869027-0dd8-4098-9bc0-4ba9c57f385a][Audit of building a project over time]], at the end of this section.
+next; its findings are under [[id:d5a6a6a6-2061-4ad8-b1b7-a76f99ca10e3][Audit of footnotes, glossaries, citations, and
+math]]. A twelfth audit, of building a project over time, came next. Its findings
+are under [[id:89869027-0dd8-4098-9bc0-4ba9c57f385a][Audit of building a project over time]]. A thirteenth audit, of unusual
+text and file names, came last. Its findings are under
+[[id:76d453e3-df71-43c0-821d-76b37de4879e][Audit of unusual text and file names]], at the end of this section.
 
 ** Wrong output
 
@@ -1387,3 +1389,65 @@ changes. A changed image of a figure (or a changed CSS file) doesn't change the
 HTML of the page, so the page in the browser keeps showing the old one until the
 reader reloads it by hand. Reload the open pages when any other file of the site
 changes.
+
+** Audit of unusual text and file names
+:PROPERTIES:
+:ID:       76d453e3-df71-43c0-821d-76b37de4879e
+:END:
+
+We did this audit on 2026-11-23, after we fixed all of the items above.
+~make tangle~, ~make test~ (412 examples), and ~make lint~ all pass.
+
+The earlier audits wrote their documents the way that we do: in UTF-8, with Unix
+line endings, with spaces and not tabs, and with file names made of ASCII
+letters, digits, and dashes. This one fed Lilac what other editors and other
+people produce: Windows line endings, a byte order mark, Latin-1 bytes, tabs,
+non-ASCII text in headings, block names, line labels, and tangle paths, and file
+names with spaces, accents, and punctuation, for documents, directories, images,
+and the targets of ~file:~ links. It built them with ~lilac~ directly and with the
+~Makefile~ of ~lilac init~, and fetched the pages from ~lilac serve~.
+
+Most of it already works. We read Windows line endings and a byte order mark in
+an Org file as if they weren't there. Bytes that are not UTF-8 get an error that
+names the file. A tab in prose gets an error that says to use spaces.
+~lilac compile~, ~archive~, ~tangle~, ~weave~, and ~lint~ all handle file names
+with spaces and accents. Links to such pages, images, and files are
+percent-encoded, in the site contents too. ~lilac serve~ decodes them, and still
+refuses paths outside of the site. Block names and line labels with non-ASCII
+letters get anchors that keep every character. Heading anchors turn those
+letters into ~-~, but that is on purpose (the section number keeps them unique),
+so it is not an item here. We reproduced every item below with a ~lilac~ built
+from the commit that fixed the last of the items above. The items come roughly in order of severity.
+
+*** TODO init: stop early for file names that make can't handle
+
+The ~Makefile~ of ~lilac init~ finds the Org files and images of the project on
+its own, and uses their names as targets and as words in shell commands. So a
+file name with a space, ~:~, ~$~, ~%~, ~;~, ~&~, ~|~, ~(~, ~)~, a quote, or a backslash in it,
+or one that starts with ~-~, makes ~make~ fail, with a message that doesn't point
+at the name: ~Circular a <- a dependency dropped~ for ~a b.org~, ~could not read
+"a.org"~ for ~a$b.org~, ~syntax error near unexpected token `('~ for ~a(b).org~, and
+the usage of ~lilac compile~ for ~-x.org~. Lilac itself handles these names (with
+~--~ before a name that starts with ~-~), so only ~make~ is in the way, and it can't
+quote file names. Make the ~Makefile~ fail before anything else, naming the files
+to rename.
+
+*** TODO read a byte order mark in Lilac.toml, bibliographies, and CSL styles
+
+An Org file may start with a byte order mark (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:normalizeInput][f:normalizeInput]]), but the other files
+that Lilac reads may not. ~Lilac.toml~ fails with ~1:1: lexical error: unexpected
+'\65279'~, a bibliography with ~Unexpected "\65279[{...", expecting JSON value~,
+and a CSL style with ~Found content after root element: EventContent (ContentText
+"\65279")~. Editors on Windows still write one, and none of these messages say
+what it is. Drop it from every text file that Lilac reads.
+
+*** TODO parse: say what is wrong with a tab in a keyword line
+
+A tab in prose fails with ~prose cannot have a tab in it; use spaces instead~. But
+~#+name:<tab>foo~ fails with ~unexpected ":<tab>"~ and ~expecting (doc meta) keyword
+letter or (doc meta) separator~, and ~#+begin_src<tab>sh~ fails with ~block type src
+requires a language specifier~, though there is a language. A tab after the end of
+a ~#+begin_~ line fails with the message about header arguments on that line.
+Say that the tab is the problem, as for prose, and allow tabs at the end of a
+~#+begin_~ line, as we already do for keyword lines.
