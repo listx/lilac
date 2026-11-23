@@ -1656,6 +1656,16 @@ spec = do
       `shouldBe` Right [("mailto:a@b.c", ["mailto:a@b.c"])]
     links "a < b and a <b> and <foo:bar>" `shouldBe` Right []
 
+  it "0006-links-raw-style" $ do
+    let names :: Text -> Either Text [[StyledText]]
+        names line =
+          fmap
+            (\doc -> [link.name | CParagraph (Prose tokens) <- doc.cells, PTokenLink link _ <- tokens])
+            . L.parseOrgDoc
+            $ T.unlines [nilOidOrgDocPrefix, line]
+    names "A *https://x.y* b." `shouldBe` Right [[stext "https://x.y" [Bold]]]
+    names "A *[[https://x.y]]* b." `shouldBe` Right [[stext "https://x.y" [Bold]]]
+
   it "0012-tables-link-pipe" $ do
     let parse :: Text -> Either Text OrgDoc
         parse row = L.parseOrgDoc $ T.unlines [nilOidOrgDocPrefix, row]

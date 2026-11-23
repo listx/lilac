@@ -5998,6 +5998,7 @@ rawLinkParser = do
     urlPrefix
       <$> MP.lookAhead (MP.takeWhile1P Nothing isRawLinkChar) -- (ref:rawLinkParser-lookAhead)
   _ <- MP.takeP Nothing $ length candidate
+  pState <- get
   case N.parseURI candidate of
     Nothing -> fail $ "(raw link) not a valid URI: " <> candidate
     Just uri ->
@@ -6007,7 +6008,7 @@ rawLinkParser = do
             name =
               [ StyledText
                   { body = T.pack candidate,
-                    style = styleMaskFrom []
+                    style = pState.styleMask -- (ref:rawLinkParser-style)
                   }
               ]
           }
@@ -6025,6 +6026,25 @@ rawLinkParser = do
       | otherwise = c : takeBalanced depth cs
     isTrailing :: Char -> Bool
     isTrailing c = isPunctuation c && c `notElem` ['/', ')'] -- (ref:rawLinkParser-isTrailing)
+#+end_src
+
+The text of a raw link has the style that is on where it is
+[[(rawLinkParser-style)]], as the target of a bracket link without a description
+does (see [[f:protocolWebLinkParser]]). Otherwise we would weave ~*https://x.y*~
+as a link that is not bold. See
+[[t:0006-links-raw-style]].
+
+#+name: t:0006-links-raw-style
+#+begin_src haskell
+it "0006-links-raw-style" $ do
+  let names :: Text -> Either Text [[StyledText]]
+      names line =
+        fmap
+          (\doc -> [link.name | CParagraph (Prose tokens) <- doc.cells, PTokenLink link _ <- tokens])
+          . L.parseOrgDoc
+          $ T.unlines [nilOidOrgDocPrefix, line]
+  names "A *https://x.y* b." `shouldBe` Right [[stext "https://x.y" [Bold]]]
+  names "A *[[https://x.y]]* b." `shouldBe` Right [[stext "https://x.y" [Bold]]]
 #+end_src
 
 The tricky part is where the link ends. We look ahead at all of the characters
@@ -19834,6 +19854,7 @@ Below are all of the individual test cases.
 <<t:0006-links-web-space>>
 <<t:0006-links-web-encode>>
 <<t:0006-links-angle>>
+<<t:0006-links-raw-style>>
 <<t:0012-tables-link-pipe>>
 <<t:0006-links-web-escaped-bracket>>
 <<t:0006-links-web-invalid>>

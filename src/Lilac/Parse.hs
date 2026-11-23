@@ -1672,6 +1672,7 @@ rawLinkParser = do
     urlPrefix
       <$> MP.lookAhead (MP.takeWhile1P Nothing isRawLinkChar) --
   _ <- MP.takeP Nothing $ length candidate
+  pState <- get
   case N.parseURI candidate of
     Nothing -> fail $ "(raw link) not a valid URI: " <> candidate
     Just uri ->
@@ -1681,7 +1682,7 @@ rawLinkParser = do
             name =
               [ StyledText
                   { body = T.pack candidate,
-                    style = styleMaskFrom []
+                    style = pState.styleMask --
                   }
               ]
           }
