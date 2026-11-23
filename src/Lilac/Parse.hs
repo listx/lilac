@@ -500,7 +500,7 @@ docMetaEntryParser = do
             "#+print_glossary:"
           ]
     avoidParsingLilacExtensions :: OrgParser ()
-    avoidParsingLilacExtensions = MP.notFollowedBy $ string "#+lilac_"
+    avoidParsingLilacExtensions = MP.notFollowedBy $ string' "#+lilac_"
 
 keywordSeparatorParser :: String -> OrgParser ()
 keywordSeparatorParser label = do
@@ -622,34 +622,60 @@ lilacExtensionsParser :: OrgParser ()
 lilacExtensionsParser =
   MP.choice
     [ maxHeadingLevelParser,
-      maxListLevelParser
+      maxListLevelParser,
+      failIfUnknownLilacExtension --
     ]
+
+failIfUnknownLilacExtension :: OrgParser ()
+failIfUnknownLilacExtension = do
+  name <-
+    MP.try . MP.lookAhead $ do
+      _ <- string' "#+lilac_"
+      MP.takeWhileP (Just "Lilac extension letter") (\c -> isAsciiLower c || isAsciiUpper c)
+  when (T.toLower name `notElem` ["maxheadinglevel", "maxlistlevel"]) $ do
+    _ <- string' "#+lilac_"
+    fail
+      $ "Lilac has no extension named "
+      <> show ("lilac_" <> name)
+      <> "; the extensions are \"lilac_maxHeadingLevel\" and \"lilac_maxListLevel\""
+  fail "a known Lilac extension that the other parsers could not read"
 
 maxHeadingLevelParser :: OrgParser ()
 maxHeadingLevelParser = do
   pState <- get
-  _ <- string $ "#+lilac_maxHeadingLevel: "
+  _ <- string' "#+lilac_maxHeadingLevel: "
   _ <- many $ char ' '
-  val <- signedIntParser
+  val <- signedIntParser "lilac_maxHeadingLevel"
   let opc = pState.orgParserConf {maxHeadingLevel = val}
   put pState {orgParserConf = opc}
 
 maxListLevelParser :: OrgParser ()
 maxListLevelParser = do
   pState <- get
-  _ <- string $ "#+lilac_maxListLevel: "
+  _ <- string' "#+lilac_maxListLevel: "
   _ <- many $ char ' '
-  val <- signedIntParser
+  val <- signedIntParser "lilac_maxListLevel"
   let opc = pState.orgParserConf {maxListLevel = val}
   put pState {orgParserConf = opc}
 
-signedIntParser :: OrgParser Int
-signedIntParser = L.signed parserBetweenSignAndNumber number
-  where
-    number :: OrgParser Int
-    number = L.lexeme skipNewlinesAndComments $ L.decimal
-    parserBetweenSignAndNumber :: OrgParser ()
-    parserBetweenSignAndNumber = pure ()
+signedIntParser :: Text -> OrgParser Int
+signedIntParser key = do
+  o <- MP.getOffset
+  sign <- MP.option "" $ string "-" <|> ("" <$ string "+")
+  digits <- MP.takeWhileP (Just "digit") isDigit
+  spacesToEndOfLine
+  atEndOfLine <- MP.option False $ True <$ MP.lookAhead (char '\n') --
+  case readMaybe . T.unpack $ sign <> digits of
+    Just val
+      | atEndOfLine,
+        T.length digits <= 9 -> --
+          val <$ skipNewlinesAndComments
+    _ -> do
+      MP.setOffset o
+      fail
+        $ "only a whole number of at most 9 digits, such as 5, 0, or -1, can come after \"#+"
+        <> T.unpack key
+        <> ":\""
 
 cellParser :: OrgParser Cell
 cellParser = do

@@ -1097,6 +1097,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:failIfHeaderArgs>>
 <<f:docMetaParser>>
 <<f:lilacExtensionsParser>>
+<<f:failIfUnknownLilacExtension>>
 <<f:maxHeadingLevelParser>>
 <<f:maxListLevelParser>>
 <<f:signedIntParser>>
@@ -1528,7 +1529,7 @@ docMetaEntryParser = do
             "#+print_glossary:"
           ]
     avoidParsingLilacExtensions :: OrgParser ()
-    avoidParsingLilacExtensions = MP.notFollowedBy $ string "#+lilac_"
+    avoidParsingLilacExtensions = MP.notFollowedBy $ string' "#+lilac_"
 #+end_src
 
 A keyword is followed by ~:~ and a space, in this document's metadata and in that
@@ -2061,8 +2062,86 @@ lilacExtensionsParser :: OrgParser ()
 lilacExtensionsParser =
   MP.choice
     [ maxHeadingLevelParser,
-      maxListLevelParser
+      maxListLevelParser,
+      failIfUnknownLilacExtension -- (ref:f:lilacExtensionsParser-unknown)
     ]
+#+end_src
+
+As for other keywords, the names of the extensions can be written in any case
+(see [[id:c1f59d0a-67f5-4891-ab47-7939007313b1][Keywords are case-insensitive]]). If we matched them exactly,
+[[f:docMetaEntryParser]] would take ~#+LILAC_MAXHEADINGLEVEL: 5~ as a key that
+Lilac has no use for. The document would then keep the default of 3 levels
+without a word. ~#+lilac_maxheadinglevel: 5~ would be left for the cells, and fail
+with an error about a keyword that has no table or block after it.
+
+An extension that Lilac doesn't know, such as ~#+lilac_maxDepth: 5~, would fail
+in the same way. So [[f:failIfUnknownLilacExtension]] fails for it at the name of
+the extension, and says which ones Lilac knows
+[[(f:lilacExtensionsParser-unknown)]]. It leaves
+alone a line with the name of a known extension that the other two parsers
+could not read, such as one without a space after the ~:~, so that the error of
+[[f:metaEntryParser]] says what is wrong with it. See
+[[t:0004-headings-extension-spelling]].
+
+#+name: f:failIfUnknownLilacExtension
+#+begin_src haskell
+failIfUnknownLilacExtension :: OrgParser ()
+failIfUnknownLilacExtension = do
+  name <-
+    MP.try . MP.lookAhead $ do
+      _ <- string' "#+lilac_"
+      MP.takeWhileP (Just "Lilac extension letter") (\c -> isAsciiLower c || isAsciiUpper c)
+  when (T.toLower name `notElem` ["maxheadinglevel", "maxlistlevel"]) $ do
+    _ <- string' "#+lilac_"
+    fail
+      $ "Lilac has no extension named "
+      <> show ("lilac_" <> name)
+      <> "; the extensions are \"lilac_maxHeadingLevel\" and \"lilac_maxListLevel\""
+  fail "a known Lilac extension that the other parsers could not read"
+#+end_src
+
+#+name: t:0004-headings-extension-spelling
+#+begin_src haskell
+it "0004-headings-extension-spelling" $ do
+  let parse :: [Text] -> Either Text OrgDoc
+      parse ls =
+        L.parseOrgDoc
+          . (nilOidOrgDocPrefix <>)
+          $ T.unlines (["#+title: t"] <> ls <> ["", "* a", "", "** b", "", "*** c", "", "**** d"])
+      failsWith :: Text -> Either Text b -> Bool
+      failsWith msg = either (T.isInfixOf msg) (const False)
+      wholeNumber :: Text
+      wholeNumber = "only a whole number of at most 9 digits, such as 5, 0, or -1, can come after \"#+lilac_maxHeadingLevel:\""
+  forM_
+    [ "#+lilac_maxHeadingLevel: 4",
+      "#+LILAC_MAXHEADINGLEVEL: 4",
+      "#+lilac_maxheadinglevel: 4",
+      "#+lilac_maxHeadingLevel: +4 \t",
+      "#+lilac_maxHeadingLevel: 000000004"
+    ]
+    $ \line -> parse [line] `shouldSatisfy` isRight
+  parse ["#+LILAC_MAXHEADINGLEVEL: 3"]
+    `shouldSatisfy` failsWith "found 4 asterisks for this heading, but lilac_maxHeadingLevel = 3"
+  forM_
+    [ "#+lilac_maxHeadingLevel: 4.0",
+      "#+lilac_maxHeadingLevel: 4 # four",
+      "#+lilac_maxHeadingLevel: four",
+      "#+lilac_maxHeadingLevel: -",
+      "#+lilac_maxHeadingLevel: 18446744073709551615"
+    ]
+    $ \line -> parse [line] `shouldSatisfy` failsWith wholeNumber
+  parse ["#+lilac_maxDepth: 4"]
+    `shouldBe` Left
+      ( T.unlines
+          [ "6:9:",
+            "  |",
+            "6 | #+lilac_maxDepth: 4",
+            "  |         ^",
+            "Lilac has no extension named \"lilac_maxDepth\"; the extensions are \"lilac_maxHeadingLevel\" and \"lilac_maxListLevel\""
+          ]
+      )
+  parse ["#+lilac_maxHeadingLevel:4"]
+    `shouldSatisfy` failsWith "a keyword line needs a space after its \":\""
 #+end_src
 
 The [[f:maxHeadingLevelParser]] resembles the [[f:docMetaEntryParser]], but the main
@@ -2074,28 +2153,44 @@ Instead it just modifies the ~pState~.
 maxHeadingLevelParser :: OrgParser ()
 maxHeadingLevelParser = do
   pState <- get
-  _ <- string $ "#+lilac_maxHeadingLevel: "
+  _ <- string' "#+lilac_maxHeadingLevel: "
   _ <- many $ char ' '
-  val <- signedIntParser
+  val <- signedIntParser "lilac_maxHeadingLevel"
   let opc = pState.orgParserConf {maxHeadingLevel = val}
   put pState {orgParserConf = opc}
 #+end_src
 
-The [[f:signedIntParser]] knows how to parse a signed integer. The
-~parserBetweenSignAndNumber~ is the parser for parsing the area between the sign
-(~-~) and the number. Here we define it as ~pure ()~ meaning that nothing is
-allowed. The usual use case here is to use a whitespace parser, so as to allow a
-space between the sign and number, but we don't do this here for simplicity.
+The [[f:signedIntParser]] reads the value of an extension: a whole number, with
+an optional sign right before it, and nothing but spaces after it on the line
+[[(f:signedIntParser-end-of-line)]]. If it stopped after the digits, it would leave
+the rest of the line for the cells. Then ~3.0~ would set the level to 3, and we
+would weave ~.0~ as a paragraph at the top of the page. Spaces after the number
+would fail with ~invalid indentation~. We read at most 9 digits
+[[(f:signedIntParser-digits)]], because a larger number has no use here. Also,
+~L.decimal~ wraps a number that is too large for an ~Int~ around to another one.
+For example, ~18446744073709551615~ would be ~-1~, and prohibit headings. See
+[[t:0004-headings-extension-spelling]].
 
 #+name: f:signedIntParser
 #+begin_src haskell
-signedIntParser :: OrgParser Int
-signedIntParser = L.signed parserBetweenSignAndNumber number
-  where
-    number :: OrgParser Int
-    number = L.lexeme skipNewlinesAndComments $ L.decimal
-    parserBetweenSignAndNumber :: OrgParser ()
-    parserBetweenSignAndNumber = pure ()
+signedIntParser :: Text -> OrgParser Int
+signedIntParser key = do
+  o <- MP.getOffset
+  sign <- MP.option "" $ string "-" <|> ("" <$ string "+")
+  digits <- MP.takeWhileP (Just "digit") isDigit
+  spacesToEndOfLine
+  atEndOfLine <- MP.option False $ True <$ MP.lookAhead (char '\n') -- (ref:f:signedIntParser-end-of-line)
+  case readMaybe . T.unpack $ sign <> digits of
+    Just val
+      | atEndOfLine,
+        T.length digits <= 9 -> -- (ref:f:signedIntParser-digits)
+          val <$ skipNewlinesAndComments
+    _ -> do
+      MP.setOffset o
+      fail
+        $ "only a whole number of at most 9 digits, such as 5, 0, or -1, can come after \"#+"
+        <> T.unpack key
+        <> ":\""
 #+end_src
 
 [[f:maxListLevelParser]] closely resembles [[f:maxHeadingLevelParser]], and similarly
@@ -2106,9 +2201,9 @@ updates the ~orgParserConf~ field of the parser state ([[data:OrgParserState]]).
 maxListLevelParser :: OrgParser ()
 maxListLevelParser = do
   pState <- get
-  _ <- string $ "#+lilac_maxListLevel: "
+  _ <- string' "#+lilac_maxListLevel: "
   _ <- many $ char ' '
-  val <- signedIntParser
+  val <- signedIntParser "lilac_maxListLevel"
   let opc = pState.orgParserConf {maxListLevel = val}
   put pState {orgParserConf = opc}
 #+end_src
@@ -19345,6 +19440,7 @@ Below are all of the individual test cases.
 <<t:0004-headings>>
 <<t:0004-headings-20>>
 <<t:0004-headings-extension-before-title>>
+<<t:0004-headings-extension-spelling>>
 <<t:0004-headings-unlimited>>
 <<t:0004-headings-limited>>
 <<t:0004-headings-prohibited>>

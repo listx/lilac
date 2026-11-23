@@ -443,6 +443,47 @@ spec = do
         orgParserConf = L.defaultOrgParserConf {maxHeadingLevel = 4}
       }
 
+  it "0004-headings-extension-spelling" $ do
+    let parse :: [Text] -> Either Text OrgDoc
+        parse ls =
+          L.parseOrgDoc
+            . (nilOidOrgDocPrefix <>)
+            $ T.unlines (["#+title: t"] <> ls <> ["", "* a", "", "** b", "", "*** c", "", "**** d"])
+        failsWith :: Text -> Either Text b -> Bool
+        failsWith msg = either (T.isInfixOf msg) (const False)
+        wholeNumber :: Text
+        wholeNumber = "only a whole number of at most 9 digits, such as 5, 0, or -1, can come after \"#+lilac_maxHeadingLevel:\""
+    forM_
+      [ "#+lilac_maxHeadingLevel: 4",
+        "#+LILAC_MAXHEADINGLEVEL: 4",
+        "#+lilac_maxheadinglevel: 4",
+        "#+lilac_maxHeadingLevel: +4 \t",
+        "#+lilac_maxHeadingLevel: 000000004"
+      ]
+      $ \line -> parse [line] `shouldSatisfy` isRight
+    parse ["#+LILAC_MAXHEADINGLEVEL: 3"]
+      `shouldSatisfy` failsWith "found 4 asterisks for this heading, but lilac_maxHeadingLevel = 3"
+    forM_
+      [ "#+lilac_maxHeadingLevel: 4.0",
+        "#+lilac_maxHeadingLevel: 4 # four",
+        "#+lilac_maxHeadingLevel: four",
+        "#+lilac_maxHeadingLevel: -",
+        "#+lilac_maxHeadingLevel: 18446744073709551615"
+      ]
+      $ \line -> parse [line] `shouldSatisfy` failsWith wholeNumber
+    parse ["#+lilac_maxDepth: 4"]
+      `shouldBe` Left
+        ( T.unlines
+            [ "6:9:",
+              "  |",
+              "6 | #+lilac_maxDepth: 4",
+              "  |         ^",
+              "Lilac has no extension named \"lilac_maxDepth\"; the extensions are \"lilac_maxHeadingLevel\" and \"lilac_maxListLevel\""
+            ]
+        )
+    parse ["#+lilac_maxHeadingLevel:4"]
+      `shouldSatisfy` failsWith "a keyword line needs a space after its \":\""
+
   shouldParseWithState
     "0004-headings-unlimited"
     ( nilOrgDoc
