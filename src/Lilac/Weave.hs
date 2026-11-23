@@ -198,7 +198,7 @@ import Lilac.Types
     getSectionNumber,
     getTangled,
     getTangledBlocks,
-    isTextAlignMarker,
+    isTableCookie,
     markingChars,
     markingCharsInvisible,
     ptext,
@@ -1479,7 +1479,7 @@ getWovenRows table =
   filter isWoven [1 .. getMaxRow table]
   where
     isWoven row =
-      notElem row invisibleRows && not (rowHasTextAlignMarkers row)
+      notElem row invisibleRows && not (rowHasCookies row)
     invisibleRows =
       [ row
       | tableCell@((row, _col), _) <- getFirstColumnCells table,
@@ -1488,8 +1488,8 @@ getWovenRows table =
                  && not (tableCellLacks markingCharsInvisible tableCell)
              )
       ]
-    rowHasTextAlignMarkers row =
-      any (isJust . isTextAlignMarker) $ getTableCellsFromRow table row
+    rowHasCookies row =
+      any isTableCookie $ getTableCellsFromRow table row
 
 splitTableHead :: Table -> [Int] -> ([Int], [Int])
 splitTableHead table rows

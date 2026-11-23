@@ -930,6 +930,7 @@ import Lilac.Types
     defaultOrgParserConf,
     defaultOrgParserState,
     fromText,
+    isTableCookie,
     isTextAlignMarker,
     markingChars,
     nilOid,
@@ -1229,6 +1230,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:tableLineParser>>
 <<f:tableHorizontalLine>>
 <<f:tableRowParser>>
+<<f:failIfCookiesAmongText>>
 <<f:tableCellParser>>
 <<f:textAlignMarkerParser>>
 <<f:getTextAlign>>
@@ -18295,9 +18297,11 @@ table.
 #+begin_src haskell
 tableRowParser :: OrgParser [Prose]
 tableRowParser = do
+  rowOffset <- MP.getOffset
   _ <- char '|'
   _ <- onlySpaces
   tableCells <- MP.some $ emptyTableCellParser <|> tableCellParser
+  failIfCookiesAmongText rowOffset tableCells -- (ref:f:tableRowParser-failIfCookiesAmongText)
   _ <- char '\n'
   pState <- get
   _ <-
@@ -18318,6 +18322,54 @@ table cell (because [[f:proseParser]] requires non-empty text). We need this in
 order to parse (essentially skip over) empty table cells, while still recording
 their existence. See how empty table cells are parsed in
 [[t:0012-tables-and-prose]].
+
+Orgmode only reads the cookies of a row that has nothing else but empty cells,
+such as ~| <l> | <r10> | |~, and leaves that row out of what it exports. A cookie
+in a row with other text, such as ~| <r> | hello |~, is just text there, and the
+row is exported. Lilac reads a cookie into a special value (see
+[[f:textAlignMarkerParser]]). So without a check, we would leave out such a row,
+with its text, and align the column of the cookie, without a word. So [[f:failIfCookiesAmongText]]
+fails for it [[(f:tableRowParser-failIfCookiesAmongText)]]. The first cell can also
+hold a marking character, such as the ~/~ of a row of column groups, which
+Orgmode leaves out too. See [[ti:0012-tables-cookie-among-text]].
+
+#+name: f:failIfCookiesAmongText
+#+begin_src haskell
+failIfCookiesAmongText :: Int -> [Prose] -> OrgParser ()
+failIfCookiesAmongText rowOffset tableCells =
+  case tableCells of
+    (firstCell : cells)
+      | any isTableCookie tableCells,
+        not (isCookieOrEmpty firstCell || isMarkingChar firstCell)
+          || not (all isCookieOrEmpty cells) -> do
+          MP.setOffset rowOffset
+          fail
+            "a row with a cookie, such as \"<r>\" or \"<10>\", can only have other cookies and empty cells, as in Orgmode"
+    _ -> pure ()
+  where
+    isCookieOrEmpty :: Prose -> Bool
+    isCookieOrEmpty prose = null prose.unProse || isTableCookie prose
+    isMarkingChar :: Prose -> Bool
+    isMarkingChar prose = case prose.unProse of
+      [PTokenStyledText styledText] ->
+        styledText.body `elem` map T.singleton markingChars
+      _ -> False
+#+end_src
+
+#+name: ti:0012-tables-cookie-among-text
+#+header: :tangle test/Lilac/ParseSpec/0012-tables-cookie-among-text
+#+begin_src org
+| a   | b     |
+| <r> | hello |
+#+end_src
+
+#+name: t:0012-tables-cookie-among-text
+#+begin_src haskell
+shouldFailWithMessage
+  "0012-tables-cookie-among-text"
+  "a row with a cookie, such as \"<r>\" or \"<10>\", can only have other cookies and empty cells, as in Orgmode"
+  16
+#+end_src
 
 The [[f:tableCellParser]] parses prose text inside a single row and column
 combination --- which we call a /table cell/. The main idea is that we parse each
@@ -18515,7 +18567,10 @@ syntax like
 
 where the left, center, or right alignment is denoted by ~<l>~, ~<c>~, or ~<r>~,
 respectively. You can also put a number after the letter, like ~<l20>~ to say that
-Orgmode should only show 20 characters of width in Emacs.
+Orgmode should only show 20 characters of width in Emacs, or only a number, like
+~<20>~, to set the width without the alignment. We call each of these a /cookie/.
+As in Orgmode, we never weave a row with a cookie in it, and such a row can
+only have cookies and empty cells (see [[f:failIfCookiesAmongText]]).
 
 [[data:TextAlign]] encodes the 3 alignment possibilities.
 
@@ -18533,19 +18588,24 @@ data TextAlign
 We detect the alignment markers similar to [[f:tableLineParser]]; once we parse the
 markers, we return a special ~Prose~ string which can only be created by us (by
 having a ~\NUL~ byte in it [[(f:textAlignMarkerParser-nul-byte)]], just like for
-[[f:tableHorizontalLine]]).
+[[f:tableHorizontalLine]]). A cookie without a letter, such as ~<20>~, gives the
+same string without the letter. It needs a number
+[[(f:textAlignMarkerParser-width)]], because ~<>~ marks a column group instead (see
+[[id:6c10afe2-2714-4e85-9121-e96a36d27ba4][Tables]] in the weaver). If we only read cookies with a letter, we would weave a
+row of cookies such as ~<20>~ as text.
 
 #+name: f:textAlignMarkerParser
 #+begin_src haskell
 textAlignMarkerParser :: OrgParser Prose
 textAlignMarkerParser = do
-  let textAlignMarker :: OrgParser Char
+  let textAlignMarker :: OrgParser Text
       textAlignMarker = do
         _ <- char '<'
-        side <- MP.satisfy (`elem` ['c', 'l', 'r'])
-        _ <- MP.takeWhileP (Just "charWidth") isDigitChar
+        side <- MP.optional $ MP.satisfy (`elem` ['c', 'l', 'r'])
+        width <- MP.takeWhileP (Just "charWidth") isDigitChar
+        when (isNothing side && T.null width) $ fail "not a cookie" -- (ref:f:textAlignMarkerParser-width)
         _ <- char '>'
-        pure side
+        pure $ maybe "" T.singleton side
       tableCellBoundary = do
         _ <- onlySpaces
         _ <- char '|'
@@ -18556,7 +18616,7 @@ textAlignMarkerParser = do
     $ Prose
       [ PTokenStyledText
           StyledText
-            { body = "text-align-" <> T.singleton side <> "\NUL", -- (ref:f:textAlignMarkerParser-nul-byte)
+            { body = "text-align-" <> side <> "\NUL", -- (ref:f:textAlignMarkerParser-nul-byte)
               style = styleMaskFrom []
             }
       ]
@@ -18594,6 +18654,19 @@ isTextAlignMarker tableCell = f tableCell.unProse
             "text-align-r\NUL" -> Just TextAlignRight
             _ -> Nothing
       | otherwise = Nothing
+#+end_src
+
+[[f:isTableCookie]] checks if a ~Prose~ value is any cookie, with or without an
+alignment.
+
+#+name: f:isTableCookie
+#+begin_src haskell
+isTableCookie :: Prose -> Bool
+isTableCookie tableCell
+  | [PTokenStyledText styledText] <- tableCell.unProse =
+      T.isPrefixOf "text-align-" styledText.body
+        && T.isSuffixOf "\NUL" styledText.body
+  | otherwise = False
 #+end_src
 
 ** Numeric table cells
@@ -20326,6 +20399,7 @@ Below are all of the individual test cases.
 <<t:0012-tables-and-prose>>
 <<t:0012-table-on-list-head-line>>
 <<t:0012-tables-caption-error>>
+<<t:0012-tables-cookie-among-text>>
 <<t:0012-tables-inside-lists>>
 <<t:0012-non-marking-char>>
 <<t:0012-text-alignment-marker>>

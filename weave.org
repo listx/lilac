@@ -247,7 +247,7 @@ import Lilac.Types
     getSectionNumber,
     getTangled,
     getTangledBlocks,
-    isTextAlignMarker,
+    isTableCookie,
     markingChars,
     markingCharsInvisible,
     ptext,
@@ -5424,10 +5424,11 @@ top row (with 1-based indexing) down to the bottommost one, which we find with
 [[f:getMaxRow]]. It leaves out the rows that are never shown to the reader: rows
 of column groups, whose first cell is a ~/~ [[(f:getWovenRows-slash)]], rows with
 one of the other marking characters of [[id:3b072b1b-c63e-4fca-ab56-9388d11aa3c0::f:markingCharsInvisible][f:markingCharsInvisible]] in a column of
-marking characters (see [[f:hasMarkingColumn]]), and rows of text alignment
-markers (such as ~<l>~), which only hold settings. As in Orgmode, we weave a row
-that starts with a ~_~ or a ~$~ in a table without a column of marking
-characters, where these are just text.
+marking characters (see [[f:hasMarkingColumn]]), and rows of cookies (such as
+~<l>~ or ~<10>~), which only hold settings. [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfCookiesAmongText][f:failIfCookiesAmongText]] makes sure
+that such a row has nothing else in it. As in Orgmode, we weave a row that
+starts with a ~_~ or a ~$~ in a table without a column of marking characters,
+where these are just text.
 
 #+name: f:getWovenRows
 #+begin_src haskell
@@ -5436,7 +5437,7 @@ getWovenRows table =
   filter isWoven [1 .. getMaxRow table]
   where
     isWoven row =
-      notElem row invisibleRows && not (rowHasTextAlignMarkers row)
+      notElem row invisibleRows && not (rowHasCookies row)
     invisibleRows =
       [ row
       | tableCell@((row, _col), _) <- getFirstColumnCells table,
@@ -5445,8 +5446,27 @@ getWovenRows table =
                  && not (tableCellLacks markingCharsInvisible tableCell)
              )
       ]
-    rowHasTextAlignMarkers row =
-      any (isJust . isTextAlignMarker) $ getTableCellsFromRow table row
+    rowHasCookies row =
+      any isTableCookie $ getTableCellsFromRow table row
+#+end_src
+
+[[t:0300-weave-table-width-cookies]] checks that a row of cookies without an
+alignment is left out too.
+
+#+name: ti:0300-weave-table-width-cookies
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-table-width-cookies
+#+begin_src org
+| a    | b   |
+| <10> | <r> |
+| x    | y   |
+#+end_src
+
+#+name: t:0300-weave-table-width-cookies
+#+begin_src haskell
+weaveExpect
+  "0300-weave-table-width-cookies"
+  [ "<tbody><tr class=\"table-body-row\"><td>a</td><td class=\"table-cell-text-align-right\">b</td></tr><tr class=\"table-body-row\"><td>x</td>"
+  ]
 #+end_src
 
 [[f:splitTableHead]] then splits these rows into the head and the body. A
@@ -9416,6 +9436,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-table-text-align-marking-column>>
 <<t:0300-weave-table-marking-chars-as-text>>
 <<t:0300-weave-table-colgroups>>
+<<t:0300-weave-table-width-cookies>>
 <<t:0300-weave-table-leading-line>>
 <<t:0300-weave-table-no-head>>
 <<t:0300-weave-table-two-head-rows>>

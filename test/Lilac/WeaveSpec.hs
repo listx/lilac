@@ -243,6 +243,11 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-table-width-cookies"
+    [ "<tbody><tr class=\"table-body-row\"><td>a</td><td class=\"table-cell-text-align-right\">b</td></tr><tr class=\"table-body-row\"><td>x</td>"
+    ]
+
+  weaveExpect
     "0300-weave-table-leading-line"
     [ "<thead><tr><th>A</th><th>B</th></tr></thead>",
       "<tr class=\"table-body-row\"><td>x</td><td>y</td></tr>"

@@ -68,6 +68,7 @@ module Lilac.Types
     getSectionNumber,
     getTangled,
     getTangledBlocks,
+    isTableCookie,
     isTextAlignMarker,
     markingChars,
     markingCharsInvisible,
@@ -158,6 +159,7 @@ import Relude
     zip,
     (!!?),
     ($),
+    (&&),
     (-),
     (.),
     (/=),
@@ -642,6 +644,13 @@ isTextAlignMarker tableCell = f tableCell.unProse
             "text-align-r\NUL" -> Just TextAlignRight
             _ -> Nothing
       | otherwise = Nothing
+
+isTableCookie :: Prose -> Bool
+isTableCookie tableCell
+  | [PTokenStyledText styledText] <- tableCell.unProse =
+      T.isPrefixOf "text-align-" styledText.body
+        && T.isSuffixOf "\NUL" styledText.body
+  | otherwise = False
 
 instance Show StyleMask where
   show (StyleMask a) = "styleMaskFrom " <> x

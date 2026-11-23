@@ -3589,6 +3589,11 @@ spec = do
       result `shouldSatisfy` either (T.isPrefixOf "5:15:") (const False)
       result `shouldSatisfy` either (T.isInfixOf "this \"*\" turns on a style") (const False)
 
+  shouldFailWithMessage
+    "0012-tables-cookie-among-text"
+    "a row with a cookie, such as \"<r>\" or \"<10>\", can only have other cookies and empty cells, as in Orgmode"
+    16
+
   shouldParseWithState
     "0012-tables-inside-lists"
     ( nilOrgDoc

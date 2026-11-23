@@ -191,6 +191,7 @@ import Lilac.Types
     defaultOrgParserConf,
     defaultOrgParserState,
     fromText,
+    isTableCookie,
     isTextAlignMarker,
     markingChars,
     nilOid,
@@ -3377,9 +3378,11 @@ tableHorizontalLine =
 
 tableRowParser :: OrgParser [Prose]
 tableRowParser = do
+  rowOffset <- MP.getOffset
   _ <- char '|'
   _ <- onlySpaces
   tableCells <- MP.some $ emptyTableCellParser <|> tableCellParser
+  failIfCookiesAmongText rowOffset tableCells --
   _ <- char '\n'
   pState <- get
   _ <-
@@ -3393,6 +3396,26 @@ tableRowParser = do
       _ <- char '|'
       _ <- MP.optional onlySpaces
       pure $ Prose []
+
+failIfCookiesAmongText :: Int -> [Prose] -> OrgParser ()
+failIfCookiesAmongText rowOffset tableCells =
+  case tableCells of
+    (firstCell : cells)
+      | any isTableCookie tableCells,
+        not (isCookieOrEmpty firstCell || isMarkingChar firstCell)
+          || not (all isCookieOrEmpty cells) -> do
+          MP.setOffset rowOffset
+          fail
+            "a row with a cookie, such as \"<r>\" or \"<10>\", can only have other cookies and empty cells, as in Orgmode"
+    _ -> pure ()
+  where
+    isCookieOrEmpty :: Prose -> Bool
+    isCookieOrEmpty prose = null prose.unProse || isTableCookie prose
+    isMarkingChar :: Prose -> Bool
+    isMarkingChar prose = case prose.unProse of
+      [PTokenStyledText styledText] ->
+        styledText.body `elem` map T.singleton markingChars
+      _ -> False
 
 tableCellParser :: OrgParser Prose
 tableCellParser = do
@@ -3430,13 +3453,14 @@ tableCellParser = do
 
 textAlignMarkerParser :: OrgParser Prose
 textAlignMarkerParser = do
-  let textAlignMarker :: OrgParser Char
+  let textAlignMarker :: OrgParser Text
       textAlignMarker = do
         _ <- char '<'
-        side <- MP.satisfy (`elem` ['c', 'l', 'r'])
-        _ <- MP.takeWhileP (Just "charWidth") isDigitChar
+        side <- MP.optional $ MP.satisfy (`elem` ['c', 'l', 'r'])
+        width <- MP.takeWhileP (Just "charWidth") isDigitChar
+        when (isNothing side && T.null width) $ fail "not a cookie" --
         _ <- char '>'
-        pure side
+        pure $ maybe "" T.singleton side
       tableCellBoundary = do
         _ <- onlySpaces
         _ <- char '|'
@@ -3447,7 +3471,7 @@ textAlignMarkerParser = do
     $ Prose
       [ PTokenStyledText
           StyledText
-            { body = "text-align-" <> T.singleton side <> "\NUL", --
+            { body = "text-align-" <> side <> "\NUL", --
               style = styleMaskFrom []
             }
       ]
