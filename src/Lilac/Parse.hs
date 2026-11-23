@@ -1083,13 +1083,19 @@ escapedSymbolParser styleMask = do
           pure $ T.singleton c,
         string "n",
         string "vert{}",
-        failForMathInProse --
+        failForMathInProse, --
+        failForUnknownEscape --
       ]
   pure $ case s of
     "vert{}" -> "|"
     "n" -> "\n"
     _ -> s
   where
+    failForUnknownEscape :: OrgParser Text
+    failForUnknownEscape =
+      fail
+        $ "a backslash can only come before one of *, /, _, =, ~, or \\ (to write that character),"
+        <> " \"n\" (to write a newline), or \"vert{}\" (to write a \"|\")"
     failForMathInProse :: OrgParser Text
     failForMathInProse = do
       o <- MP.getOffset

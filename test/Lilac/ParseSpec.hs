@@ -767,6 +767,11 @@ spec = do
       ]
       []
 
+  shouldFailWithMessage
+    "0005-styled-strings-unknown-escape"
+    "a backslash can only come before one of *, /, _, =, ~, or \\ (to write that character), \"n\" (to write a newline), or \"vert{}\" (to write a \"|\")"
+    7
+
   shouldParseWith
     "0005-styled-strings-empty-pair"
     $ nilOrgDoc

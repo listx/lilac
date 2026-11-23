@@ -3251,13 +3251,19 @@ escapedSymbolParser styleMask = do
           pure $ T.singleton c,
         string "n",
         string "vert{}",
-        failForMathInProse -- (ref:f:escapedSymbolParser-math)
+        failForMathInProse, -- (ref:f:escapedSymbolParser-math)
+        failForUnknownEscape -- (ref:f:escapedSymbolParser-unknown)
       ]
   pure $ case s of
     "vert{}" -> "|"
     "n" -> "\n"
     _ -> s
   where
+    failForUnknownEscape :: OrgParser Text
+    failForUnknownEscape =
+      fail
+        $ "a backslash can only come before one of *, /, _, =, ~, or \\ (to write that character),"
+        <> " \"n\" (to write a newline), or \"vert{}\" (to write a \"|\")"
     failForMathInProse :: OrgParser Text
     failForMathInProse = do
       o <- MP.getOffset
@@ -3298,6 +3304,31 @@ over theirs. At the backslash itself, our error would lose to theirs, because it
 would be further back. Other environments can go inside ~\begin{equation}~ or
 ~\[ ... \]~, where Lilac passes everything on to MathJax as it is. See
 [[ti:0010-latex-environment-in-prose]].
+
+Any other character after a backslash, as in ~\alpha~ (an entity in Orgmode),
+fails [[(f:escapedSymbolParser-unknown)]]. Without our own error, Megaparsec would
+list what the other alternatives expected, which is
+~"begin{", "vert{}", '[', or 'n'~. The style markers are not in that list,
+because we read them with ~MP.satisfy~, which has no label. So the list would
+leave out the escapes that are used the most, and list ~begin{~ and ~[~, which
+are not escapes at all. So we list the escapes instead. This error comes from ~fail~ too,
+and so it takes the place of the others, which fail at the same offset. When
+[[(f:escapedSymbolParser-math)]] reads the start of math, it has consumed input,
+so it is never tried. See [[ti:0005-styled-strings-unknown-escape]].
+
+#+name: ti:0005-styled-strings-unknown-escape
+#+header: :tangle test/Lilac/ParseSpec/0005-styled-strings-unknown-escape
+#+begin_src org
+Write \alpha as a character.
+#+end_src
+
+#+name: t:0005-styled-strings-unknown-escape
+#+begin_src haskell
+shouldFailWithMessage
+  "0005-styled-strings-unknown-escape"
+  "a backslash can only come before one of *, /, _, =, ~, or \\ (to write that character), \"n\" (to write a newline), or \"vert{}\" (to write a \"|\")"
+  7
+#+end_src
 
 #+name: ti:0010-latex-environment-in-prose
 #+header: :tangle test/Lilac/ParseSpec/0010-latex-environment-in-prose
@@ -18059,6 +18090,7 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-complex>>
 <<t:0005-styled-strings-compression>>
 <<t:0005-styled-strings-escape-marker>>
+<<t:0005-styled-strings-unknown-escape>>
 <<t:0005-styled-strings-empty-pair>>
 <<t:0005-styled-strings-unicode-spaces>>
 <<t:0005-styled-strings-tab>>
