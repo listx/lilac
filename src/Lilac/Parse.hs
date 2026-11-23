@@ -1140,6 +1140,8 @@ textParser styleMask
         MP.choice
           [ inlineSourceBlockParser, --
             macroParser, --
+            targetParser, --
+            exportSnippetParser, --
             MP.try $ slashSeparatedWords,
             MP.label "normal characters" normalChars,
             escapedSymbolParser styleMask, --
@@ -1759,6 +1761,41 @@ macroParser = do
   pure text
   where
     isAsciiLetter c = isAsciiLower c || isAsciiUpper c
+
+targetParser :: OrgParser Text
+targetParser = do
+  o <- MP.getOffset
+  text <-
+    MP.hidden . MP.try $ do
+      opening <- string "<<<" <|> string "<<"
+      name <- MP.takeWhile1P Nothing (\c -> c `notElem` ['<', '>', '\n'])
+      _ <- string $ T.replicate (T.length opening) ">"
+      when (T.strip name /= name) $ fail "not a target"
+      pure $ opening <> name <> T.replicate (T.length opening) ">"
+  MP.registerParseError
+    . MP.FancyError o
+    . Set.singleton
+    . MP.ErrorFail
+    $ "targets, such as \"<<here>>\" and \"<<<here>>>\", are not supported;"
+    <> " link to a named cell, or to a heading by its ID, instead"
+  pure text
+
+exportSnippetParser :: OrgParser Text
+exportSnippetParser = do
+  o <- MP.getOffset
+  text <-
+    MP.hidden . MP.try $ do
+      _ <- string "@@"
+      backend <- MP.takeWhile1P Nothing (\c -> isAsciiLower c || isAsciiUpper c || isDigit c || c == '-')
+      _ <- char ':'
+      value <- MP.manyTill (MP.satisfy (/= '\n')) (string "@@")
+      pure $ "@@" <> backend <> ":" <> T.pack value <> "@@"
+  MP.registerParseError
+    . MP.FancyError o
+    . Set.singleton
+    . MP.ErrorFail
+    $ "export snippets, such as \"@@html:<b>@@\", are not supported, because Lilac weaves the text of a document as it is"
+  pure text
 
 mathFragmentInlineParser :: OrgParser Text -> OrgParser MathFragment
 mathFragmentInlineParser spaceConsumer = do

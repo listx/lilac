@@ -1156,6 +1156,8 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:rawLinkParser>>
 <<f:inlineSourceBlockParser>>
 <<f:macroParser>>
+<<f:targetParser>>
+<<f:exportSnippetParser>>
 <<f:mathFragmentInlineParser>>
 <<f:paragraphParser>>
 <<f:failIfUnexpectedNonGlossaryTerm>>
@@ -3275,6 +3277,8 @@ textParser styleMask
         MP.choice
           [ inlineSourceBlockParser, -- (ref:f:textParser-inlineSourceBlockParser)
             macroParser, -- (ref:f:textParser-macroParser)
+            targetParser, -- (ref:f:textParser-targetParser)
+            exportSnippetParser, -- (ref:f:textParser-exportSnippetParser)
             MP.try $ slashSeparatedWords,
             MP.label "normal characters" normalChars,
             escapedSymbolParser styleMask, -- (ref:call-escapedSymbolParser)
@@ -3450,6 +3454,83 @@ it "0005-styled-strings-macro" $ do
     `shouldSatisfy` either (T.isInfixOf "#+macro is not supported, because Lilac doesn't expand macros") (const False)
   forM_ ["Braces {{{ alone }}} and {x}.", "The ~{{{title}}}~ macro."] $ \line ->
     parse [line] `shouldSatisfy` isRight
+#+end_src
+
+Orgmode has two more kinds of inline syntax that it doesn't export as text.
+Without a check, Lilac would weave them as text without a word:
+
+  - A [[https://orgmode.org/manual/Internal-Links.html][target]], such as ~<<here>>~, is an invisible anchor that a link such as
+    ~[[here]]~ jumps to, and a [[https://orgmode.org/manual/Radio-Targets.html][radio target]], such as ~<<<here>>>~, also turns
+    every ~here~ in the document into such a link. Lilac links to named cells and
+    to headings by their IDs instead (see the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]]). So a link to a
+    target would fail as a broken link, which doesn't say why.
+
+  - An [[https://orgmode.org/manual/Quoting-HTML-tags.html][export snippet]], such as ~@@html:<b>@@~, puts its text into the output of
+    one backend only, as it is, so ~@@html:<b>@@~ is HTML, and ~@@latex:\\ @@~ is
+    left out of HTML.
+
+[[f:targetParser]] [[(f:textParser-targetParser)]] and [[f:exportSnippetParser]]
+[[(f:textParser-exportSnippetParser)]] report an error for each, in the same way as
+[[f:inlineSourceBlockParser]]. A target has no ~<~, ~>~, or newline in it, and no
+space at its start or end, as in Orgmode, so ~a << b >> c~ is text. See
+[[t:0005-styled-strings-targets-and-snippets]].
+
+#+name: f:targetParser
+#+header: :noweb off
+#+begin_src haskell
+targetParser :: OrgParser Text
+targetParser = do
+  o <- MP.getOffset
+  text <-
+    MP.hidden . MP.try $ do
+      opening <- string "<<<" <|> string "<<"
+      name <- MP.takeWhile1P Nothing (\c -> c `notElem` ['<', '>', '\n'])
+      _ <- string $ T.replicate (T.length opening) ">"
+      when (T.strip name /= name) $ fail "not a target"
+      pure $ opening <> name <> T.replicate (T.length opening) ">"
+  MP.registerParseError
+    . MP.FancyError o
+    . Set.singleton
+    . MP.ErrorFail
+    $ "targets, such as \"<<here>>\" and \"<<<here>>>\", are not supported;"
+    <> " link to a named cell, or to a heading by its ID, instead"
+  pure text
+#+end_src
+
+#+name: f:exportSnippetParser
+#+begin_src haskell
+exportSnippetParser :: OrgParser Text
+exportSnippetParser = do
+  o <- MP.getOffset
+  text <-
+    MP.hidden . MP.try $ do
+      _ <- string "@@"
+      backend <- MP.takeWhile1P Nothing (\c -> isAsciiLower c || isAsciiUpper c || isDigit c || c == '-')
+      _ <- char ':'
+      value <- MP.manyTill (MP.satisfy (/= '\n')) (string "@@")
+      pure $ "@@" <> backend <> ":" <> T.pack value <> "@@"
+  MP.registerParseError
+    . MP.FancyError o
+    . Set.singleton
+    . MP.ErrorFail
+    $ "export snippets, such as \"@@html:<b>@@\", are not supported, because Lilac weaves the text of a document as it is"
+  pure text
+#+end_src
+
+#+name: t:0005-styled-strings-targets-and-snippets
+#+header: :noweb off
+#+begin_src haskell
+it "0005-styled-strings-targets-and-snippets" $ do
+  let parse :: Text -> Either Text OrgDoc
+      parse line = L.parseOrgDoc $ T.unlines [nilOidOrgDocPrefix, line]
+      failsWith :: Text -> Either Text b -> Bool
+      failsWith msg = either (T.isInfixOf msg) (const False)
+  forM_ ["A <<here>> target.", "A <<<radio>>> target."] $ \line ->
+    parse line `shouldSatisfy` failsWith "targets, such as \"<<here>>\" and \"<<<here>>>\", are not supported"
+  forM_ ["A @@html:<b>bold</b>@@ snippet.", "A @@latex:\\\\@@ snippet."] $ \line ->
+    parse line `shouldSatisfy` failsWith "export snippets, such as \"@@html:<b>@@\", are not supported"
+  forM_ ["a << b >> c", "a <<b c and d", "mail @@ x", "The ~<<here>>~ syntax."] $ \line ->
+    parse line `shouldSatisfy` isRight
 #+end_src
 
 #+name: t:0005-styled-strings-inline-source-block
@@ -19969,6 +20050,7 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-unknown-escape>>
 <<t:0005-styled-strings-inline-source-block>>
 <<t:0005-styled-strings-macro>>
+<<t:0005-styled-strings-targets-and-snippets>>
 <<t:0005-styled-strings-empty-pair>>
 <<t:0005-styled-strings-unicode-spaces>>
 <<t:0005-styled-strings-tab>>

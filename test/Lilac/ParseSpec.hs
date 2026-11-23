@@ -1013,6 +1013,18 @@ spec = do
     forM_ ["Braces {{{ alone }}} and {x}.", "The ~{{{title}}}~ macro."] $ \line ->
       parse [line] `shouldSatisfy` isRight
 
+  it "0005-styled-strings-targets-and-snippets" $ do
+    let parse :: Text -> Either Text OrgDoc
+        parse line = L.parseOrgDoc $ T.unlines [nilOidOrgDocPrefix, line]
+        failsWith :: Text -> Either Text b -> Bool
+        failsWith msg = either (T.isInfixOf msg) (const False)
+    forM_ ["A <<here>> target.", "A <<<radio>>> target."] $ \line ->
+      parse line `shouldSatisfy` failsWith "targets, such as \"<<here>>\" and \"<<<here>>>\", are not supported"
+    forM_ ["A @@html:<b>bold</b>@@ snippet.", "A @@latex:\\\\@@ snippet."] $ \line ->
+      parse line `shouldSatisfy` failsWith "export snippets, such as \"@@html:<b>@@\", are not supported"
+    forM_ ["a << b >> c", "a <<b c and d", "mail @@ x", "The ~<<here>>~ syntax."] $ \line ->
+      parse line `shouldSatisfy` isRight
+
   shouldParseWith
     "0005-styled-strings-empty-pair"
     $ nilOrgDoc
