@@ -312,9 +312,10 @@ of comments in other cells and of Lilac extensions, came next. Its findings are
 under [[id:3c0561bc-2140-4da8-ab99-5bee7b365dd9][Audit of comments in other cells and of Lilac extensions]]. A thirty-first
 audit, of the values of keywords, came next. Its findings are under
 [[id:b36ad4d6-0ab0-40ca-b139-b9caabd6e9c9][Audit of the values of keywords]]. A thirty-second audit, of block headers and
-of the keywords at the top of a document, came last. Its findings are under
-[[id:68e47146-a5c8-4009-b009-375c3b2364bb][Audit of block headers and of the keywords of a document]], at the end of this
-section.
+of the keywords at the top of a document, came next. Its findings are under
+[[id:68e47146-a5c8-4009-b009-375c3b2364bb][Audit of block headers and of the keywords of a document]]. A thirty-third audit,
+of tables and citations, came last. Its findings are under
+[[id:c4dcc8f9-8434-4959-843e-941a785561ea][Audit of tables and citations]], at the end of this section.
 
 ** Wrong output
 
@@ -2471,3 +2472,37 @@ signs, and we don't find a style that is never turned off in them.
 The ~#+language:~ of a document becomes the ~lang~ of its page as it is. So we
 weave ~#+language: de x~ as ~lang="de x"~, which browsers ignore, without a
 word.
+
+** Audit of tables and citations
+:PROPERTIES:
+:ID:       c4dcc8f9-8434-4959-843e-941a785561ea
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (479 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It wove tables with rows of alignment and width cookies and with rows of column
+groups, and citations of each style that Orgmode knows, with a numeric and an
+author-date CSL style, with keys that the bibliography doesn't have, and without
+keys. Much of it already holds. We don't weave rows of cookies and of column
+groups as rows. Instead, they set the alignment and the lines between columns,
+as in Orgmode. A key that the bibliography doesn't have fails. We reproduced
+every item below with a ~lilac~ built from the commit that fixed the last of the
+items above.
+
+*** TODO parse: fail for a citation style that Lilac doesn't weave
+
+Lilac weaves the citation styles ~/t~ and ~/na~, and the prose of
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:citeToCiteprocCitationItems][f:citeToCiteprocCitationItems]] calls them "~t~ (aka ~text~) and ~na~ (aka
+~noauthor~)". But we weave ~[cite/text:@a]~ and ~[cite/noauthor:@a]~ as
+citations without a style. The same goes for every other style, such as
+Orgmode's ~/a~ and ~/n~, a variant such as the ~/f~ of ~/t/f~, and a style that
+doesn't exist, such as ~/bogus~, without a word.
+
+*** TODO parse: say that a citation needs a key
+
+~[cite:]~ fails with ~expecting "[[", "[fn:", "\(", '@', '\', (raw link) protocol,
+intra-cell whitespace, or normal characters~, which doesn't say that the citation
+has no key.
