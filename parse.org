@@ -462,6 +462,7 @@ data OrgParserState = OrgParserState
     footnoteNumber :: Int, -- (ref:data:OrgParserState-footnoteNumber)
     footnoteRefs :: Map Text (Int, LCI), -- (ref:data:OrgParserState-footnoteRefs)
     footnoteDefinitions :: Map Text Prose, -- (ref:data:OrgParserState-footnoteDefinitions)
+    footnoteOffsets :: Map Text Int, -- (ref:data:OrgParserState-footnoteOffsets)
     insideFootnoteDefinition :: Maybe Text, -- (ref:data:OrgParserState-insideFootnoteDefinition)
     prevCellIsFootnote :: Bool, -- (ref:data:OrgParserState-prevCellIsFootnote)
     glossary :: Map Text (LCI, LCI), -- (ref:data:OrgParserState-glossary)
@@ -519,6 +520,7 @@ defaultOrgParserState =
       footnoteNumber = 0,
       footnoteRefs = M.empty,
       footnoteDefinitions = M.empty,
+      footnoteOffsets = M.empty,
       insideFootnoteDefinition = Nothing,
       prevCellIsFootnote = False,
       glossary = M.empty,
@@ -671,7 +673,10 @@ example.
 [[id:4127feee-755d-430e-8fef-192e95143790][Footnotes]] are numbered (~footnoteNumber~ [[(data:OrgParserState-footnoteNumber)]]), and also
 have an association with cell numbers (~footnoteRefs~ [[(data:OrgParserState-footnoteRefs)]]).
 The footnote definitions are kept in a single map (~footnoteDefinitions~
-[[(data:OrgParserState-footnoteDefinitions)]]).
+[[(data:OrgParserState-footnoteDefinitions)]]). ~footnoteOffsets~
+[[(data:OrgParserState-footnoteOffsets)]] has the offset of the name of each
+footnote where it first comes up, in a reference or in its definition, so that
+the errors of [[f:reconcileFootnotes]] can point there.
 
 Like other booleans that tweak the behavior of the parser, footnotes also need
 to do this via ~insideFootnoteDefinition~ [[(data:OrgParserState-insideFootnoteDefinition)]].
@@ -942,6 +947,7 @@ import Lilac.Types as OrgParserState
         figureNumber,
         footnoteDefinitions,
         footnoteNumber,
+        footnoteOffsets,
         footnoteRefs,
         glossary,
         glossaryTermLevel,
@@ -1203,6 +1209,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:footnoteReferenceParser>>
 <<f:footnoteDefinitionParser>>
 <<f:reconcileFootnotes>>
+<<f:recordFootnoteOffset>>
 <<f:convertToGlossaryTerm>>
 <<f:assertUniqueGlossaryTerm>>
 <<f:isGlossaryTermDelimiter>>
@@ -6003,7 +6010,9 @@ definition, far away from the mistake. See [[ti:0013-footnotes-after-word]].
 #+begin_src haskell
 footnoteLinkParser :: OrgParser Link
 footnoteLinkParser = do
+  nameOffset <- (+ T.length "[fn:") <$> MP.getOffset
   name <- footnoteReferenceParser
+  recordFootnoteOffset name nameOffset
   pState <- get
   displayName <- case lookup name pState.footnoteRefs of
     Nothing -> do
@@ -6150,6 +6159,7 @@ footnoteDefinitionParser = do
   failIfInlineFootnote
   nameOffset <- (+ T.length "[fn:") <$> MP.getOffset
   name <- footnoteReferenceParser
+  recordFootnoteOffset name nameOffset
   pState0 <- get
   when (member name pState0.footnoteDefinitions) $ do
     MP.setOffset nameOffset -- (ref:f:footnoteDefinitionParser-name-offset)
@@ -6202,10 +6212,36 @@ reconcileFootnotes = do
       hasUnusedDefs = length unusedDefs /= 0
       brokenLinksMsg = T.unpack . T.intercalate ", " . map T.show $ toList brokenLinks -- (ref:f:reconcileFootnotes-quoted)
       unusedDefsMsg = T.unpack . T.intercalate ", " . map T.show $ toList unusedDefs
+      firstOffset names =
+        mapM_ MP.setOffset . Set.lookupMin . Set.fromList . M.elems $ M.restrictKeys pState.footnoteOffsets names -- (ref:f:reconcileFootnotes-firstOffset)
   if
-    | hasBrokenLinks -> fail $ "broken footnote links: " <> brokenLinksMsg
-    | hasUnusedDefs -> fail $ "unused footnote definitions: " <> unusedDefsMsg
+    | hasBrokenLinks -> do
+        firstOffset brokenLinks
+        fail $ "broken footnote links: " <> brokenLinksMsg
+    | hasUnusedDefs -> do
+        firstOffset unusedDefs
+        fail $ "unused footnote definitions: " <> unusedDefsMsg
     | otherwise -> pure pState.footnoteRefs
+#+end_src
+
+Each error points at the first footnote that it names
+[[(f:reconcileFootnotes-firstOffset)]]: a reference that has no definition, or a
+definition that nothing refers to (see [[f:recordFootnoteOffset]]). Otherwise they
+would point at the end of the document, which may be far below the footnote.
+Note that we parse a footnote in a caption on its own (see [[f:tableParser]]). So
+its offset is the one in the caption, and its error points near the start of
+the document instead.
+
+[[f:recordFootnoteOffset]] keeps the offset of the first place where each
+footnote comes up. A footnote with a definition but no reference first comes up
+in its definition, and one with a reference but no definition in its first
+reference, so one offset for each footnote is all that the errors need.
+
+#+name: f:recordFootnoteOffset
+#+begin_src haskell
+recordFootnoteOffset :: Text -> Int -> OrgParser ()
+recordFootnoteOffset name offset =
+  modify $ \s -> s {footnoteOffsets = M.insertWith (\_new old -> old) name offset s.footnoteOffsets}
 #+end_src
 
 The names in these errors are quoted and separated by commas
@@ -6227,7 +6263,7 @@ Hello [fn:hello] world.
 shouldFailWithMessage
   "0013-footnotes-broken-link"
   "broken footnote links: \"hello\""
-  24
+  10
 #+end_src
 
 Check for unused definitions.
@@ -6245,7 +6281,7 @@ Hello world.
 shouldFailWithMessage
   "0013-footnotes-unused-def"
   "unused footnote definitions: \"hello\""
-  30
+  18
 #+end_src
 
 Basic happy path.
@@ -6281,9 +6317,10 @@ Hello [fn:hello] world.
 
 #+name: t:0013-footnotes-simple
 #+begin_src haskell
-shouldParseWithState
-  "0013-footnotes-simple"
-  <<Expected result for 0013-footnotes-simple>>
+let helloOffset = 10 :: Int
+ in shouldParseWithState
+      "0013-footnotes-simple"
+      <<Expected result for 0013-footnotes-simple>>
 #+end_src
 
 The expected document and parser state have their own block, because
@@ -6320,6 +6357,7 @@ defaultOrgParserState
             Prose [ptext "Foo." []]
           )
         ],
+    footnoteOffsets = fromList [("hello", T.length nilOidOrgDocPrefix + helloOffset)],
     prevCellIsFootnote = True,
     glossary = M.empty,
     lineLabels = M.empty
@@ -6340,9 +6378,10 @@ Hello[fn:hello] world.
 
 #+name: t:0013-footnotes-after-word
 #+begin_src haskell
-shouldParseWithState
-  "0013-footnotes-after-word"
-  <<Expected result for 0013-footnotes-simple>>
+let helloOffset = 9 :: Int
+ in shouldParseWithState
+      "0013-footnotes-after-word"
+      <<Expected result for 0013-footnotes-simple>>
 #+end_src
 
 Complex example.
@@ -6423,6 +6462,7 @@ shouldParseWithState
           [ ("a", Prose [ptext "Definition of a." []]),
             ("b", Prose [ptext "Definition of b." []])
           ],
+      footnoteOffsets = M.map (+ T.length nilOidOrgDocPrefix) $ fromList [("a", 10), ("b", 24)],
       prevCellIsFootnote = True,
       glossary = M.empty,
       lineLabels = M.empty
@@ -9283,6 +9323,7 @@ shouldParseWithState
           [ ("a", Prose [ptext "Note a, over two lines." []]),
             ("b", Prose [ptext "Note b." []])
           ],
+      footnoteOffsets = M.map (+ T.length nilOidOrgDocPrefix) $ fromList [("a", 9), ("b", 21)],
       prevCellIsFootnote = True
     }
 #+end_src
@@ -17868,6 +17909,7 @@ import Lilac.Types
         figureNumber,
         footnoteDefinitions,
         footnoteNumber,
+        footnoteOffsets,
         footnoteRefs,
         glossary,
         glossaryTermOffset,

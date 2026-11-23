@@ -77,6 +77,7 @@ import Lilac.Types
         figureNumber,
         footnoteDefinitions,
         footnoteNumber,
+        footnoteOffsets,
         footnoteRefs,
         glossary,
         glossaryTermOffset,
@@ -3344,7 +3345,7 @@ spec = do
   shouldFailWithMessage
     "0013-footnotes-broken-link"
     "broken footnote links: \"hello\""
-    24
+    10
 
   shouldFailWithMessage
     "0013-footnotes-inline"
@@ -3416,117 +3417,122 @@ spec = do
             [ ("a", Prose [ptext "Note a, over two lines." []]),
               ("b", Prose [ptext "Note b." []])
             ],
+        footnoteOffsets = M.map (+ T.length nilOidOrgDocPrefix) $ fromList [("a", 9), ("b", 21)],
         prevCellIsFootnote = True
       }
 
   shouldFailWithMessage
     "0013-footnotes-unused-def"
     "unused footnote definitions: \"hello\""
-    30
+    18
 
-  shouldParseWithState
-    "0013-footnotes-simple"
-    OrgDoc
-      { oid = nilOid,
-        headingOids = [],
-        cells =
-          [ CParagraph
-              $ Prose
-                [ ptext "Hello" [],
-                  PTokenLink
-                    Link
-                      { target = LinkTargetFootnote "hello",
-                        name = [stext "1" []]
-                      }
-                    1,
-                  ptext " world." []
+  let helloOffset = 10 :: Int
+   in shouldParseWithState
+        "0013-footnotes-simple"
+        OrgDoc
+          { oid = nilOid,
+            headingOids = [],
+            cells =
+              [ CParagraph
+                  $ Prose
+                    [ ptext "Hello" [],
+                      PTokenLink
+                        Link
+                          { target = LinkTargetFootnote "hello",
+                            name = [stext "1" []]
+                          }
+                        1,
+                      ptext " world." []
+                    ],
+                CFootnote
+                  Footnote
+                    { name = "hello",
+                      body = Prose [ptext "Foo." []]
+                    }
+              ],
+            pseudoEdges = [],
+            footnoteRefs =
+              fromList
+                [ ("hello", (1, LCI 0))
                 ],
-            CFootnote
-              Footnote
-                { name = "hello",
-                  body = Prose [ptext "Foo." []]
-                }
-          ],
-        pseudoEdges = [],
-        footnoteRefs =
-          fromList
-            [ ("hello", (1, LCI 0))
-            ],
-        glossary = M.empty,
-        lineLabels = M.empty,
-        cslPath = Nothing,
-        bibPaths = [],
-        citations = [],
-        meta = fromList [("ID", "00000000-0000-0000-0000-000000000000")]
-      }
-    defaultOrgParserState
-      { footnoteNumber = 1,
-        footnoteRefs =
-          fromList
-            [ ("hello", (1, LCI 0))
-            ],
-        footnoteDefinitions =
-          fromList
-            [ ( "hello",
-                Prose [ptext "Foo." []]
-              )
-            ],
-        prevCellIsFootnote = True,
-        glossary = M.empty,
-        lineLabels = M.empty
-      }
+            glossary = M.empty,
+            lineLabels = M.empty,
+            cslPath = Nothing,
+            bibPaths = [],
+            citations = [],
+            meta = fromList [("ID", "00000000-0000-0000-0000-000000000000")]
+          }
+        defaultOrgParserState
+          { footnoteNumber = 1,
+            footnoteRefs =
+              fromList
+                [ ("hello", (1, LCI 0))
+                ],
+            footnoteDefinitions =
+              fromList
+                [ ( "hello",
+                    Prose [ptext "Foo." []]
+                  )
+                ],
+            footnoteOffsets = fromList [("hello", T.length nilOidOrgDocPrefix + helloOffset)],
+            prevCellIsFootnote = True,
+            glossary = M.empty,
+            lineLabels = M.empty
+          }
 
-  shouldParseWithState
-    "0013-footnotes-after-word"
-    OrgDoc
-      { oid = nilOid,
-        headingOids = [],
-        cells =
-          [ CParagraph
-              $ Prose
-                [ ptext "Hello" [],
-                  PTokenLink
-                    Link
-                      { target = LinkTargetFootnote "hello",
-                        name = [stext "1" []]
-                      }
-                    1,
-                  ptext " world." []
+  let helloOffset = 9 :: Int
+   in shouldParseWithState
+        "0013-footnotes-after-word"
+        OrgDoc
+          { oid = nilOid,
+            headingOids = [],
+            cells =
+              [ CParagraph
+                  $ Prose
+                    [ ptext "Hello" [],
+                      PTokenLink
+                        Link
+                          { target = LinkTargetFootnote "hello",
+                            name = [stext "1" []]
+                          }
+                        1,
+                      ptext " world." []
+                    ],
+                CFootnote
+                  Footnote
+                    { name = "hello",
+                      body = Prose [ptext "Foo." []]
+                    }
+              ],
+            pseudoEdges = [],
+            footnoteRefs =
+              fromList
+                [ ("hello", (1, LCI 0))
                 ],
-            CFootnote
-              Footnote
-                { name = "hello",
-                  body = Prose [ptext "Foo." []]
-                }
-          ],
-        pseudoEdges = [],
-        footnoteRefs =
-          fromList
-            [ ("hello", (1, LCI 0))
-            ],
-        glossary = M.empty,
-        lineLabels = M.empty,
-        cslPath = Nothing,
-        bibPaths = [],
-        citations = [],
-        meta = fromList [("ID", "00000000-0000-0000-0000-000000000000")]
-      }
-    defaultOrgParserState
-      { footnoteNumber = 1,
-        footnoteRefs =
-          fromList
-            [ ("hello", (1, LCI 0))
-            ],
-        footnoteDefinitions =
-          fromList
-            [ ( "hello",
-                Prose [ptext "Foo." []]
-              )
-            ],
-        prevCellIsFootnote = True,
-        glossary = M.empty,
-        lineLabels = M.empty
-      }
+            glossary = M.empty,
+            lineLabels = M.empty,
+            cslPath = Nothing,
+            bibPaths = [],
+            citations = [],
+            meta = fromList [("ID", "00000000-0000-0000-0000-000000000000")]
+          }
+        defaultOrgParserState
+          { footnoteNumber = 1,
+            footnoteRefs =
+              fromList
+                [ ("hello", (1, LCI 0))
+                ],
+            footnoteDefinitions =
+              fromList
+                [ ( "hello",
+                    Prose [ptext "Foo." []]
+                  )
+                ],
+            footnoteOffsets = fromList [("hello", T.length nilOidOrgDocPrefix + helloOffset)],
+            prevCellIsFootnote = True,
+            glossary = M.empty,
+            lineLabels = M.empty
+          }
 
   shouldParseWithState
     "0013-footnotes-complex"
@@ -3587,6 +3593,7 @@ spec = do
             [ ("a", Prose [ptext "Definition of a." []]),
               ("b", Prose [ptext "Definition of b." []])
             ],
+        footnoteOffsets = M.map (+ T.length nilOidOrgDocPrefix) $ fromList [("a", 10), ("b", 24)],
         prevCellIsFootnote = True,
         glossary = M.empty,
         lineLabels = M.empty

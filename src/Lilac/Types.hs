@@ -477,6 +477,7 @@ data OrgParserState = OrgParserState
     footnoteNumber :: Int, --
     footnoteRefs :: Map Text (Int, LCI), --
     footnoteDefinitions :: Map Text Prose, --
+    footnoteOffsets :: Map Text Int, --
     insideFootnoteDefinition :: Maybe Text, --
     prevCellIsFootnote :: Bool, --
     glossary :: Map Text (LCI, LCI), --
@@ -528,6 +529,7 @@ defaultOrgParserState =
       footnoteNumber = 0,
       footnoteRefs = M.empty,
       footnoteDefinitions = M.empty,
+      footnoteOffsets = M.empty,
       insideFootnoteDefinition = Nothing,
       prevCellIsFootnote = False,
       glossary = M.empty,

@@ -215,6 +215,7 @@ import Lilac.Types as OrgParserState
         figureNumber,
         footnoteDefinitions,
         footnoteNumber,
+        footnoteOffsets,
         footnoteRefs,
         glossary,
         glossaryTermLevel,
@@ -2940,7 +2941,9 @@ rowToTuples (rowIndex, row)
 
 footnoteLinkParser :: OrgParser Link
 footnoteLinkParser = do
+  nameOffset <- (+ T.length "[fn:") <$> MP.getOffset
   name <- footnoteReferenceParser
+  recordFootnoteOffset name nameOffset
   pState <- get
   displayName <- case lookup name pState.footnoteRefs of
     Nothing -> do
@@ -2990,6 +2993,7 @@ footnoteDefinitionParser = do
   failIfInlineFootnote
   nameOffset <- (+ T.length "[fn:") <$> MP.getOffset
   name <- footnoteReferenceParser
+  recordFootnoteOffset name nameOffset
   pState0 <- get
   when (member name pState0.footnoteDefinitions) $ do
     MP.setOffset nameOffset --
@@ -3034,10 +3038,20 @@ reconcileFootnotes = do
       hasUnusedDefs = length unusedDefs /= 0
       brokenLinksMsg = T.unpack . T.intercalate ", " . map T.show $ toList brokenLinks --
       unusedDefsMsg = T.unpack . T.intercalate ", " . map T.show $ toList unusedDefs
+      firstOffset names =
+        mapM_ MP.setOffset . Set.lookupMin . Set.fromList . M.elems $ M.restrictKeys pState.footnoteOffsets names --
   if
-    | hasBrokenLinks -> fail $ "broken footnote links: " <> brokenLinksMsg
-    | hasUnusedDefs -> fail $ "unused footnote definitions: " <> unusedDefsMsg
+    | hasBrokenLinks -> do
+        firstOffset brokenLinks
+        fail $ "broken footnote links: " <> brokenLinksMsg
+    | hasUnusedDefs -> do
+        firstOffset unusedDefs
+        fail $ "unused footnote definitions: " <> unusedDefsMsg
     | otherwise -> pure pState.footnoteRefs
+
+recordFootnoteOffset :: Text -> Int -> OrgParser ()
+recordFootnoteOffset name offset =
+  modify $ \s -> s {footnoteOffsets = M.insertWith (\_new old -> old) name offset s.footnoteOffsets}
 
 convertToGlossaryTerm :: Prose -> Int -> OrgParser Cell
 convertToGlossaryTerm prose offset =
