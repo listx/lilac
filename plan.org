@@ -336,8 +336,12 @@ forty-first audit, of macros, came next. Its findings are under
 next; its findings are under [[id:f79b1186-aee0-49e0-8c9b-da72c500645b][Audit of other inline syntax]]. A forty-third audit,
 of the lines of Orgmode that are not paragraphs, came next. Its findings are under
 [[id:9fef9dca-a1b3-4e7b-9715-c2d73317d04f][Audit of lines that are not paragraphs]]. A forty-fourth audit, of list items and
-of the checks of the audit above, came last. Its findings are under
-[[id:d885ad14-1b53-4e59-8de6-a7a8e437e5b8][Audit of list items and of the last checks]], at the end of this section.
+of the checks of the audit above, came next. Its findings are under
+[[id:d885ad14-1b53-4e59-8de6-a7a8e437e5b8][Audit of list items and of the last checks]]. A forty-fifth audit, of
+the keywords above other cells, of citations with a numeric style, and of the
+command line, came last, and found nothing. It is described under
+[[id:fec4488a-93c0-4166-8195-2ce25c37e935][Audit of keywords above cells and of the command line]], at the end of this
+section.
 
 ** Wrong output
 
@@ -2847,3 +2851,32 @@ the last of the items above.
 In Orgmode, ~1) [@5] five~ starts an ordered list at 5, and the ~[@5]~ is not
 exported. Lilac numbers the items from 1, and fails for a number that is out of
 order. But it weaves ~[@5]~ as text at the start of the item, without a word.
+
+** Audit of keywords above cells and of the command line
+:PROPERTIES:
+:ID:       fec4488a-93c0-4166-8195-2ce25c37e935
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (489 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It put ~#+attr_html:~ and ~#+name:~ above paragraphs, lists, and blocks, wove a
+text citation (~[cite/t:...]~) with the numeric IEEE style, gave each subcommand no
+arguments and files that are missing or of the wrong kind, and put a footnote
+definition in a list item and a footnote reference in a caption. Each of these
+does what the prose says:
+
+  - We take ~#+attr_html:~ like any other keyword that Lilac has no use for.
+
+  - ~#+name:~ above a paragraph or a list fails with an error that says which
+    cells it can go above.
+
+  - We weave the text citation as ~[1]~, as Pandoc does with the same style.
+
+  - Each subcommand says what is missing or wrong.
+
+  - We weave both footnotes where they are.
+
+It found nothing to fix.
