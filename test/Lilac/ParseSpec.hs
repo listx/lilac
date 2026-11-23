@@ -2084,6 +2084,11 @@ spec = do
     "only one header may be given per \"#+header:\" line"
     18
 
+  shouldFailWithMessage
+    "0007-blocks-header-shebang-without-hash-bang"
+    "the value of block header \":shebang\" must start with \"#!\", as in \"#!/bin/sh\", not \"/bin/sh\""
+    44
+
   it "0007-blocks-header-spaces" $ do
     let block :: [Text]
         block = ["#+begin_src sh", "a", "#+end_src"]

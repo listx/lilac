@@ -1612,6 +1612,10 @@ blockMetaEntryParser = do
   when (any (T.isPrefixOf ":") . drop 1 $ T.words rawValue) --
     . fail
     $ "only one header may be given per \"#+header:\" line"
+  when (key == "shebang" && not ("#!" `T.isPrefixOf` rawValue)) --
+    . fail
+    $ "the value of block header \":shebang\" must start with \"#!\", as in \"#!/bin/sh\", not "
+    <> show rawValue
   when (key == "tangle") . forM_ (orgmodeTanglePathError rawValue) $ \errMsg -> do
     MP.setOffset o --
     fail errMsg

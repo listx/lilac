@@ -10529,6 +10529,10 @@ blockMetaEntryParser = do
   when (any (T.isPrefixOf ":") . drop 1 $ T.words rawValue) -- (ref:blockMetaEntryParser-one-per-line)
     . fail
     $ "only one header may be given per \"#+header:\" line"
+  when (key == "shebang" && not ("#!" `T.isPrefixOf` rawValue)) -- (ref:blockMetaEntryParser-shebang)
+    . fail
+    $ "the value of block header \":shebang\" must start with \"#!\", as in \"#!/bin/sh\", not "
+    <> show rawValue
   when (key == "tangle") . forM_ (orgmodeTanglePathError rawValue) $ \errMsg -> do
     MP.setOffset o -- (ref:blockMetaEntryParser-orgmodeTanglePathError)
     fail errMsg
@@ -10639,6 +10643,32 @@ shouldFailWithMessage
   "0007-blocks-header-several-per-line"
   "only one header may be given per \"#+header:\" line"
   18
+#+end_src
+
+A ~:shebang~ header takes any value, but [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlock][f:expandRootBlock]] puts it on the first
+line of the tangled file as it is, and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] makes that file executable. So
+a value without the ~#!~, as in ~:shebang /bin/sh~, would make a script that the
+kernel can't run. A shell would then read the file itself, and run its first
+line, ~/bin/sh~, as a command. That starts a new shell that waits for input. So
+we fail for such a value [[(blockMetaEntryParser-shebang)]]. See
+[[ti:0007-blocks-header-shebang-without-hash-bang]].
+
+#+name: ti:0007-blocks-header-shebang-without-hash-bang
+#+header: :tangle test/Lilac/ParseSpec/0007-blocks-header-shebang-without-hash-bang
+#+begin_src org
+,#+header: :tangle foo.sh
+,#+header: :shebang /bin/sh
+,#+begin_src sh
+a
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-header-shebang-without-hash-bang
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-blocks-header-shebang-without-hash-bang"
+  "the value of block header \":shebang\" must start with \"#!\", as in \"#!/bin/sh\", not \"/bin/sh\""
+  44
 #+end_src
 
 The value of a header doesn't include the spaces and tabs before it
@@ -18020,6 +18050,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-header-unknown-key>>
 <<t:0007-blocks-header-bad-value>>
 <<t:0007-blocks-header-several-per-line>>
+<<t:0007-blocks-header-shebang-without-hash-bang>>
 <<t:0007-blocks-header-spaces>>
 <<t:0007-blocks-header-shebang-without-tangle>>
 <<t:0007-blocks-duplicate-tangle-paths-normalized>>
