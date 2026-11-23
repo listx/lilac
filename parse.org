@@ -11290,7 +11290,7 @@ metaEntryParser = do
         then do
           first <- MP.satisfy (\c -> c /= '(' && isValueLetter c) -- (ref:non-line-label name)
           rest <- MP.takeWhileP (Just "(meta) value letter") isValueLetter
-          pure $ T.cons first rest
+          pure . T.unwords . T.words $ T.cons first rest -- (ref:f:metaEntryParser-name-spaces)
         else MP.takeWhile1P (Just "(meta) value letter") isValueLetter
   when (key == "property") $ failIfHeaderArgs valueOffset value
   when (T.isPrefixOf "__" key) -- (ref:fail-if-double-underscore)
@@ -11327,6 +11327,33 @@ it "0002-doc-metadata-trailing-spaces" $ do
   parse "#+name: b \t" `shouldBe` parse "#+name: b"
   L.parseOrgDoc (nilOidOrgDocPrefix <> "#+language: de \n\nhello\n")
     `shouldBe` L.parseOrgDoc (nilOidOrgDocPrefix <> "#+language: de\n\nhello\n")
+#+end_src
+
+Inside a name, each run of spaces and tabs is a single space
+[[(f:metaEntryParser-name-spaces)]]. It is the same in a Noweb reference or a link
+to the name, because [[f:compressedTextParser]] reads them that way, so that a
+link can be wrapped onto the next line. If a name kept its spaces as they are,
+a block named ~x  y~, with two spaces, could not be referred to at all.
+~<<x  y>>~ and ~[[x  y]]~ would look for ~x y~, and fail as if there were no such
+block. Two blocks could also be named ~x y~ and ~x  y~, which look the same on
+the page. See
+[[t:0007-blocks-name-spaces]].
+
+#+name: t:0007-blocks-name-spaces
+#+begin_src haskell
+it "0007-blocks-name-spaces" $ do
+  let parse :: [Text] -> Either Text OrgDoc
+      parse ls =
+        L.parseOrgDoc
+          . (nilOidOrgDocPrefix <>)
+          $ T.unlines ls
+      block :: Text -> [Text]
+      block name = ["#+name: " <> name, "#+begin_src sh", "a", "#+end_src", ""]
+      names :: Either Text [Maybe Text]
+      names = fmap (\doc -> [M.lookup "name" b.meta | CBlock b <- doc.cells]) $ parse (block "x  \t y")
+  names `shouldBe` Right [Just "x y"]
+  parse (block "x y" <> block "x  y")
+    `shouldSatisfy` either (T.isInfixOf "cell name \"x y\" is not unique") (const False)
 #+end_src
 
 For the ~#+name~ key, we prohibit the use of the opening parenthesis as the first
@@ -19376,6 +19403,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-noweb-id-not-uuid>>
 <<t:0007-blocks-duplicate-names>>
 <<t:0007-blocks-repeated-name>>
+<<t:0007-blocks-name-spaces>>
 <<t:0007-blocks-repeated-header>>
 <<t:0007-blocks-caption>>
 <<t:0007-keywords-unused-by-cell>>

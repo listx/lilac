@@ -3017,7 +3017,7 @@ metaEntryParser = do
         then do
           first <- MP.satisfy (\c -> c /= '(' && isValueLetter c) --
           rest <- MP.takeWhileP (Just "(meta) value letter") isValueLetter
-          pure $ T.cons first rest
+          pure . T.unwords . T.words $ T.cons first rest --
         else MP.takeWhile1P (Just "(meta) value letter") isValueLetter
   when (key == "property") $ failIfHeaderArgs valueOffset value
   when (T.isPrefixOf "__" key) --

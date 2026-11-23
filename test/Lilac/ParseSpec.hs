@@ -2284,6 +2284,20 @@ spec = do
     "#+name: is given more than once"
     12
 
+  it "0007-blocks-name-spaces" $ do
+    let parse :: [Text] -> Either Text OrgDoc
+        parse ls =
+          L.parseOrgDoc
+            . (nilOidOrgDocPrefix <>)
+            $ T.unlines ls
+        block :: Text -> [Text]
+        block name = ["#+name: " <> name, "#+begin_src sh", "a", "#+end_src", ""]
+        names :: Either Text [Maybe Text]
+        names = fmap (\doc -> [M.lookup "name" b.meta | CBlock b <- doc.cells]) $ parse (block "x  \t y")
+    names `shouldBe` Right [Just "x y"]
+    parse (block "x y" <> block "x  y")
+      `shouldSatisfy` either (T.isInfixOf "cell name \"x y\" is not unique") (const False)
+
   shouldFailWithMessage
     "0007-blocks-repeated-header"
     "the block header \":tangle\" is given more than once"
