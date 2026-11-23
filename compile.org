@@ -168,6 +168,7 @@ import Relude
     modify,
     not,
     null,
+    ordNub,
     otherwise,
     pure,
     reverse,
@@ -1404,7 +1405,10 @@ symbols map. If it's not there, then we mark it as broken
 The broken links come sorted, and each only once [[(f:findBrokenLinks-sorted)]], as
 in the other errors of [[f:mkArchive]], such as those of [[f:findBrokenNowebLinks]].
 Otherwise they would come in reverse, so that a link to ~zzz~ would come before
-one to ~aaa~.
+one to ~aaa~. The errors about Noweb references are sorted and unique too
+[[(f:findBrokenNowebLinks-sorted)]] [[(f:findNowebLinksToNonBlocks-sorted)]].
+Otherwise they would list a reference once for each time that a block has it.
+See [[t:0406-broken-noweb-links]].
 
 *** Tests
 :PROPERTIES:
@@ -1781,14 +1785,15 @@ findNowebLinksToNonBlocks ::
   Map LinkOid GCI ->
   [(GPath, Text, LinkOid)]
 findNowebLinksToNonBlocks pathObjs symbols =
-  sort
-    [ (gPath, describeBlock block, linkOid)
-    | (gPath, obj) <- pathObjs,
-      CBlock block <- obj.orgDoc.cells,
-      BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
-      Just gci <- [lookup linkOid symbols],
-      not $ member gci blockGCIs
-    ]
+  Set.toList -- (ref:f:findNowebLinksToNonBlocks-sorted)
+    $ Set.fromList
+      [ (gPath, describeBlock block, linkOid)
+      | (gPath, obj) <- pathObjs,
+        CBlock block <- obj.orgDoc.cells,
+        BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
+        Just gci <- [lookup linkOid symbols],
+        not $ member gci blockGCIs
+      ]
   where
     blockGCIs :: Set GCI
     blockGCIs =
@@ -1818,6 +1823,7 @@ block.
 ,#+header: :tangle a.txt
 ,#+begin_src txt
 <<b>>
+<<tbl>>
 <<tbl>>
 <<eq>>
 <<ex>>
@@ -1982,13 +1988,14 @@ findBrokenNowebLinks ::
   Map LinkOid GCI ->
   [(GPath, Text, LinkOid)]
 findBrokenNowebLinks pathObjs symbols =
-  sort
-    [ (gPath, describeBlock block, linkOid)
-    | (gPath, obj) <- pathObjs,
-      CBlock block <- obj.orgDoc.cells,
-      BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
-      not $ member linkOid symbols
-    ]
+  Set.toList -- (ref:f:findBrokenNowebLinks-sorted)
+    $ Set.fromList
+      [ (gPath, describeBlock block, linkOid)
+      | (gPath, obj) <- pathObjs,
+        CBlock block <- obj.orgDoc.cells,
+        BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
+        not $ member linkOid symbols
+      ]
 #+end_src
 
 *** Tests
@@ -2005,6 +2012,7 @@ findBrokenNowebLinks pathObjs symbols =
 ,#+header: :tangle shift.c
 ,#+begin_src c
 int shift(int a, int b, int c) { return (a<<b)>>c; }
+int shift2(int a, int b, int c) { return (a<<b)>>c; }
 ,#+end_src
 #+end_src
 
@@ -2207,18 +2215,21 @@ doesn't write that file, so the link would lead nowhere. So [[f:mkArchive]] fail
 [[(f:mkArchive-fileLinksToDocuments)]], and gives the ID link to use instead. The
 object of an Org file has the same path with another extension (~.lobj~, or none
 in our tests), so [[f:findFileLinksToDocuments]] compares the paths without their
-extensions. See [[t:0409-file-links-to-documents]].
+extensions. A document that is linked to more than once from the same object is
+listed only once [[(f:findFileLinksToDocuments-once)]], in the order of the first
+of these links. See [[t:0409-file-links-to-documents]].
 
 #+name: f:findFileLinksToDocuments
 #+begin_src haskell
 findFileLinksToDocuments :: [(GPath, Object)] -> [(GPath, FilePath, OID)]
 findFileLinksToDocuments pathObjs =
-  [ (gPath, filePath, obj.orgDoc.oid)
-  | (gPath, filePath) <- fileLinks pathObjs,
-    takeExtension filePath == ".org",
-    let docPath = withoutExtension $ takeDirectory (decodeGPath gPath) </> filePath,
-    Just obj <- [lookup docPath objectsByPath]
-  ]
+  ordNub -- (ref:f:findFileLinksToDocuments-once)
+    [ (gPath, filePath, obj.orgDoc.oid)
+    | (gPath, filePath) <- fileLinks pathObjs,
+      takeExtension filePath == ".org",
+      let docPath = withoutExtension $ takeDirectory (decodeGPath gPath) </> filePath,
+      Just obj <- [lookup docPath objectsByPath]
+    ]
   where
     objectsByPath :: Map FilePath Object
     objectsByPath =
@@ -2234,7 +2245,7 @@ findFileLinksToDocuments pathObjs =
 :ID:       00000000-0000-0000-0000-00000000d090
 :END:
 
-See [[file:0409-file-links-to-documents-b.org][b]] and [[file:./0409-file-links-to-documents-a][a]].
+See [[file:0409-file-links-to-documents-b.org][b]] and [[file:./0409-file-links-to-documents-a][a]], and [[file:0409-file-links-to-documents-b.org][b]] again.
 #+end_src
 
 #+name: ti:0409-file-links-to-documents-b

@@ -139,6 +139,7 @@ import Relude
     modify,
     not,
     null,
+    ordNub,
     otherwise,
     pure,
     reverse,
@@ -580,14 +581,15 @@ findNowebLinksToNonBlocks ::
   Map LinkOid GCI ->
   [(GPath, Text, LinkOid)]
 findNowebLinksToNonBlocks pathObjs symbols =
-  sort
-    [ (gPath, describeBlock block, linkOid)
-    | (gPath, obj) <- pathObjs,
-      CBlock block <- obj.orgDoc.cells,
-      BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
-      Just gci <- [lookup linkOid symbols],
-      not $ member gci blockGCIs
-    ]
+  Set.toList --
+    $ Set.fromList
+      [ (gPath, describeBlock block, linkOid)
+      | (gPath, obj) <- pathObjs,
+        CBlock block <- obj.orgDoc.cells,
+        BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
+        Just gci <- [lookup linkOid symbols],
+        not $ member gci blockGCIs
+      ]
   where
     blockGCIs :: Set GCI
     blockGCIs =
@@ -627,13 +629,14 @@ findBrokenNowebLinks ::
   Map LinkOid GCI ->
   [(GPath, Text, LinkOid)]
 findBrokenNowebLinks pathObjs symbols =
-  sort
-    [ (gPath, describeBlock block, linkOid)
-    | (gPath, obj) <- pathObjs,
-      CBlock block <- obj.orgDoc.cells,
-      BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
-      not $ member linkOid symbols
-    ]
+  Set.toList --
+    $ Set.fromList
+      [ (gPath, describeBlock block, linkOid)
+      | (gPath, obj) <- pathObjs,
+        CBlock block <- obj.orgDoc.cells,
+        BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
+        not $ member linkOid symbols
+      ]
 
 describeBlock :: Block -> Text
 describeBlock block
@@ -753,12 +756,13 @@ fileLinks pathObjs =
 
 findFileLinksToDocuments :: [(GPath, Object)] -> [(GPath, FilePath, OID)]
 findFileLinksToDocuments pathObjs =
-  [ (gPath, filePath, obj.orgDoc.oid)
-  | (gPath, filePath) <- fileLinks pathObjs,
-    takeExtension filePath == ".org",
-    let docPath = withoutExtension $ takeDirectory (decodeGPath gPath) </> filePath,
-    Just obj <- [lookup docPath objectsByPath]
-  ]
+  ordNub --
+    [ (gPath, filePath, obj.orgDoc.oid)
+    | (gPath, filePath) <- fileLinks pathObjs,
+      takeExtension filePath == ".org",
+      let docPath = withoutExtension $ takeDirectory (decodeGPath gPath) </> filePath,
+      Just obj <- [lookup docPath objectsByPath]
+    ]
   where
     objectsByPath :: Map FilePath Object
     objectsByPath =
