@@ -78,7 +78,8 @@ import Lilac.Types
     Object (Object, externalOids, orgDoc, symbols),
     OrgDoc (bibPaths, cells, citations, cslPath, glossary, headingOids, oid, pseudoEdges),
     PToken
-      ( PTokenLink
+      ( PTokenLink,
+        PTokenStyledText
       ),
     ProjectConf (bibliography, citationStyle),
     Prose (Prose, unProse),
@@ -91,7 +92,7 @@ import Lilac.Types
     emptyGPath,
     encodeGPath,
     gciToObjCell,
-    getHeadingText,
+    getHeadingStyledText,
     getSectionNumber,
     getTangledBlocks,
     ptext,
@@ -1311,10 +1312,10 @@ gciToName :: Archive -> Int -> GCI -> Maybe Prose
 gciToName archive offset gci
   | Just (obj, cell) <- gciToObjCell archive gci =
       case cell of
-        CHeading heading -> plain $ headingName heading
+        CHeading heading -> Just $ headingName heading
         CParagraph _
           | Just heading <- headingBefore obj -> --
-              plain $ "¶ in " <> headingName heading
+              Just $ Prose [ptext "¶ in " []] <> headingName heading
           | otherwise -> plain "¶ at the top of the page"
         CGlossaryTerm glossaryTerm ->
           Just
@@ -1358,9 +1359,12 @@ gciToName archive offset gci
         CCommand {} -> Nothing
   | otherwise = Nothing
   where
-    headingName :: Heading -> Text
+    headingName :: Heading -> Prose
     headingName heading =
-      "§ " <> getSectionNumber heading <> " " <> getHeadingText heading
+      LP.compressProse --
+        . Prose
+        $ ptext ("§ " <> getSectionNumber heading <> " ") []
+        : map PTokenStyledText (getHeadingStyledText heading)
     headingBefore :: Object -> Maybe Heading
     headingBefore obj = do
       (objOffset, _) <- IntMap.lookupLE gci.unGCI archive.offsets

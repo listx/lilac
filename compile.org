@@ -107,7 +107,8 @@ import Lilac.Types
     Object (Object, externalOids, orgDoc, symbols),
     OrgDoc (bibPaths, cells, citations, cslPath, glossary, headingOids, oid, pseudoEdges),
     PToken
-      ( PTokenLink
+      ( PTokenLink,
+        PTokenStyledText
       ),
     ProjectConf (bibliography, citationStyle),
     Prose (Prose, unProse),
@@ -120,7 +121,7 @@ import Lilac.Types
     emptyGPath,
     encodeGPath,
     gciToObjCell,
-    getHeadingText,
+    getHeadingStyledText,
     getSectionNumber,
     getTangledBlocks,
     ptext,
@@ -4538,16 +4539,22 @@ that uses it, which is where most footnotes are used. Otherwise we would call it
 tells the reader nothing about where the paragraph is. See
 [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::t:0300-weave-paragraph-names][t:0300-weave-paragraph-names]].
 
+The name of a heading keeps its markup [[(f:gciToName-heading)]], as it does in the
+table of contents and in a link to the heading (see
+[[id:9e28ea19-8a4d-4a92-bfd0-da70dc96b1ea::f:getHeadingStyledText][f:getHeadingStyledText]]), and as the term of a glossary entry does here.
+Otherwise we would name a backlink from under ~* The \~x\~ tool~
+~¶ in § 1 The x tool~, without the code.
+
 #+name: f:gciToName
 #+begin_src haskell
 gciToName :: Archive -> Int -> GCI -> Maybe Prose
 gciToName archive offset gci
   | Just (obj, cell) <- gciToObjCell archive gci =
       case cell of
-        CHeading heading -> plain $ headingName heading
+        CHeading heading -> Just $ headingName heading
         CParagraph _
           | Just heading <- headingBefore obj -> -- (ref:f:gciToName-paragraph)
-              plain $ "¶ in " <> headingName heading
+              Just $ Prose [ptext "¶ in " []] <> headingName heading
           | otherwise -> plain "¶ at the top of the page"
         CGlossaryTerm glossaryTerm ->
           Just
@@ -4591,9 +4598,12 @@ gciToName archive offset gci
         CCommand {} -> Nothing
   | otherwise = Nothing
   where
-    headingName :: Heading -> Text
+    headingName :: Heading -> Prose
     headingName heading =
-      "§ " <> getSectionNumber heading <> " " <> getHeadingText heading
+      LP.compressProse -- (ref:f:gciToName-heading)
+        . Prose
+        $ ptext ("§ " <> getSectionNumber heading <> " ") []
+        : map PTokenStyledText (getHeadingStyledText heading)
     headingBefore :: Object -> Maybe Heading
     headingBefore obj = do
       (objOffset, _) <- IntMap.lookupLE gci.unGCI archive.offsets

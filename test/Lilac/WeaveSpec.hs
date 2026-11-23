@@ -185,7 +185,8 @@ spec = do
   weaveExpect
     "0300-weave-paragraph-names"
     [ "class=\"footnote-backlink\">↑ ¶ at the top of the page</a>",
-      "class=\"footnote-backlink\">↑ ¶ in § 1 Usage</a>"
+      "class=\"footnote-backlink\">↑ ¶ in § 1 Usage</a>",
+      "class=\"footnote-backlink\">↑ ¶ in § 2 The <span class=\"code\">use</span> case</a>"
     ]
 
   weaveExpect
