@@ -274,8 +274,9 @@ blocks]]. An eleventh audit, of footnotes, glossaries, citations, and math, came
 next; its findings are under [[id:d5a6a6a6-2061-4ad8-b1b7-a76f99ca10e3][Audit of footnotes, glossaries, citations, and
 math]]. A twelfth audit, of building a project over time, came next. Its findings
 are under [[id:89869027-0dd8-4098-9bc0-4ba9c57f385a][Audit of building a project over time]]. A thirteenth audit, of unusual
-text and file names, came last. Its findings are under
-[[id:76d453e3-df71-43c0-821d-76b37de4879e][Audit of unusual text and file names]], at the end of this section.
+text and file names, came next. Its findings are under
+[[id:76d453e3-df71-43c0-821d-76b37de4879e][Audit of unusual text and file names]]. A fourteenth audit, of ~lilac serve~, came
+last. Its findings are under [[id:ab9bbb55-16e2-4a5e-9be3-836210619073][Audit of lilac serve]], at the end of this section.
 
 ** Wrong output
 
@@ -1451,3 +1452,72 @@ requires a language specifier~, though there is a language. A tab after the end 
 a ~#+begin_~ line fails with the message about header arguments on that line.
 Say that the tab is the problem in a keyword line, as for prose, and read a tab
 on a ~#+begin_~ line as a space.
+
+** Audit of lilac serve
+:PROPERTIES:
+:ID:       ab9bbb55-16e2-4a5e-9be3-836210619073
+:END:
+
+We did this audit on 2026-11-23, after we fixed all of the items above.
+~make tangle~, ~make test~ (416 examples), and ~make lint~ all pass.
+
+The earlier audits only touched ~lilac serve~ in passing. This one read
+[[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f][Serve]] and [[id:b0033603-7251-449b-ba7d-be4a1a118fd0::f:lilacServe][f:lilacServe]] in full, looked at the headers of what it serves, and
+drove it with a small WebSocket client that does what the live reload script of
+a page does, while the site changed in the ways that ~make~, ~lilac weave~, and
+our own ~make publish~ change it. Much of it works. A changed page reloads
+itself and no other page, and a changed image or CSS file reloads every page. A
+directory inside the site that is removed and made again is still watched.
+Paths outside of the site and hidden files are refused, and a port that is in
+use gets a clear error. We reproduced the first and the fourth item with that
+client, and a ~lilac~ built from the commit that fixed the last of the items
+above. We found the second from the headers, and the third and the fifth by
+reading the script. The items come roughly in order of
+severity.
+
+*** TODO serve: watch the site again after its directory is replaced
+
+~lilac serve site~ watches the directory ~site~. If that directory is removed and
+made again, as with ~rm -rf site~ and then ~make~ (an easy way to get rid of the
+pages of removed documents, which ~lilac weave~ leaves behind), the watch ends
+with it. The server goes on serving the new files, but no page reloads anymore,
+and nothing says so. Watch the new directory once it is there, and reload the
+open pages then, because their files changed while nothing was watching.
+
+*** TODO serve: make the browser check for a changed image or CSS file
+
+The static files come with a ~Last-Modified~ header but no ~Cache-Control~. A
+browser may then keep using its copy for a while without asking again, for about
+a tenth of the time since the file was last modified (see RFC 9111, section
+4.2.2). Also, a reload only checks the page itself, as in Chrome. So when an image
+of a figure that hadn't changed for a day changes, the page reloads, but may show
+the old image for more than two hours. Tell the browser to check every file
+again before using it (~Cache-Control: no-cache~), which costs a short request
+that usually gets a ~304 Not Modified~.
+
+*** TODO serve: reload pages for changes in the site, not in its Git directory
+
+Our own ~site~ is a Git repository, which ~make publish~ commits to, and other
+projects publish to GitHub Pages the same way. The watcher skips files whose
+names start with ~.~, but not files inside a directory whose name does. So every
+Git command that writes to ~site/.git~, even ~git status~, reloads every open page.
+Skip every path with a part that starts with ~.~, as the static file server does
+when it refuses to serve them.
+
+*** TODO serve: keep the scroll positions of each tab to itself
+
+Before it reloads, a page saves its scroll positions under one key in
+~localStorage~, which every tab of the site shares, and restores them from there
+after it loads. A change to an image or CSS file reloads every open page at
+once, so each tab overwrites the positions of the others, and a tab can end up
+at the position of another page. A page opened in another tab right after a
+reload can take them too. Keep them in ~sessionStorage~, which is kept across a
+reload but belongs to its tab.
+
+*** TODO serve: reload a page when it reconnects to a restarted server
+
+When ~lilac serve~ stops, an open page tries to connect again every two seconds,
+and when the server is back, it connects without reloading. If the site changed
+while the server was down, as when it was stopped to rebuild everything, the page
+keeps showing the old version until the next change. Reload the page when it
+connects again, because the server can't know what it missed.
