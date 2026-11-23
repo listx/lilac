@@ -35,12 +35,12 @@
       return map;
     }
 
-    const rawData = localStorage.getItem(storageKey);
+    const rawData = sessionStorage.getItem(storageKey); //
     if (rawData) {
       const prevScrollPositions = JSON.parse(rawData);
       setTimeout(() => {
         setScrollPositions(prevScrollPositions); //
-        localStorage.removeItem(storageKey);
+        sessionStorage.removeItem(storageKey);
       }, 200); //
     }
 
@@ -54,7 +54,7 @@
       }
 
       const currentScrollPositions = getScrollPositions(scrollSelectors);
-      localStorage.setItem(storageKey,
+      sessionStorage.setItem(storageKey,
                            JSON.stringify(currentScrollPositions)); //
 
       window.location.reload(); //
