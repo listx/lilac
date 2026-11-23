@@ -304,8 +304,11 @@ A twenty-sixth audit, of where paragraphs end, came next. Its findings are under
 [[id:ee5ef383-7c0e-44f6-81da-ff1483ecd956][Audit of where paragraphs end]]. A twenty-seventh audit, of the targets of Noweb
 references and of the warnings of the build, came next. Its findings are under
 [[id:a782fb54-562a-4bab-a8d4-7f87efe4a2f0][Audit of Noweb targets and of build warnings]]. A twenty-eighth audit, of the
-examples and of names, came last. Its findings are under
-[[id:9ba2c19f-fa24-4313-a57f-e51f421ac2df][Audit of the examples and of names]], at the end of this section.
+examples and of names, came next. Its findings are under
+[[id:9ba2c19f-fa24-4313-a57f-e51f421ac2df][Audit of the examples and of names]]. A twenty-ninth audit, of the claims of the
+User Manual and of comments in lists, came last. Its findings are under
+[[id:3e501219-1b3d-4112-8a57-734021294425][Audit of the claims of the manual and of comments in lists]], at the end of this
+section.
 
 ** Wrong output
 
@@ -2332,3 +2335,37 @@ block has it, and ~Found "[[file:...]]" links to Lilac documents~ lists a docume
 once for each link to it. The other errors of ~lilac archive~ list each link
 once, and [[id:ff8df182-b492-4f82-9d0c-996bc569e14e][an item of an earlier audit]] says that the errors about Noweb references
 do too.
+
+** Audit of the claims of the manual and of comments in lists
+:PROPERTIES:
+:ID:       3e501219-1b3d-4112-8a57-734021294425
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (474 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It checked the claims of the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] about block headers, and the prose
+around the fixes of the audits above, against what Lilac does. It also tried
+names with spaces in a row in line labels and footnotes, tangle paths that are
+directories or files on disk, the entries of ~index~ blocks, ~id:~ links to a
+block through the ID of a heading, and comments in list items and rich blocks,
+which the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] suggests for leaving text out. Much of it already holds.
+Line labels read spaces in a row as Noweb references do. ~lilac tangle~ says why
+it can't write a file over a directory. ~index~ blocks report an entry that is
+repeated or has no document. We reproduced every item below with a ~lilac~ built
+from the commit that fixed the last of the items above.
+
+*** TODO doc: say that a Noweb reference can't start or end with a space
+
+~<<x >>~ is not a Noweb reference, but the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] still says that "any ~<<~ that is followed by ~>>~ on the same line is a reference", and
+so do the prose of [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenNowebLinks][f:findBrokenNowebLinks]] and the section on [[id:d9b8b9d6-0334-4d9a-9146-d6bd158f0d77][Noweb references]],
+which says that the name "can be anything other than a newline".
+
+*** TODO parse: allow an indented comment in a list item before the next item
+
+A comment line or a ~#+begin_comment~ block indented like the text of a list item
+compiles if more of the item comes after it. But if the next item comes after
+it, ~lilac compile~ fails at the bullet of that item with ~unexpected '-'~ and
+~expecting space~. The same comment without indentation compiles.
