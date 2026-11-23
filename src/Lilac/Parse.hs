@@ -2168,6 +2168,9 @@ nowebLinkTargetParser :: OrgParser LinkTarget
 nowebLinkTargetParser = do
   _ <- string "<<"
   _ <- MP.notFollowedBy $ string "<" --
+  inside <- MP.lookAhead $ MP.manyTill (MP.anySingleBut '\n') (string ">>")
+  when (T.takeEnd 1 (T.pack inside) `elem` [" ", "\t"]) $ do
+    fail "a Noweb reference can't end with a space" --
   (oid, linkName) <- oidReferenceParser "" ">>" --
   _ <- string ">>"
   pure

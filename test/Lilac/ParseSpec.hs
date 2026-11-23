@@ -2253,6 +2253,22 @@ spec = do
       { anonBlockNumber = 1
       }
 
+  it "0007-blocks-noweb-space-before-end" $ do
+    let bodies line =
+          fmap
+            (\doc -> [block.body | CBlock block <- doc.cells])
+            . L.parseOrgDoc
+            $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", "#+begin_src sh", line, "#+end_src"]
+    forM_ ["cat <<EOF >>log", "<<x\t>>", "<< x >>"] $ \line ->
+      bodies line `shouldBe` Right [[BTokenString line]]
+    bodies "a <<x y>> b"
+      `shouldBe` Right
+        [ [ BTokenString "a ",
+            BTokenLinkTarget $ LinkTargetOid LinkOid {oid = nilOid, name = "x y"},
+            BTokenString " b"
+          ]
+        ]
+
   shouldFailWithMessage
     "0007-blocks-noweb-id-not-uuid"
     "ID \"0000000-0000-0000-0000-000000000001\" is not a UUID"

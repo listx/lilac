@@ -12967,6 +12967,9 @@ nowebLinkTargetParser :: OrgParser LinkTarget
 nowebLinkTargetParser = do
   _ <- string "<<"
   _ <- MP.notFollowedBy $ string "<" -- (ref:open-angle-bracket-check)
+  inside <- MP.lookAhead $ MP.manyTill (MP.anySingleBut '\n') (string ">>")
+  when (T.takeEnd 1 (T.pack inside) `elem` [" ", "\t"]) $ do
+    fail "a Noweb reference can't end with a space" -- (ref:f:nowebLinkTargetParser-space-before-end)
   (oid, linkName) <- oidReferenceParser "" ">>" -- (ref:f:nowebLinkTargetParser-oidReferenceParser)
   _ <- string ">>"
   pure
@@ -12980,6 +12983,38 @@ nowebLinkTargetParser = do
 [[(open-angle-bracket-check)]] lets us parse ~<<<ok>>>~ as ~<~ followed by a Noweb link
 of ~ok~. If we didn't have this, we would treat the initial ~<<~ as starting the
 Noweb link and end up with ~<ok~ instead. See [[ti:0007-blocks-noweb-intraline]].
+
+As in Orgmode, the name can't start or end with a space or a tab. A space at the
+start already fails, because [[f:compressedTextParser]] has to start with a
+character that is not a space. A space at the end doesn't, because
+[[f:compressedTextParser]] reads the spaces between words, and so the ones before
+~>>~ too. So without a check, ~cat <<EOF >>log~ in a shell script would be a
+reference to a block named ~EOF~. It would fail with
+~Found Noweb references to blocks that don't exist~, while Orgmode tangles it as
+it is. We look ahead at the text up to the ~>>~, and fail
+if it ends with a space or a tab [[(f:nowebLinkTargetParser-space-before-end)]].
+[[f:bTokenParser]] then backtracks, and reads the ~<<~ as text. See
+[[t:0007-blocks-noweb-space-before-end]].
+
+#+name: t:0007-blocks-noweb-space-before-end
+#+header: :noweb off
+#+begin_src haskell
+it "0007-blocks-noweb-space-before-end" $ do
+  let bodies line =
+        fmap
+          (\doc -> [block.body | CBlock block <- doc.cells])
+          . L.parseOrgDoc
+          $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", "#+begin_src sh", line, "#+end_src"]
+  forM_ ["cat <<EOF >>log", "<<x\t>>", "<< x >>"] $ \line ->
+    bodies line `shouldBe` Right [[BTokenString line]]
+  bodies "a <<x y>> b"
+    `shouldBe` Right
+      [ [ BTokenString "a ",
+          BTokenLinkTarget $ LinkTargetOid LinkOid {oid = nilOid, name = "x y"},
+          BTokenString " b"
+        ]
+      ]
+#+end_src
 
 Because the name of a Noweb reference can be almost anything, ordinary code can
 look like one. In C, ~return (a<<b)>>c;~ shifts ~a~ left and then right, but to us
@@ -19337,6 +19372,7 @@ Below are all of the individual test cases.
 <<t:0007-blocks-noweb>>
 <<t:0007-blocks-noweb-intraline>>
 <<t:0007-blocks-noweb-escape>>
+<<t:0007-blocks-noweb-space-before-end>>
 <<t:0007-blocks-noweb-id-not-uuid>>
 <<t:0007-blocks-duplicate-names>>
 <<t:0007-blocks-repeated-name>>
