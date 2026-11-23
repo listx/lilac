@@ -269,6 +269,7 @@ spec = do
   weaveExpect
     "0300-weave-untitled"
     [ "<title>test/Lilac/WeaveSpec/0300-weave-untitled.org</title>",
+      "<h1 id=\"top\">test/Lilac/WeaveSpec/0300-weave-untitled.org</h1>",
       "id=\"linkNumber-1\">test/Lilac/WeaveSpec/0300-weave-untitled.org</a>"
     ]
 

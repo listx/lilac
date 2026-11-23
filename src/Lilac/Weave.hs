@@ -532,11 +532,12 @@ toSafeHtmlId = T.map onlyKeepSomeChars
 
 weaveDocMeta :: M.Map Text Text -> HtmlWeaver ()
 weaveDocMeta m = do
-  case lookup "title" m of
-    Nothing -> pure ()
-    Just title -> do
-      h1_ [id_ "top"] . weaveProse $ titleProse title --
-      hr_ [class_ "title-underline"]
+  weaveConf <- ask
+  let title =
+        fromMaybe (plainProse "") --
+          $ getDocTitle weaveConf weaveConf.originObjectPath
+  h1_ [id_ "top"] $ weaveProse title --
+  hr_ [class_ "title-underline"]
   f "author" $ p_ [class_ "doc-meta-author"]
   f "date" $ p_ [class_ "doc-meta-date"]
   where

@@ -1197,11 +1197,12 @@ We weave the title with its markup [[(f:weaveDocMeta-title)]] (see [[f:titlePros
 #+begin_src haskell
 weaveDocMeta :: M.Map Text Text -> HtmlWeaver ()
 weaveDocMeta m = do
-  case lookup "title" m of
-    Nothing -> pure ()
-    Just title -> do
-      h1_ [id_ "top"] . weaveProse $ titleProse title -- (ref:f:weaveDocMeta-title)
-      hr_ [class_ "title-underline"]
+  weaveConf <- ask
+  let title =
+        fromMaybe (plainProse "") -- (ref:f:weaveDocMeta-getDocTitle)
+          $ getDocTitle weaveConf weaveConf.originObjectPath
+  h1_ [id_ "top"] $ weaveProse title -- (ref:f:weaveDocMeta-title)
+  hr_ [class_ "title-underline"]
   f "author" $ p_ [class_ "doc-meta-author"]
   f "date" $ p_ [class_ "doc-meta-date"]
   where
@@ -1220,6 +1221,12 @@ already checked that the title can be read, so this can only fail for an object
 that an older Lilac made. In that case, we weave the title as it is, without its
 markup.
 
+A document without a title gets a heading too, with its file name, as it is
+named everywhere else (see [[f:getDocTitle]] [[(f:weaveDocMeta-getDocTitle)]]).
+Otherwise its page would have no ~<h1>~, and so no anchor ~#top~ either. The last
+part of the breadcrumbs (see [[f:weaveBreadcrumbs]]) and the backlinks to the top
+of the page link to that anchor. See [[t:0300-weave-untitled]].
+
 #+name: f:titleProse
 #+begin_src haskell
 titleProse :: Text -> Prose
@@ -1228,12 +1235,12 @@ titleProse title = case parseTitle title of
   Left _ -> plainProse title
 #+end_src
 
-We use the title of a document to name it in the ~<title>~ of its page, in the
-site contents, and in a link to it without a description. We name a document
-without a ~#+title:~ by its file name in all three places. [[f:getDocTitle]] gives
-the title of a document, or its file name [[(f:getDocTitle-file-name)]]. The file
-name is relative to where ~lilac archive~ ran, the same as the ~docName~ of
-[[f:getRootRelativeOrgDocLink]].
+We use the title of a document to name it at the top of its page, in the
+~<title>~ of its page, in the site contents, and in a link to it without a
+description. We name a document without a ~#+title:~ by its file name in all
+four places. [[f:getDocTitle]] gives the title of a document, or its file name
+[[(f:getDocTitle-file-name)]]. The file name is relative to where ~lilac archive~
+ran, the same as the ~docName~ of [[f:getRootRelativeOrgDocLink]].
 
 #+name: f:getDocTitle
 #+begin_src haskell
@@ -3069,6 +3076,7 @@ See [[id:00000000-0000-0000-0000-000000000000]].
 weaveExpect
   "0300-weave-untitled"
   [ "<title>test/Lilac/WeaveSpec/0300-weave-untitled.org</title>",
+    "<h1 id=\"top\">test/Lilac/WeaveSpec/0300-weave-untitled.org</h1>",
     "id=\"linkNumber-1\">test/Lilac/WeaveSpec/0300-weave-untitled.org</a>"
   ]
 #+end_src
