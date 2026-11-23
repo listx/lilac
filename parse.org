@@ -7243,6 +7243,36 @@ immediate map data structure here where we use it as a key.
 
 The [[f:citationParser]] parses citations in the text.
 
+Orgmode has many citation styles, such as ~/t~ (~/text~), ~/na~ (~/noauthor~), ~/a~
+(~/author~), and ~/n~ (~/nocite~), and variants of them, such as the ~/f~ (full) of
+~/t/f~. Lilac only weaves ~/t~ and ~/na~ (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:citeToCiteprocCitationItems][f:citeToCiteprocCitationItems]]), so we store their long names by their short
+ones, and fail for any other style or variant [[(f:citationParser-style)]].
+Otherwise we would weave them as a citation without a style, without a word.
+Without the long names, we would do the same for ~/text~ and ~/noauthor~. So
+~[cite/text:@a]~ wouldn't put the name of the author before the citation, as
+~[cite/t:@a]~ does. See [[t:0014-citations-styles]].
+
+#+name: t:0014-citations-styles
+#+begin_src haskell
+it "0014-citations-styles" $ do
+  let parse :: Text -> Either Text OrgDoc
+      parse citation =
+        L.parseOrgDoc
+          . (nilOidOrgDocPrefix <>)
+          $ T.unlines ["#+cite_export: csl foo.csl", "#+bibliography: a.json", "", "See " <> citation <> "."]
+      styles :: Text -> Either Text [Maybe Text]
+      styles citation = fmap (\doc -> [sv | Citation {styleVariation = (sv, _)} <- doc.citations]) (parse citation)
+  styles "[cite:@a]" `shouldBe` Right [Nothing]
+  styles "[cite/t:@a]" `shouldBe` Right [Just "t"]
+  styles "[cite/text:@a]" `shouldBe` Right [Just "t"]
+  styles "[cite/na:@a]" `shouldBe` Right [Just "na"]
+  styles "[cite/noauthor:@a]" `shouldBe` Right [Just "na"]
+  forM_ ["[cite/a:@a]", "[cite/nocite:@a]", "[cite/t/f:@a]", "[cite/bogus:@a]"] $ \citation ->
+    parse citation
+      `shouldSatisfy` either (T.isInfixOf "Lilac only supports the citation styles \"/t\" (or \"/text\") and \"/na\" (or \"/noauthor\")") (const False)
+#+end_src
+
 #+name: f:citationParser
 #+begin_src haskell
 citationParser :: OrgParser Int
@@ -7252,9 +7282,20 @@ citationParser = do
   o <- MP.getOffset
   _ <- string "[cite"
   modify (\s -> s {insideCitation = True})
+  svOffset <- MP.getOffset
   sv1 <- MP.optional $ char '/' >> MP.label "style variation 1" svParser
   sv2 <- MP.optional $ char '/' >> MP.label "style variation 2" svParser
   _ <- char ':'
+  style <- case (T.pack <$> sv1, sv2) of -- (ref:f:citationParser-style)
+    (Nothing, Nothing) -> pure Nothing
+    (Just sv, Nothing)
+      | sv `elem` ["t", "text"] -> pure $ Just "t"
+      | sv `elem` ["na", "noauthor"] -> pure $ Just "na"
+    _ -> do
+      MP.setOffset svOffset
+      fail
+        $ "Lilac only supports the citation styles \"/t\" (or \"/text\") and \"/na\" (or \"/noauthor\"),"
+        <> " and no variants of them, such as the \"/f\" of \"/t/f\""
   when pState.insideHeading $ do
     MP.setOffset o
     fail -- (ref:f:citationParser-heading)
@@ -7285,7 +7326,7 @@ citationParser = do
         fmap fst $ lookup footnoteName pState.footnoteRefs
       c =
         Citation
-          { styleVariation = (T.pack <$> sv1, T.pack <$> sv2),
+          { styleVariation = (style, Nothing),
             noteNumber = maybeNoteNumber,
             cites = cites,
             prefix = fromMaybe (Prose []) citationPrefix,
@@ -7632,7 +7673,7 @@ Simple citation, without any locators or affixes.
 #+begin_src org
 ,#+cite_export: csl foo.csl
 ,#+bibliography: a.json
-[cite/v1/v2: @foo123-.:?!`'/*@+|(){}<>&_^$#%~]
+[cite/text: @foo123-.:?!`'/*@+|(){}<>&_^$#%~]
 #+end_src
 
 #+name: t:0014-citations-single-cite
@@ -7652,7 +7693,7 @@ shouldParseWithState
       bibPaths = ["a.json"],
       citations =
         [ Citation
-            { styleVariation = (Just "v1", Just "v2"),
+            { styleVariation = (Just "t", Nothing),
               noteNumber = Nothing,
               cites =
                 [ Cite
@@ -8019,7 +8060,7 @@ may be the case that the CSL processor decides to [[https://github.com/jgm/pando
 [cite:*global* prefix;@a1;global =suffix=]
 [cite/t: see;@source1;@source2;by Smith /et al./]
 [cite/t:see;@foo p. 7;@bar pp. 4;by foo]
-[cite/a/f:c.f.;the very important @@atkey @ once;the crucial @baz vol. 3]
+[cite/noauthor:c.f.;the very important @@atkey @ once;the crucial @baz vol. 3]
 #+end_src
 
 #+name: t:0014-citations-worg
@@ -8105,7 +8146,7 @@ shouldParseWithState
               suffix = Prose [ptext "by foo" []]
             },
           Citation
-            { styleVariation = (Just "a", Just "f"),
+            { styleVariation = (Just "na", Nothing),
               noteNumber = Nothing,
               cites =
                 [ Cite
@@ -19733,6 +19774,7 @@ Below are all of the individual test cases.
 <<t:0014-citations-locators>>
 <<t:0014-citations-locators-affixes>>
 <<t:0014-citations-worg>>
+<<t:0014-citations-styles>>
 <<t:0014-citations-unbalanced-brackets-prefix-opening>>
 <<t:0014-citations-unbalanced-brackets-prefix-closing>>
 <<t:0014-citations-unbalanced-brackets-suffix-opening>>

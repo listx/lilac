@@ -3812,9 +3812,20 @@ citationParser = do
   o <- MP.getOffset
   _ <- string "[cite"
   modify (\s -> s {insideCitation = True})
+  svOffset <- MP.getOffset
   sv1 <- MP.optional $ char '/' >> MP.label "style variation 1" svParser
   sv2 <- MP.optional $ char '/' >> MP.label "style variation 2" svParser
   _ <- char ':'
+  style <- case (T.pack <$> sv1, sv2) of --
+    (Nothing, Nothing) -> pure Nothing
+    (Just sv, Nothing)
+      | sv `elem` ["t", "text"] -> pure $ Just "t"
+      | sv `elem` ["na", "noauthor"] -> pure $ Just "na"
+    _ -> do
+      MP.setOffset svOffset
+      fail
+        $ "Lilac only supports the citation styles \"/t\" (or \"/text\") and \"/na\" (or \"/noauthor\"),"
+        <> " and no variants of them, such as the \"/f\" of \"/t/f\""
   when pState.insideHeading $ do
     MP.setOffset o
     fail --
@@ -3845,7 +3856,7 @@ citationParser = do
         fmap fst $ lookup footnoteName pState.footnoteRefs
       c =
         Citation
-          { styleVariation = (T.pack <$> sv1, T.pack <$> sv2),
+          { styleVariation = (style, Nothing),
             noteNumber = maybeNoteNumber,
             cites = cites,
             prefix = fromMaybe (Prose []) citationPrefix,

@@ -4086,7 +4086,7 @@ spec = do
         bibPaths = ["a.json"],
         citations =
           [ Citation
-              { styleVariation = (Just "v1", Just "v2"),
+              { styleVariation = (Just "t", Nothing),
                 noteNumber = Nothing,
                 cites =
                   [ Cite
@@ -4476,7 +4476,7 @@ spec = do
                 suffix = Prose [ptext "by foo" []]
               },
             Citation
-              { styleVariation = (Just "a", Just "f"),
+              { styleVariation = (Just "na", Nothing),
                 noteNumber = Nothing,
                 cites =
                   [ Cite
@@ -4502,6 +4502,23 @@ spec = do
             ]
       }
     defaultOrgParserState
+
+  it "0014-citations-styles" $ do
+    let parse :: Text -> Either Text OrgDoc
+        parse citation =
+          L.parseOrgDoc
+            . (nilOidOrgDocPrefix <>)
+            $ T.unlines ["#+cite_export: csl foo.csl", "#+bibliography: a.json", "", "See " <> citation <> "."]
+        styles :: Text -> Either Text [Maybe Text]
+        styles citation = fmap (\doc -> [sv | Citation {styleVariation = (sv, _)} <- doc.citations]) (parse citation)
+    styles "[cite:@a]" `shouldBe` Right [Nothing]
+    styles "[cite/t:@a]" `shouldBe` Right [Just "t"]
+    styles "[cite/text:@a]" `shouldBe` Right [Just "t"]
+    styles "[cite/na:@a]" `shouldBe` Right [Just "na"]
+    styles "[cite/noauthor:@a]" `shouldBe` Right [Just "na"]
+    forM_ ["[cite/a:@a]", "[cite/nocite:@a]", "[cite/t/f:@a]", "[cite/bogus:@a]"] $ \citation ->
+      parse citation
+        `shouldSatisfy` either (T.isInfixOf "Lilac only supports the citation styles \"/t\" (or \"/text\") and \"/na\" (or \"/noauthor\")") (const False)
 
   shouldFailWithMessage
     "0014-citations-unbalanced-brackets-prefix-opening"
