@@ -1900,10 +1900,22 @@ blockStartParser = do
   beginOffset <- MP.getOffset
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
-  srcLang <- MP.optional . MP.try $ do
+  langStart <- MP.optional . MP.try $ do
     _ <- MP.skipSome $ MP.satisfy isSpaceOrTab --
+    langOffset <- MP.getOffset
     src <- MP.takeWhile1P (Just "src language") isSrcLanguageChar
-    pure ("__src_language", src)
+    pure (langOffset, ("__src_language", src))
+  let srcLang = snd <$> langStart
+  case langStart of
+    Just (langOffset, _)
+      | blockType `notElem` ["src", "export"] -> do
+          MP.setOffset langOffset --
+          fail
+            . T.unpack
+            $ "a \"#+begin_"
+            <> blockType
+            <> "\" line takes nothing after its type; only \"#+begin_src\" takes a language, and \"#+begin_export\" a backend"
+    _ -> pure ()
   _ <- MP.takeWhileP (Just "space") isSpaceOrTab --
   when (blockType == "src" && srcLang == Nothing)
     $ fail "block type src requires a language specifier" --

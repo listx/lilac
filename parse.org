@@ -11697,10 +11697,22 @@ blockStartParser = do
   beginOffset <- MP.getOffset
   _ <- string' "#+begin_"
   blockType <- blockTypeParser
-  srcLang <- MP.optional . MP.try $ do
+  langStart <- MP.optional . MP.try $ do
     _ <- MP.skipSome $ MP.satisfy isSpaceOrTab -- (ref:f:blockStartParser-tab)
+    langOffset <- MP.getOffset
     src <- MP.takeWhile1P (Just "src language") isSrcLanguageChar
-    pure ("__src_language", src)
+    pure (langOffset, ("__src_language", src))
+  let srcLang = snd <$> langStart
+  case langStart of
+    Just (langOffset, _)
+      | blockType `notElem` ["src", "export"] -> do
+          MP.setOffset langOffset -- (ref:f:blockStartParser-no-lang)
+          fail
+            . T.unpack
+            $ "a \"#+begin_"
+            <> blockType
+            <> "\" line takes nothing after its type; only \"#+begin_src\" takes a language, and \"#+begin_export\" a backend"
+    _ -> pure ()
   _ <- MP.takeWhileP (Just "space") isSpaceOrTab -- (ref:f:blockStartParser-trailing-spaces)
   when (blockType == "src" && srcLang == Nothing)
     $ fail "block type src requires a language specifier" -- (ref:f:blockStartParser-require-lang)
@@ -11746,6 +11758,35 @@ specifier~, though it has one. A tab at the end of the line would fail with the
 message about header arguments below. Unlike keyword lines (see
 [[f:keywordSeparatorParser]]), nothing else looks for the exact start of this
 line after ~#+begin_~ and its type. See [[t:0007-block-src-tabs]].
+
+Only a source block takes a language, and only an export block takes a backend,
+as in ~#+begin_export html~, which we keep as its language too, so that its HTML
+is highlighted. Anything after the type of an example, quote, or verse block is
+an error [[(f:blockStartParser-no-lang)]]. In Orgmode, it is switches (such as ~-n~)
+for an example block, which Lilac doesn't support, and nothing at all for the
+other two. If we took it as the language, we would weave
+~#+begin_example haskell~ with Haskell highlighting. ~#+begin_example -n -r~
+would fail with the message about header arguments below. We check this after
+the ~MP.try~ that reads the language, which would otherwise throw the error
+away. The error is not lost to those of the other parsers of [[f:cellParser]],
+because it is further into the line than theirs (see [[f:cellMetaParser]]). See
+[[ti:0007-block-example-with-lang]].
+
+#+name: ti:0007-block-example-with-lang
+#+header: :tangle test/Lilac/ParseSpec/0007-block-example-with-lang
+#+begin_src org
+,#+begin_example haskell
+b
+,#+end_example
+#+end_src
+
+#+name: t:0007-block-example-with-lang
+#+begin_src haskell
+shouldFailWithMessage
+  "0007-block-example-with-lang"
+  "a \"#+begin_example\" line takes nothing after its type; only \"#+begin_src\" takes a language, and \"#+begin_export\" a backend"
+  16
+#+end_src
 
 We ignore spaces and tabs after the language
 [[(f:blockStartParser-trailing-spaces)]]. Anything else after it is an error
@@ -18717,6 +18758,7 @@ Below are all of the individual test cases.
 <<t:0006-unique-line-labels>>
 <<t:0007-block-src-without-lang>>
 <<t:0007-block-src-header-arguments>>
+<<t:0007-block-example-with-lang>>
 <<t:0007-block-src-tabs>>
 <<t:0007-blocks-spaces-at-end-of-line>>
 <<t:0004-headings-spaces-at-end>>

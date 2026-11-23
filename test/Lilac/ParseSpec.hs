@@ -1750,6 +1750,11 @@ spec = do
     "Lilac does not read header arguments (or anything else after the language) on the \"#+begin_\" line; put each header on its own \"#+header:\" line above the block, as in \"#+header: :tangle foo.hs\""
     20
 
+  shouldFailWithMessage
+    "0007-block-example-with-lang"
+    "a \"#+begin_example\" line takes nothing after its type; only \"#+begin_src\" takes a language, and \"#+begin_export\" a backend"
+    16
+
   it "0007-block-src-tabs" $ do
     let doc beginLine =
           L.parseOrgDoc
