@@ -10190,8 +10190,13 @@ the text of the heading before [[f:proseParser]] reads it, because a tag such as
 ~:my_tag:~ isn't prose that can be read (its ~_~ starts an underline that is never
 turned off). Like Orgmode, it only takes ~COMMENT~ in uppercase, and only takes
 the tags at the end of the heading, after a space, as in ~* Notes :noexport:~.
-The word ~COMMENT~ elsewhere, as in ~* A COMMENT~, and a tag that is not in a
-group of tags at the end, as in ~* The :noexport: tag~, are text. See
+Orgmode also finds ~COMMENT~ after the TODO keyword and the priority of a
+heading, as in ~* TODO [#A] COMMENT Notes~, so we skip a ~TODO~ or ~DONE~ (the
+keywords that Orgmode has unless a document names others) and a priority such as
+~[#A]~ before we look for it [[(f:failIfLeftOutHeading-keyword)]]. If we only
+looked at the first word, we would weave and tangle such a heading. The word
+~COMMENT~ elsewhere, as in ~* A COMMENT~, and a tag that is not in a group of tags
+at the end, as in ~* The :noexport: tag~, are text. See
 [[t:0004-headings-left-out]].
 
 #+name: f:failIfLeftOutHeading
@@ -10200,7 +10205,8 @@ failIfLeftOutHeading :: OrgParser ()
 failIfLeftOutHeading = do
   o <- MP.getOffset
   text <- T.stripEnd <$> MP.lookAhead (MP.takeWhileP Nothing (/= '\n'))
-  let firstWord = T.takeWhile (not . isSpaceOrTab) text
+  let afterKeyword = dropPriority . dropWord "DONE" $ dropWord "TODO" text -- (ref:f:failIfLeftOutHeading-keyword)
+      firstWord = T.takeWhile (not . isSpaceOrTab) afterKeyword
       lastWord = T.takeWhileEnd (not . isSpaceOrTab) text
       tags = filter (not . T.null) $ T.splitOn ":" lastWord
       hasRoomForTag = T.length lastWord > 2
@@ -10212,6 +10218,7 @@ failIfLeftOutHeading = do
           && all (T.all isTagChar) tags
       tagOffset = o + T.length text - T.length lastWord
   when (firstWord == "COMMENT") $ do
+    MP.setOffset $ o + T.length text - T.length afterKeyword
     fail
       "\"COMMENT\" at the start of a heading would be woven as text, along with everything under the heading, but Orgmode leaves all of it out of what it exports and tangles; to leave text out of the page, put it in a \"#+begin_comment\" block"
   when isTagGroup $ do
@@ -10226,6 +10233,19 @@ failIfLeftOutHeading = do
   where
     isSpaceOrTab c = c == ' ' || c == '\t'
     isTagChar c = isAlphaNum c || c `elem` ['_', '@', '#', '%']
+    dropWord :: Text -> Text -> Text
+    dropWord word t = case T.stripPrefix word t of
+      Just rest | T.null rest || T.any isSpaceOrTab (T.take 1 rest) -> T.dropWhile isSpaceOrTab rest
+      _ -> t
+    dropPriority :: Text -> Text
+    dropPriority t
+      | Just afterOpening <- T.stripPrefix "[#" t,
+        (priority, afterPriority) <- T.span isAlphaNum afterOpening,
+        not (T.null priority),
+        Just rest <- T.stripPrefix "]" afterPriority,
+        T.null rest || T.any isSpaceOrTab (T.take 1 rest) =
+          T.dropWhile isSpaceOrTab rest
+      | otherwise = t
 #+end_src
 
 #+name: t:0004-headings-left-out
@@ -10238,6 +10258,10 @@ it "0004-headings-left-out" $ do
       failsWith msg = either (T.isInfixOf msg) (const False)
   doc "* COMMENT Notes" `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
   doc "** COMMENT" `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
+  forM_ ["** TODO COMMENT Notes", "** DONE COMMENT", "** [#A] COMMENT Notes", "** TODO [#10] COMMENT Notes"] $ \heading ->
+    doc heading `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
+  doc "** TODO [#B] COMMENT Notes"
+    `shouldSatisfy` either (T.isPrefixOf "7:14:") (const False)
   doc "** Old :ARCHIVE:" `shouldSatisfy` failsWith "the tag \":ARCHIVE:\""
   doc "** Notes :draft:noexport:" `shouldSatisfy` failsWith "the tag \":noexport:\""
   doc "** Notes  :noexport: \t" `shouldSatisfy` failsWith "the tag \":noexport:\""
@@ -10255,6 +10279,9 @@ it "0004-headings-left-out" $ do
     [ "** COMMENTS",
       "** Comment on it",
       "** A COMMENT",
+      "** TODOCOMMENT",
+      "** TODO A COMMENT",
+      "** [#A]COMMENT",
       "** The ~:noexport:~ tag",
       "** The :noexport: tag",
       "** Notes :noexport",

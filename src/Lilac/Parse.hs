@@ -824,7 +824,8 @@ failIfLeftOutHeading :: OrgParser ()
 failIfLeftOutHeading = do
   o <- MP.getOffset
   text <- T.stripEnd <$> MP.lookAhead (MP.takeWhileP Nothing (/= '\n'))
-  let firstWord = T.takeWhile (not . isSpaceOrTab) text
+  let afterKeyword = dropPriority . dropWord "DONE" $ dropWord "TODO" text --
+      firstWord = T.takeWhile (not . isSpaceOrTab) afterKeyword
       lastWord = T.takeWhileEnd (not . isSpaceOrTab) text
       tags = filter (not . T.null) $ T.splitOn ":" lastWord
       hasRoomForTag = T.length lastWord > 2
@@ -836,6 +837,7 @@ failIfLeftOutHeading = do
           && all (T.all isTagChar) tags
       tagOffset = o + T.length text - T.length lastWord
   when (firstWord == "COMMENT") $ do
+    MP.setOffset $ o + T.length text - T.length afterKeyword
     fail
       "\"COMMENT\" at the start of a heading would be woven as text, along with everything under the heading, but Orgmode leaves all of it out of what it exports and tangles; to leave text out of the page, put it in a \"#+begin_comment\" block"
   when isTagGroup $ do
@@ -850,6 +852,19 @@ failIfLeftOutHeading = do
   where
     isSpaceOrTab c = c == ' ' || c == '\t'
     isTagChar c = isAlphaNum c || c `elem` ['_', '@', '#', '%']
+    dropWord :: Text -> Text -> Text
+    dropWord word t = case T.stripPrefix word t of
+      Just rest | T.null rest || T.any isSpaceOrTab (T.take 1 rest) -> T.dropWhile isSpaceOrTab rest
+      _ -> t
+    dropPriority :: Text -> Text
+    dropPriority t
+      | Just afterOpening <- T.stripPrefix "[#" t,
+        (priority, afterPriority) <- T.span isAlphaNum afterOpening,
+        not (T.null priority),
+        Just rest <- T.stripPrefix "]" afterPriority,
+        T.null rest || T.any isSpaceOrTab (T.take 1 rest) =
+          T.dropWhile isSpaceOrTab rest
+      | otherwise = t
 
 failIfHeadingNestsWithoutDirectParent :: Int -> Int -> OrgParser ()
 failIfHeadingNestsWithoutDirectParent current found =

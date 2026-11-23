@@ -1983,6 +1983,10 @@ spec = do
         failsWith msg = either (T.isInfixOf msg) (const False)
     doc "* COMMENT Notes" `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
     doc "** COMMENT" `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
+    forM_ ["** TODO COMMENT Notes", "** DONE COMMENT", "** [#A] COMMENT Notes", "** TODO [#10] COMMENT Notes"] $ \heading ->
+      doc heading `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
+    doc "** TODO [#B] COMMENT Notes"
+      `shouldSatisfy` either (T.isPrefixOf "7:14:") (const False)
     doc "** Old :ARCHIVE:" `shouldSatisfy` failsWith "the tag \":ARCHIVE:\""
     doc "** Notes :draft:noexport:" `shouldSatisfy` failsWith "the tag \":noexport:\""
     doc "** Notes  :noexport: \t" `shouldSatisfy` failsWith "the tag \":noexport:\""
@@ -2000,6 +2004,9 @@ spec = do
       [ "** COMMENTS",
         "** Comment on it",
         "** A COMMENT",
+        "** TODOCOMMENT",
+        "** TODO A COMMENT",
+        "** [#A]COMMENT",
         "** The ~:noexport:~ tag",
         "** The :noexport: tag",
         "** Notes :noexport",
