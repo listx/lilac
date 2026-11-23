@@ -317,9 +317,11 @@ of the keywords at the top of a document, came next. Its findings are under
 of tables and citations, came next. Its findings are under
 [[id:c4dcc8f9-8434-4959-843e-941a785561ea][Audit of tables and citations]]. A thirty-fourth audit, of the User Manual
 against the checks added by the audits above, and of footnotes and commented
-headings, came last. Its findings are under
-[[id:8f8db2a7-5647-430b-9a17-4cb1cca308ee][Audit of the manual, of footnotes, and of commented headings]], at the end of
-this section.
+headings, came next. Its findings are under
+[[id:8f8db2a7-5647-430b-9a17-4cb1cca308ee][Audit of the manual, of footnotes, and of commented headings]]. A
+thirty-fifth audit, of angle links and of brackets in links, came last. Its
+findings are under [[id:2d95fbe2-b1c1-4d2c-a085-60db3d052404][Audit of angle links and of brackets in links]], at the end
+of this section.
 
 ** Wrong output
 
@@ -2540,3 +2542,33 @@ Orgmode finds ~COMMENT~ after the TODO keyword and the priority of a heading, so
 it leaves ~* TODO COMMENT Notes~, ~* [#A] COMMENT Notes~, and ~* TODO [#B] COMMENT
 Notes~ out of what it exports and tangles. But Lilac only looks for ~COMMENT~ as
 the first word of a heading, so it weaves and tangles these.
+
+** Audit of angle links and of brackets in links
+:PROPERTIES:
+:ID:       2d95fbe2-b1c1-4d2c-a085-60db3d052404
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (480 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It tried the forms of links that the audit of the kinds of links didn't: angle
+links, brackets in the description and in the target of a link, and markup in a
+description. Much of it already holds. A description can have brackets and
+markup in it. We reproduced every item below with a ~lilac~ built from the
+commit that fixed the last of the items above.
+
+*** TODO parse: read angle links
+
+Orgmode reads ~<https://example.com/a b>~ as a link to the URL up to the ~>~,
+spaces and all, and weaves it without the angle brackets. Lilac weaves it as
+text around a raw link. So the page shows the ~<~ and ~>~, and the link ends at
+the first space. ~<mailto:a@b.c>~ is no link at all, because a raw link needs a
+~://~. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say that angle links are not supported.
+
+*** TODO parse: read escaped brackets in the target of a link
+
+Orgmode writes a ~]~ in the target of a link as ~\]~, as in
+~[[https://x.y/a\]b]]~. Lilac ends the target at the first ~]~, escaped or not,
+and fails with ~expecting '[' or ']'~ at the character after it.
