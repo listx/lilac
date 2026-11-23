@@ -33,7 +33,7 @@ test: tangle
 	cabal test $(CABAL_FLAGS) --test-show-details=direct --test-option=--format=progress
 	touch test
 
-lint: $(archive_file) tangle
+lint: $(archive_file) tangle weave #
 	$(LILAC) lint $(archive_file)
 	pre-commit run --all-files
 	touch lint #

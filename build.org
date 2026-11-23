@@ -999,11 +999,19 @@ place, so that we can just use the ~pre-commit~ tool to execute them all. See
 
 #+name: make:Run linters
 #+begin_src makefile
-lint: $(archive_file) tangle
+lint: $(archive_file) tangle weave # (ref:make:lint-weave)
 	<<make:lilac lint>>
 	pre-commit run --all-files
 	touch lint # (ref:touch lint)
 #+end_src
+
+The linters depend on [[make:Weave]] [[(make:lint-weave)]], because ~lilac weave~ makes
+checks of its own: that each ~file:~ link leads to a file, and that every citation
+has a style and a bibliography entry (see
+[[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside the documents]]). Without this prerequisite, ~make tangle~,
+~make test~, and ~make lint~ would all pass with a broken link, and only ~make weave~ (in CI, when it
+publishes the site) would catch it. In a fresh checkout, this also makes the
+first ~make lint~ fetch the [[(make:vendor-assets-vendored)][vendored assets]] that weaving needs.
 
 Aside: note that ~pre-commit~ isn't defined as a [[nix:tools][tool]] in the [[nix:devShellEnv]]. This
 is because we only define it in the ~mkShell~ wrapper in [[nix:devShell derivation]].
