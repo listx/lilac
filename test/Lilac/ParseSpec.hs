@@ -769,6 +769,52 @@ spec = do
     "a list item needs an empty line before it"
     10
 
+  it "0005-prose-cell-without-empty-line" $ do
+    let doc ls =
+          L.parseOrgDoc
+            . T.unlines
+            $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", ""]
+            <> ls
+        failsWith msg = either (T.isInfixOf msg) (const False)
+    forM_
+      [ (["text", "#+begin_src sh", "x", "#+end_src"], "a block"),
+        (["text", "#+BEGIN_EXAMPLE", "x", "#+END_EXAMPLE"], "a block"),
+        (["text", "#+begin_comment", "x", "#+end_comment"], "a block"),
+        (["text", "#+begin_note", "x", "#+end_note"], "a block"),
+        (["text", "#+name: foo", "#+begin_src sh", "x", "#+end_src"], "a keyword line"),
+        (["text", "| a |"], "a table"),
+        (["  - item", "    | a |"], "a table"),
+        (["text", "** Heading"], "a heading")
+      ]
+      $ \(ls, kind) ->
+        doc ls `shouldSatisfy` failsWith (kind <> " needs an empty line before it")
+    forM_
+      [ ["text", "#+end_note"],
+        ["text", "#+END_SRC  "]
+      ]
+      $ \ls -> doc ls `shouldSatisfy` failsWith "there is no rich block to end here"
+    doc ["#+begin_note", "text", "#+end_warning"]
+      `shouldSatisfy` failsWith "a \"#+begin_note\" block that starts here is never closed"
+    doc ["  - item", "    #+name: x"]
+      `shouldBe` Left
+        ( T.unlines
+            [ "6:5:",
+              "  |",
+              "6 |     #+name: x",
+              "  |     ^",
+              "a keyword line needs an empty line before it"
+            ]
+        )
+    forM_
+      [ ["text", "#+ not a keyword"],
+        ["text", "*bold* text"],
+        ["text =a", "#+end_src= more"],
+        ["text =a", "#+begin_src= more"],
+        ["text", "a | b"],
+        ["text", "", "| a |"]
+      ]
+      $ \ls -> doc ls `shouldSatisfy` isRight
+
   it "accepts empty input for \"notFollowedBy (char ' ')\"" $ do
     MP.parse
       (MP.notFollowedBy (char ' ') :: Parser ())

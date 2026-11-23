@@ -9382,10 +9382,16 @@ newlineAndIndentParser expectedIndentLen = do
   when (pState.activeRichBlock /= "") $ do
     let richBlockEnd = "\n#+end_" <> pState.activeRichBlock
     MP.notFollowedBy $ string' richBlockEnd
+  MP.notFollowedBy $ do
+    _ <- string' "\n#+end_" -- (ref:newlineAndIndentParser-any-block-end)
+    _ <- MP.takeWhileP Nothing (\c -> isAlphaNum c || c == '_' || c == '-')
+    spacesToEndOfLine
+    void (char '\n') <|> MP.eof
   MP.notFollowedBy $ string "\n" >> MP.optional onlySpaces >> commentLineStart -- (ref:newlineAndIndentParser-comment)
   MP.notFollowedBy $ string "\n" >> footnoteReferenceParser -- (ref:newlineAndIndentParser-footnote)
   _ <- string "\n"
   failForListItemWithoutEmptyLine -- (ref:newlineAndIndentParser-list-item)
+  failForCellWithoutEmptyLine -- (ref:newlineAndIndentParser-cell)
   maybeIndent -- (ref:newlineAndIndentParser-maybeIndent)
   failIfMisplacedPropertiesDrawer -- (ref:newlineAndIndentParser-misplaced-drawer)
   pure " "
@@ -9402,6 +9408,36 @@ newlineAndIndentParser expectedIndentLen = do
       when (startsListItem && not (T.null indent)) $ do
         MP.setOffset $ o + T.length indent
         fail "a list item needs an empty line before it"
+    failForCellWithoutEmptyLine :: OrgParser ()
+    failForCellWithoutEmptyLine = do
+      o <- MP.getOffset
+      line <- MP.lookAhead $ MP.takeWhileP Nothing (/= '\n')
+      let indent = T.takeWhile (== ' ') line
+          rest = T.drop (T.length indent) line
+          key = T.takeWhile isKeywordChar $ T.drop 2 rest
+          blockType = T.takeWhile isKeywordChar . T.drop 8 $ T.toLower rest
+          afterBlockType = T.drop (8 + T.length blockType) rest
+          stars = T.takeWhile (== '*') rest
+          kind :: Maybe String
+          kind
+            | "#+begin_" `T.isPrefixOf` T.toLower rest,
+              not (T.null blockType),
+              T.null afterBlockType || " " `T.isPrefixOf` afterBlockType =
+                Just "a block"
+            | "#+" `T.isPrefixOf` rest,
+              not (T.null key),
+              ":" `T.isPrefixOf` T.drop (2 + T.length key) rest =
+                Just "a keyword line"
+            | "|" `T.isPrefixOf` rest = Just "a table"
+            | T.null indent,
+              not (T.null stars),
+              " " `T.isPrefixOf` T.drop (T.length stars) rest =
+                Just "a heading"
+            | otherwise = Nothing
+      forM_ kind $ \k -> do
+        MP.setOffset $ o + T.length indent
+        fail $ k <> " needs an empty line before it"
+    isKeywordChar c = isAlphaNum c || c == '_' || c == '-'
     maybeIndent =
       if (expectedIndentLen == 0)
         then nonSpace
@@ -9435,6 +9471,19 @@ When we're inside an active rich block, we want to make sure we don't (greedily)
 parse the rich block end delimiter (see [[f:richBlockEndParser]]). So
 [[(f:newlineAndIndentParser-rich-block-boundary)]] makes this parser fail if it sees
 the delimiter up ahead. That way [[f:richBlockEndParser]] can pick it up.
+
+A line with only ~#+end_~ and a word on it ends the paragraph in any case
+[[(newlineAndIndentParser-any-block-end)]], even if it doesn't end the active rich
+block, or if there is none. [[f:richBlockEndParser]] then reads it as the next cell,
+and fails with an error that says that there is no rich block to end there (or,
+inside a rich block, that the rich block is never closed). Otherwise we would
+read such a line as more of the paragraph, and a stray ~#+end_note~ would fail
+with an error about a ~_~ that turns on a style that is never turned off.
+
+A line with more after it, as in a wrapped line of prose that starts with
+~#+end_src\~,~, is text, as in Orgmode. For the same reason,
+[[(newlineAndIndentParser-cell)]] only takes a line as the start of a block if the
+type of the block is followed by a space or the end of the line. See [[t:0005-prose-cell-without-empty-line]].
 
 The ~maybeIndent~ [[(newlineAndIndentParser-maybeIndent)]] handles the case where
 there is no indentation (with ~nonSpace~), or where there is indentation (with
@@ -9548,6 +9597,70 @@ child item at the indentation of the text of its parent, which is how Orgmode
 nests lists, as more of the text of the parent. For example, we would read
 [[ti:0009-list-items-need-blank-line-separator]] as ~a 1) b~. A bullet without
 indentation is plain text on purpose (see [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]]), so we leave it alone.
+
+The same goes for a line that starts another cell
+[[(newlineAndIndentParser-cell)]]: a block (including a rich block and a
+~#+begin_comment~ block), a keyword line such as ~#+name:~, a table, or a heading.
+Without this check, we would read these lines as more of the paragraph, because
+a paragraph only ends at an empty line, or at a few lines such as a comment line
+or a footnote definition. We would weave a block as text, as in
+~text #+begin_src sh x #+end_src~, and its ~_~ markers would turn on an
+underline. We would weave the contents of a ~#+begin_comment~ block as text too,
+though they were meant to be left out. And we would weave a table in a list item
+as more of the text of the item. A heading would fail with an error about a ~*~
+that turns on a style that is never turned off. Orgmode ends the paragraph at
+such a line instead. So these lines fail with an error that says to put an empty
+line before them, as standalone math already does (see [[f:mathFragmentStandaloneParser]]). See
+[[t:0005-prose-cell-without-empty-line]].
+
+#+name: t:0005-prose-cell-without-empty-line
+#+begin_src haskell
+it "0005-prose-cell-without-empty-line" $ do
+  let doc ls =
+        L.parseOrgDoc
+          . T.unlines
+          $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", ""]
+          <> ls
+      failsWith msg = either (T.isInfixOf msg) (const False)
+  forM_
+    [ (["text", "#+begin_src sh", "x", "#+end_src"], "a block"),
+      (["text", "#+BEGIN_EXAMPLE", "x", "#+END_EXAMPLE"], "a block"),
+      (["text", "#+begin_comment", "x", "#+end_comment"], "a block"),
+      (["text", "#+begin_note", "x", "#+end_note"], "a block"),
+      (["text", "#+name: foo", "#+begin_src sh", "x", "#+end_src"], "a keyword line"),
+      (["text", "| a |"], "a table"),
+      (["  - item", "    | a |"], "a table"),
+      (["text", "** Heading"], "a heading")
+    ]
+    $ \(ls, kind) ->
+      doc ls `shouldSatisfy` failsWith (kind <> " needs an empty line before it")
+  forM_
+    [ ["text", "#+end_note"],
+      ["text", "#+END_SRC  "]
+    ]
+    $ \ls -> doc ls `shouldSatisfy` failsWith "there is no rich block to end here"
+  doc ["#+begin_note", "text", "#+end_warning"]
+    `shouldSatisfy` failsWith "a \"#+begin_note\" block that starts here is never closed"
+  doc ["  - item", "    #+name: x"]
+    `shouldBe` Left
+      ( T.unlines
+          [ "6:5:",
+            "  |",
+            "6 |     #+name: x",
+            "  |     ^",
+            "a keyword line needs an empty line before it"
+          ]
+      )
+  forM_
+    [ ["text", "#+ not a keyword"],
+      ["text", "*bold* text"],
+      ["text =a", "#+end_src= more"],
+      ["text =a", "#+begin_src= more"],
+      ["text", "a | b"],
+      ["text", "", "| a |"]
+    ]
+    $ \ls -> doc ls `shouldSatisfy` isRight
+#+end_src
 
 #+name: ti:0005-prose-list-item-without-empty-line
 #+header: :tangle test/Lilac/ParseSpec/0005-prose-list-item-without-empty-line
@@ -19156,6 +19269,7 @@ Below are all of the individual test cases.
 <<t:0005-prose-paragraphs>>
 <<t:0005-prose-paragraphs-comment>>
 <<t:0005-prose-list-item-without-empty-line>>
+<<t:0005-prose-cell-without-empty-line>>
 <<t:0005-notFollowedBy-behavior-for-empty-input>>
 <<t:0005-styled-strings-bold>>
 <<t:0005-styled-strings-complex-punctuation>>

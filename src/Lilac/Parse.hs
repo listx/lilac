@@ -1684,10 +1684,16 @@ newlineAndIndentParser expectedIndentLen = do
   when (pState.activeRichBlock /= "") $ do
     let richBlockEnd = "\n#+end_" <> pState.activeRichBlock
     MP.notFollowedBy $ string' richBlockEnd
+  MP.notFollowedBy $ do
+    _ <- string' "\n#+end_" --
+    _ <- MP.takeWhileP Nothing (\c -> isAlphaNum c || c == '_' || c == '-')
+    spacesToEndOfLine
+    void (char '\n') <|> MP.eof
   MP.notFollowedBy $ string "\n" >> MP.optional onlySpaces >> commentLineStart --
   MP.notFollowedBy $ string "\n" >> footnoteReferenceParser --
   _ <- string "\n"
   failForListItemWithoutEmptyLine --
+  failForCellWithoutEmptyLine --
   maybeIndent --
   failIfMisplacedPropertiesDrawer --
   pure " "
@@ -1704,6 +1710,36 @@ newlineAndIndentParser expectedIndentLen = do
       when (startsListItem && not (T.null indent)) $ do
         MP.setOffset $ o + T.length indent
         fail "a list item needs an empty line before it"
+    failForCellWithoutEmptyLine :: OrgParser ()
+    failForCellWithoutEmptyLine = do
+      o <- MP.getOffset
+      line <- MP.lookAhead $ MP.takeWhileP Nothing (/= '\n')
+      let indent = T.takeWhile (== ' ') line
+          rest = T.drop (T.length indent) line
+          key = T.takeWhile isKeywordChar $ T.drop 2 rest
+          blockType = T.takeWhile isKeywordChar . T.drop 8 $ T.toLower rest
+          afterBlockType = T.drop (8 + T.length blockType) rest
+          stars = T.takeWhile (== '*') rest
+          kind :: Maybe String
+          kind
+            | "#+begin_" `T.isPrefixOf` T.toLower rest,
+              not (T.null blockType),
+              T.null afterBlockType || " " `T.isPrefixOf` afterBlockType =
+                Just "a block"
+            | "#+" `T.isPrefixOf` rest,
+              not (T.null key),
+              ":" `T.isPrefixOf` T.drop (2 + T.length key) rest =
+                Just "a keyword line"
+            | "|" `T.isPrefixOf` rest = Just "a table"
+            | T.null indent,
+              not (T.null stars),
+              " " `T.isPrefixOf` T.drop (T.length stars) rest =
+                Just "a heading"
+            | otherwise = Nothing
+      forM_ kind $ \k -> do
+        MP.setOffset $ o + T.length indent
+        fail $ k <> " needs an empty line before it"
+    isKeywordChar c = isAlphaNum c || c == '_' || c == '-'
     maybeIndent =
       if (expectedIndentLen == 0)
         then nonSpace
