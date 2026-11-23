@@ -216,6 +216,7 @@ import System.OsPath qualified as P
 <<f:describeBlock>>
 <<f:findBlocksNamedElsewhere>>
 <<f:findDuplicateTanglePaths>>
+<<f:findTanglePathsAsDirectories>>
 <<f:findDuplicateOids>>
 <<f:findBrokenFileLinks>>
 <<f:getCitationDeps>>
@@ -877,6 +878,7 @@ mkArchive pathObjs = do
       brokenNowebLinks = findBrokenNowebLinks pathObjs symbols -- (ref:f:mkArchive-brokenNowebLinks)
       nowebLinksToNonBlocks = findNowebLinksToNonBlocks pathObjs symbols -- (ref:f:mkArchive-nowebLinksToNonBlocks)
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty -- (ref:f:mkArchive-findDuplicateTanglePaths)
+      tanglePathsAsDirectories = findTanglePathsAsDirectories pathObjsNonEmpty -- (ref:f:mkArchive-findTanglePathsAsDirectories)
       duplicateOids = findDuplicateOids pathObjs -- (ref:f:mkArchive-findDuplicateOids)
       misplacedBibliographies = findMisplacedBibliographies pathObjsNonEmpty -- (ref:f:mkArchive-findMisplacedBibliographies)
   if
@@ -917,6 +919,12 @@ mkArchive pathObjs = do
           <> intercalate
             "\n"
             (map showDuplicateTanglePaths duplicateTanglePaths)
+    | tanglePathsAsDirectories /= [] ->
+        Left
+          $ "Found tangle paths that other tangle paths need as a directory:\n"
+          <> intercalate
+            "\n"
+            (map showTanglePathAsDirectory tanglePathsAsDirectories)
     | misplacedBibliographies /= [] ->
         Left
           $ "Found documents that need exactly one \"#+print_bibliography:\" line, where the bibliography of their citations goes:\n"
@@ -978,6 +986,17 @@ mkArchive pathObjs = do
     showDuplicateTanglePaths :: (Text, [GPath]) -> String
     showDuplicateTanglePaths (tanglePath, gPaths) =
       "  " <> (T.unpack tanglePath) <> " (" <> (show $ map decodeGPath gPaths) <> ")"
+    showTanglePathAsDirectory :: ((Text, GPath), (Text, GPath)) -> String
+    showTanglePathAsDirectory ((filePath, fileGPath), (insidePath, insideGPath)) =
+      "  "
+        <> T.unpack filePath
+        <> " ("
+        <> decodeGPath fileGPath
+        <> ") is the directory of "
+        <> T.unpack insidePath
+        <> " ("
+        <> decodeGPath insideGPath
+        <> ")"
     showDuplicateOids :: (OID, [GPath]) -> String
     showDuplicateOids (oid, gPaths) =
       "  " <> show oid <> " (" <> (show $ map decodeGPath gPaths) <> ")"
@@ -2885,6 +2904,75 @@ expectArchiveError
   )
 #+end_src
 
+** Tangle paths that are the directory of another
+
+A tangle path can't name a file and a directory at once, as ~x~ and ~x/y~ do. Each
+of them is unique, so [[f:findDuplicateTanglePaths]] lets them through. Without
+another check, ~lilac tangle~ would write ~x~, and then fail for ~x/y~ with
+~could not write "out/x/y": out/x: createDirectory: already exists~. That is
+after it has written some of the files, which [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]] is careful not
+to do. The error also doesn't say which blocks are in the way of each other. So [[f:findTanglePathsAsDirectories]]
+finds each tangle path that is the start of another one, up to a ~/~, and
+[[f:mkArchive]] fails for them [[(f:mkArchive-findTanglePathsAsDirectories)]]. The two
+paths can come from one document or from two. Tangle paths are normalized (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:normaliseTanglePath][f:normaliseTanglePath]]), so a path such as ~x//y~ is already ~x/y~ here.
+
+#+name: f:findTanglePathsAsDirectories
+#+begin_src haskell
+findTanglePathsAsDirectories :: [(GPath, Object)] -> [((Text, GPath), (Text, GPath))]
+findTanglePathsAsDirectories pathObjs =
+  [ (file, inside)
+  | file@(filePath, _) <- tanglePaths,
+    inside@(insidePath, _) <- tanglePaths,
+    (filePath <> "/") `T.isPrefixOf` insidePath
+  ]
+  where
+    tanglePaths :: [(Text, GPath)]
+    tanglePaths =
+      [ (tanglePath, gPath)
+      | (gPath, obj) <- pathObjs,
+        tanglePath <- map fst $ getTangledBlocks obj.orgDoc.cells
+      ]
+#+end_src
+
+*** Tests
+
+#+name: ti:0007-blocks-tangle-path-as-directory
+#+header: :tangle test/Lilac/CompileSpec/0007-blocks-tangle-path-as-directory
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000000c
+:END:
+
+,#+header: :tangle foo
+,#+begin_src haskell
+hello
+,#+end_src
+
+,#+header: :tangle foo/bar
+,#+begin_src haskell
+world
+,#+end_src
+
+,#+header: :tangle foobar
+,#+begin_src haskell
+not inside foo
+,#+end_src
+#+end_src
+
+#+name: t:0007-blocks-tangle-path-as-directory
+#+begin_src haskell
+expectArchiveError
+  ["0007-blocks-tangle-path-as-directory"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found tangle paths that other tangle paths need as a directory:",
+          "  foo (test/Lilac/CompileSpec/0007-blocks-tangle-path-as-directory) is the directory of foo/bar (test/Lilac/CompileSpec/0007-blocks-tangle-path-as-directory)"
+        ]
+  )
+#+end_src
+
 ** Duplicate OID detection
 :PROPERTIES:
 :ID:       ac9d4f4c-be76-44e0-86b4-0435663d71b6
@@ -4678,6 +4766,7 @@ Below are all of the individual test cases.
 <<t:0402-doc-symbols-empty-object>>
 <<t:0403-backlinks-empty-object>>
 <<t:0007-blocks-duplicate-tangle-paths-across-objs>>
+<<t:0007-blocks-tangle-path-as-directory>>
 <<t:0404-duplicate-doc-oids>>
 <<t:0404-duplicate-heading-oids>>
 <<t:0100-dag-no-loops>>

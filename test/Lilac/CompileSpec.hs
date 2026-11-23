@@ -222,6 +222,16 @@ spec = do
     )
 
   expectArchiveError
+    ["0007-blocks-tangle-path-as-directory"]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found tangle paths that other tangle paths need as a directory:",
+            "  foo (test/Lilac/CompileSpec/0007-blocks-tangle-path-as-directory) is the directory of foo/bar (test/Lilac/CompileSpec/0007-blocks-tangle-path-as-directory)"
+          ]
+    )
+
+  expectArchiveError
     [ "0404-duplicate-doc-oids-a",
       "0404-duplicate-doc-oids-b"
     ]

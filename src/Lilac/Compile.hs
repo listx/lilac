@@ -293,6 +293,7 @@ mkArchive pathObjs = do
       brokenNowebLinks = findBrokenNowebLinks pathObjs symbols --
       nowebLinksToNonBlocks = findNowebLinksToNonBlocks pathObjs symbols --
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty --
+      tanglePathsAsDirectories = findTanglePathsAsDirectories pathObjsNonEmpty --
       duplicateOids = findDuplicateOids pathObjs --
       misplacedBibliographies = findMisplacedBibliographies pathObjsNonEmpty --
   if
@@ -333,6 +334,12 @@ mkArchive pathObjs = do
           <> intercalate
             "\n"
             (map showDuplicateTanglePaths duplicateTanglePaths)
+    | tanglePathsAsDirectories /= [] ->
+        Left
+          $ "Found tangle paths that other tangle paths need as a directory:\n"
+          <> intercalate
+            "\n"
+            (map showTanglePathAsDirectory tanglePathsAsDirectories)
     | misplacedBibliographies /= [] ->
         Left
           $ "Found documents that need exactly one \"#+print_bibliography:\" line, where the bibliography of their citations goes:\n"
@@ -394,6 +401,17 @@ mkArchive pathObjs = do
     showDuplicateTanglePaths :: (Text, [GPath]) -> String
     showDuplicateTanglePaths (tanglePath, gPaths) =
       "  " <> (T.unpack tanglePath) <> " (" <> (show $ map decodeGPath gPaths) <> ")"
+    showTanglePathAsDirectory :: ((Text, GPath), (Text, GPath)) -> String
+    showTanglePathAsDirectory ((filePath, fileGPath), (insidePath, insideGPath)) =
+      "  "
+        <> T.unpack filePath
+        <> " ("
+        <> decodeGPath fileGPath
+        <> ") is the directory of "
+        <> T.unpack insidePath
+        <> " ("
+        <> decodeGPath insideGPath
+        <> ")"
     showDuplicateOids :: (OID, [GPath]) -> String
     showDuplicateOids (oid, gPaths) =
       "  " <> show oid <> " (" <> (show $ map decodeGPath gPaths) <> ")"
@@ -578,6 +596,21 @@ findDuplicateTanglePaths pathObjs =
         | (gPath, obj) <- pathObjs,
           tanglePath <- map fst $ getTangledBlocks obj.orgDoc.cells
         ]
+
+findTanglePathsAsDirectories :: [(GPath, Object)] -> [((Text, GPath), (Text, GPath))]
+findTanglePathsAsDirectories pathObjs =
+  [ (file, inside)
+  | file@(filePath, _) <- tanglePaths,
+    inside@(insidePath, _) <- tanglePaths,
+    (filePath <> "/") `T.isPrefixOf` insidePath
+  ]
+  where
+    tanglePaths :: [(Text, GPath)]
+    tanglePaths =
+      [ (tanglePath, gPath)
+      | (gPath, obj) <- pathObjs,
+        tanglePath <- map fst $ getTangledBlocks obj.orgDoc.cells
+      ]
 
 findDuplicateOids :: [(GPath, Object)] -> [(OID, [GPath])]
 findDuplicateOids pathObjs =
