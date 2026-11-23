@@ -239,6 +239,7 @@ import Toml (decode)
 import Toml.Schema
   ( Result (Failure, Success),
   )
+import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
 
 readOsPath :: ReadM OsPath
 readOsPath = f =<< str
@@ -946,7 +947,7 @@ lilacServe globalOpts serveOpts = do
           fsChan
           logLock
           globalOpts.verbose
-          $ staticApp (defaultFileServerSettings targetDir)
+          $ staticApp (defaultFileServerSettings targetDir) {ssMaxAge = NoCache} --
       teardown = do
         wasServing <- readIORef serving
         when wasServing $ putTextLn "\nLilac server has stopped."

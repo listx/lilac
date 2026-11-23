@@ -262,7 +262,7 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
             resp'
               $ responseLBS
                 status200
-                [("Content-Type", "text/html")]
+                [("Content-Type", "text/html"), ("Cache-Control", "no-cache")] -- (ref:f:liveReloadMiddleware-no-cache)
                 (injectScript content)
         | otherwise -> baseApp req' resp'
     injectScript body =
@@ -326,6 +326,11 @@ them against ~/~ instead of ~/design/~. So we redirect such a request to the sam
 path with a slash at the end [[(f:liveReloadMiddleware-redirect)]], and keep its
 query string. The browser then asks for ~/design/~, which we serve as described
 above.
+
+A page says ~Cache-Control: no-cache~ [[(f:liveReloadMiddleware-no-cache)]], as every
+other file of the site does (see [[id:b0033603-7251-449b-ba7d-be4a1a118fd0::(f:lilacServe-no-cache)]]), so that the
+browser never shows its old copy without asking first, as when it goes back to
+the page.
 
 [[f:readStableHtmlFile]] [[(f:liveReloadMiddleware-readStableHtmlFile)]] reads the file
 until it stabilizes (it was not modified while we read it, and it has a ~</html>~

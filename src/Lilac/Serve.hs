@@ -126,7 +126,7 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
             resp'
               $ responseLBS
                 status200
-                [("Content-Type", "text/html")]
+                [("Content-Type", "text/html"), ("Cache-Control", "no-cache")] --
                 (injectScript content)
         | otherwise -> baseApp req' resp'
     injectScript body =
