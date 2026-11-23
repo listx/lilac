@@ -469,6 +469,7 @@ data OrgParserState = OrgParserState
     pseudoEdges :: [PseudoEdge], --
     linkNumber :: Int, --
     tanglePaths :: Set Text, --
+    todoKeywords :: [Text], --
     insideBlock :: Bool, --
     activeRichBlock :: Text, --
     anonBlockNumber :: Int, --
@@ -521,6 +522,7 @@ defaultOrgParserState =
       pseudoEdges = [],
       linkNumber = 0,
       tanglePaths = Set.empty,
+      todoKeywords = ["TODO", "DONE"],
       insideBlock = False,
       activeRichBlock = "",
       anonBlockNumber = 0,

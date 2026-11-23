@@ -245,7 +245,8 @@ import Lilac.Types as OrgParserState
         styleMarkerOffsets,
         styleMask,
         tableNumber,
-        tanglePaths
+        tanglePaths,
+        todoKeywords
       ),
   )
 import Network.URI qualified as N
@@ -619,11 +620,22 @@ docMetaParser = do
       cslPath <- case lookup "cite_export" metaKVs of
         Just maybeCslPath -> validateCslPath maybeCslPath
         Nothing -> pure Nothing
+      let declaredTodoKeywords =
+            [ T.takeWhile (/= '(') word
+            | (_, (key, value)) <- metaKVsList,
+              key `elem` ["todo", "seq_todo", "typ_todo"], --
+              word <- T.words value,
+              word /= "|"
+            ]
       modify $ \s ->
         s
           { OrgParserState.bibPaths = bibPaths,
             OrgParserState.cslPath = cslPath,
-            docOid = oid
+            docOid = oid,
+            todoKeywords =
+              if null declaredTodoKeywords
+                then s.todoKeywords
+                else declaredTodoKeywords
           }
       pure (oid, cslPath, bibPaths, topLevelDrawerProps <> metaKVs)
 
@@ -825,8 +837,9 @@ headingParser = do
 failIfLeftOutHeading :: OrgParser ()
 failIfLeftOutHeading = do
   o <- MP.getOffset
+  pState <- get
   text <- T.stripEnd <$> MP.lookAhead (MP.takeWhileP Nothing (/= '\n'))
-  let afterKeyword = dropPriority . dropWord "DONE" $ dropWord "TODO" text --
+  let afterKeyword = dropPriority $ dropKeyword pState.todoKeywords text --
       firstWord = T.takeWhile (not . isSpaceOrTab) afterKeyword
       lastWord = T.takeWhileEnd (not . isSpaceOrTab) text
       tags = filter (not . T.null) $ T.splitOn ":" lastWord
@@ -854,10 +867,12 @@ failIfLeftOutHeading = do
   where
     isSpaceOrTab c = c == ' ' || c == '\t'
     isTagChar c = isAlphaNum c || c `elem` ['_', '@', '#', '%']
-    dropWord :: Text -> Text -> Text
-    dropWord word t = case T.stripPrefix word t of
-      Just rest | T.null rest || T.any isSpaceOrTab (T.take 1 rest) -> T.dropWhile isSpaceOrTab rest
-      _ -> t
+    dropKeyword :: [Text] -> Text -> Text
+    dropKeyword keywords t =
+      let word = T.takeWhile (not . isSpaceOrTab) t
+       in if word `elem` keywords
+            then T.dropWhile isSpaceOrTab $ T.drop (T.length word) t
+            else t
     dropPriority :: Text -> Text
     dropPriority t
       | Just afterOpening <- T.stripPrefix "[#" t,

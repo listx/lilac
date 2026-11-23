@@ -2044,6 +2044,13 @@ spec = do
       doc heading `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
     doc "** TODO [#B] COMMENT Notes"
       `shouldSatisfy` either (T.isPrefixOf "7:14:") (const False)
+    let withTodo :: Text -> Either Text OrgDoc
+        withTodo heading =
+          L.parseOrgDoc
+            $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "#+todo: NEXT(n) | DONE", "#+todo: WAIT", "", heading, "", "text"]
+    forM_ ["* NEXT COMMENT Notes", "* WAIT COMMENT Notes", "* DONE [#A] COMMENT Notes"] $ \heading ->
+      withTodo heading `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
+    withTodo "* TODO COMMENT Notes" `shouldSatisfy` isRight
     doc "** Old :ARCHIVE:" `shouldSatisfy` failsWith "the tag \":ARCHIVE:\""
     doc "** Notes :draft:noexport:" `shouldSatisfy` failsWith "the tag \":noexport:\""
     doc "** Notes  :noexport: \t" `shouldSatisfy` failsWith "the tag \":noexport:\""

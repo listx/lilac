@@ -444,6 +444,7 @@ data OrgParserState = OrgParserState
     pseudoEdges :: [PseudoEdge], -- (ref:data:OrgParserState-pseudoEdges)
     linkNumber :: Int, -- (ref:data:OrgParserState-linkNumber)
     tanglePaths :: Set Text, -- (ref:data:OrgParserState-tanglePaths)
+    todoKeywords :: [Text], -- (ref:data:OrgParserState-todoKeywords)
     insideBlock :: Bool, -- (ref:data:OrgParserState-insideBlock)
     activeRichBlock :: Text, -- (ref:data:OrgParserState-activeRichBlock)
     anonBlockNumber :: Int, -- (ref:data:OrgParserState-anonBlockNumber)
@@ -502,6 +503,7 @@ defaultOrgParserState =
       pseudoEdges = [],
       linkNumber = 0,
       tanglePaths = Set.empty,
+      todoKeywords = ["TODO", "DONE"],
       insideBlock = False,
       activeRichBlock = "",
       anonBlockNumber = 0,
@@ -602,6 +604,11 @@ All cells, even if they are not named, are sequentially numbered in ~cellNumber~
 in ~pseudoEdges~ [[(data:OrgParserState-pseudoEdges)]] (see [[id:3dcdfd21-5e2e-45bf-90bd-3a6a919724c5][~pseudoEdges~]]).
 
 *** Fields for blocks
+
+The ~todoKeywords~ [[(data:OrgParserState-todoKeywords)]] are the TODO keywords of
+the document, which [[f:failIfLeftOutHeading]] skips at the start of a heading.
+They are ~TODO~ and ~DONE~, as in Orgmode, unless the document names others (see
+[[f:docMetaParser]]).
 
 The ~tanglePaths~ [[(data:OrgParserState-tanglePaths)]] is used in [[f:assertUniqueTanglePath]] to
 check that no two blocks tangle to the same filesystem path.
@@ -977,7 +984,8 @@ import Lilac.Types as OrgParserState
         styleMarkerOffsets,
         styleMask,
         tableNumber,
-        tanglePaths
+        tanglePaths,
+        todoKeywords
       ),
   )
 import Network.URI qualified as N
@@ -1985,11 +1993,22 @@ docMetaParser = do
       cslPath <- case lookup "cite_export" metaKVs of
         Just maybeCslPath -> validateCslPath maybeCslPath
         Nothing -> pure Nothing
+      let declaredTodoKeywords =
+            [ T.takeWhile (/= '(') word
+            | (_, (key, value)) <- metaKVsList,
+              key `elem` ["todo", "seq_todo", "typ_todo"], -- (ref:f:docMetaParser-todoKeywords)
+              word <- T.words value,
+              word /= "|"
+            ]
       modify $ \s ->
         s
           { OrgParserState.bibPaths = bibPaths,
             OrgParserState.cslPath = cslPath,
-            docOid = oid
+            docOid = oid,
+            todoKeywords =
+              if null declaredTodoKeywords
+                then s.todoKeywords
+                else declaredTodoKeywords
           }
       pure (oid, cslPath, bibPaths, topLevelDrawerProps <> metaKVs)
 #+end_src
@@ -10363,10 +10382,14 @@ the text of the heading before [[f:proseParser]] reads it, because a tag such as
 turned off). Like Orgmode, it only takes ~COMMENT~ in uppercase, and only takes
 the tags at the end of the heading, after a space, as in ~* Notes :noexport:~.
 Orgmode also finds ~COMMENT~ after the TODO keyword and the priority of a
-heading, as in ~* TODO [#A] COMMENT Notes~, so we skip a ~TODO~ or ~DONE~ (the
-keywords that Orgmode has unless a document names others) and a priority such as
-~[#A]~ before we look for it [[(f:failIfLeftOutHeading-keyword)]]. If we only
-looked at the first word, we would weave and tangle such a heading. The word
+heading, as in ~* TODO [#A] COMMENT Notes~, so we skip a TODO keyword and a
+priority such as ~[#A]~ before we look for it [[(f:failIfLeftOutHeading-keyword)]].
+If we only looked at the first word, we would weave and tangle such a heading.
+The TODO keywords are ~TODO~ and ~DONE~, unless the document names its own with
+~#+todo:~ (or ~#+seq_todo:~ or ~#+typ_todo:~), as in ~#+todo: NEXT WAIT | DONE~
+[[(f:docMetaParser-todoKeywords)]]. The ~|~ and the keys in parentheses, as in
+~NEXT(n)~, are not keywords. If we only skipped ~TODO~ and ~DONE~, we would weave
+and tangle ~* NEXT COMMENT Notes~ in such a document. The word
 ~COMMENT~ elsewhere, as in ~* A COMMENT~, and a tag that is not in a group of tags
 at the end, as in ~* The :noexport: tag~, are text. See
 [[t:0004-headings-left-out]].
@@ -10376,8 +10399,9 @@ at the end, as in ~* The :noexport: tag~, are text. See
 failIfLeftOutHeading :: OrgParser ()
 failIfLeftOutHeading = do
   o <- MP.getOffset
+  pState <- get
   text <- T.stripEnd <$> MP.lookAhead (MP.takeWhileP Nothing (/= '\n'))
-  let afterKeyword = dropPriority . dropWord "DONE" $ dropWord "TODO" text -- (ref:f:failIfLeftOutHeading-keyword)
+  let afterKeyword = dropPriority $ dropKeyword pState.todoKeywords text -- (ref:f:failIfLeftOutHeading-keyword)
       firstWord = T.takeWhile (not . isSpaceOrTab) afterKeyword
       lastWord = T.takeWhileEnd (not . isSpaceOrTab) text
       tags = filter (not . T.null) $ T.splitOn ":" lastWord
@@ -10405,10 +10429,12 @@ failIfLeftOutHeading = do
   where
     isSpaceOrTab c = c == ' ' || c == '\t'
     isTagChar c = isAlphaNum c || c `elem` ['_', '@', '#', '%']
-    dropWord :: Text -> Text -> Text
-    dropWord word t = case T.stripPrefix word t of
-      Just rest | T.null rest || T.any isSpaceOrTab (T.take 1 rest) -> T.dropWhile isSpaceOrTab rest
-      _ -> t
+    dropKeyword :: [Text] -> Text -> Text
+    dropKeyword keywords t =
+      let word = T.takeWhile (not . isSpaceOrTab) t
+       in if word `elem` keywords
+            then T.dropWhile isSpaceOrTab $ T.drop (T.length word) t
+            else t
     dropPriority :: Text -> Text
     dropPriority t
       | Just afterOpening <- T.stripPrefix "[#" t,
@@ -10434,6 +10460,13 @@ it "0004-headings-left-out" $ do
     doc heading `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
   doc "** TODO [#B] COMMENT Notes"
     `shouldSatisfy` either (T.isPrefixOf "7:14:") (const False)
+  let withTodo :: Text -> Either Text OrgDoc
+      withTodo heading =
+        L.parseOrgDoc
+          $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "#+todo: NEXT(n) | DONE", "#+todo: WAIT", "", heading, "", "text"]
+  forM_ ["* NEXT COMMENT Notes", "* WAIT COMMENT Notes", "* DONE [#A] COMMENT Notes"] $ \heading ->
+    withTodo heading `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
+  withTodo "* TODO COMMENT Notes" `shouldSatisfy` isRight
   doc "** Old :ARCHIVE:" `shouldSatisfy` failsWith "the tag \":ARCHIVE:\""
   doc "** Notes :draft:noexport:" `shouldSatisfy` failsWith "the tag \":noexport:\""
   doc "** Notes  :noexport: \t" `shouldSatisfy` failsWith "the tag \":noexport:\""
