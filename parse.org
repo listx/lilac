@@ -1194,6 +1194,8 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:metaParser>>
 <<f:metaEntriesParser>>
 <<f:cellMetaParser>>
+<<f:cellMetaEntriesParser>>
+<<f:parseCaption>>
 <<f:failIfRepeatedKey>>
 <<f:metaEntryParser>>
 <<f:tableParser>>
@@ -10605,19 +10607,30 @@ use the name if one exists because they are usually much more human-friendly).
 #+name: f:metaParser
 #+begin_src haskell
 metaParser :: OrgParser (Map Text Text)
-metaParser = fromList . map snd <$> metaEntriesParser
+metaParser = fromList . map (\(_, _, keyAndValue) -> keyAndValue) <$> metaEntriesParser
 #+end_src
 
-[[f:metaEntriesParser]] does the work, and also gives the offset of each line, for
-[[f:cellMetaParser]] below.
+[[f:metaEntriesParser]] does the work. It also gives the offset of each line, for
+[[f:cellMetaParser]] below, and the offset of each value
+[[(f:metaEntriesParser-valueOffset)]], for the errors in a caption (see
+[[f:parseCaption]]). The value starts after ~#+~, the key, the ~:~, and the spaces
+after it, and the key has the same length in lowercase as it is written.
 
 #+name: f:metaEntriesParser
 #+begin_src haskell
-metaEntriesParser :: OrgParser [(Int, (Text, Text))]
+metaEntriesParser :: OrgParser [(Int, Int, (Text, Text))]
 metaEntriesParser = do
-  metaEntries <- many $ (,) <$> MP.getOffset <*> lexeme metaEntryParser
-  failIfRepeatedKey (\key -> "#+" <> key <> ":") metaEntries -- (ref:f:metaParser-repeated)
-  case lookup "name" . fromList @(Map Text Text) $ map snd metaEntries of
+  metaEntries <- many $ do
+    o <- MP.getOffset
+    line <- MP.lookAhead $ MP.takeWhileP Nothing (/= '\n')
+    keyAndValue@(key, _) <- lexeme metaEntryParser
+    let keyLength = T.length "#+" + T.length key + T.length ":"
+        spaces = T.length . T.takeWhile (== ' ') $ T.drop keyLength line
+    pure (o, o + keyLength + spaces, keyAndValue) -- (ref:f:metaEntriesParser-valueOffset)
+  failIfRepeatedKey
+    (\key -> "#+" <> key <> ":") -- (ref:f:metaParser-repeated)
+    [(o, keyAndValue) | (o, _, keyAndValue) <- metaEntries]
+  case lookup "name" . fromList @(Map Text Text) $ map (\(_, _, keyAndValue) -> keyAndValue) metaEntries of
     Just cellName -> assertUniqueCellName cellName
     Nothing -> pure ()
   pure metaEntries
@@ -10652,9 +10665,20 @@ input, even over one from a parser that consumed input. See
 #+name: f:cellMetaParser
 #+begin_src haskell
 cellMetaParser :: Text -> [Text] -> OrgParser (Map Text Text)
-cellMetaParser cell usedKeys = do
+cellMetaParser cell usedKeys =
+  fromList . map (\(_, _, keyAndValue) -> keyAndValue) <$> cellMetaEntriesParser cell usedKeys
+#+end_src
+
+[[f:cellMetaEntriesParser]] is the same, but keeps the offsets of
+[[f:metaEntriesParser]], for the parsers of tables and figures, which need that
+of the caption.
+
+#+name: f:cellMetaEntriesParser
+#+begin_src haskell
+cellMetaEntriesParser :: Text -> [Text] -> OrgParser [(Int, Int, (Text, Text))]
+cellMetaEntriesParser cell usedKeys = do
   metaEntries <- metaEntriesParser
-  forM_ metaEntries $ \(_, (key, _)) ->
+  forM_ metaEntries $ \(_, _, (key, _)) ->
     case lookup key keywordUsers of
       Just users
         | key `notElem` usedKeys ->
@@ -10668,7 +10692,7 @@ cellMetaParser cell usedKeys = do
               <> users
               <> " uses it"
       _ -> pure ()
-  pure . fromList $ map snd metaEntries
+  pure metaEntries
   where
     keywordUsers :: Map Text Text
     keywordUsers =
@@ -16456,8 +16480,8 @@ figureParser = do
             >> fileLinkParser
             >> endOfCell -- (ref:f:figureParser-endOfCell)
         )
-  metaKVs <- metaParser -- (ref:f:figureParser-metadata)
-  pState' <- get
+  metaEntries <- cellMetaEntriesParser "figure" ["name", "caption", "type", "width", "height"] -- (ref:f:figureParser-metadata)
+  let metaKVs = fromList $ map (\(_, _, keyAndValue) -> keyAndValue) metaEntries
   case lookup "type" metaKVs of -- (ref:f:figureParser-type)
     Just "figure" -> pure ()
     Nothing ->
@@ -16465,12 +16489,10 @@ figureParser = do
         $ "a figure needs a \"#+type: figure\" line above its image,"
         <> " along with its other lines such as \"#+caption:\""
     Just _ -> fail "type must be 'figure'"
-  (caption, pStateNew) <- case lookup "caption" metaKVs of -- (ref:f:figureParser-caption)
-    Nothing -> pure (Prose [], pState')
-    Just s -> case MP.runParser (runStateT captionParser pState') "" s of
-      Left err -> fail $ MP.errorBundlePretty err
-      Right res -> pure res
-  put pStateNew
+  caption <- case [(valueOffset, value) | (_, valueOffset, ("caption", value)) <- metaEntries] of
+    ((valueOffset, value) : _) -> parseCaption valueOffset value -- (ref:f:figureParser-caption)
+    [] -> pure $ Prose []
+  pStateNew <- get
   link <- fileLinkParser -- (ref:f:figureParser-link)
   spacesToEndOfLine
   let newFigureNumber = pStateNew.figureNumber + 1
@@ -16792,14 +16814,12 @@ The [[f:tableParser]] parses tables.
 tableParser :: OrgParser Cell
 tableParser = do
   _ <- MP.try $ MP.lookAhead (metaParser >> (void tableLineParser <|> tableRowStart)) -- (ref:f:tableParser-start)
-  metaKVs <- cellMetaParser "table" ["name", "caption"]
-  pState <- get
-  (caption, pStateNew) <- case lookup "caption" metaKVs of
-    Nothing -> pure (Prose [], pState)
-    Just s -> case MP.runParser (runStateT captionParser pState) "" s of -- (ref:f:tableParser-MP.runParser)
-      Left err -> fail $ MP.errorBundlePretty err
-      Right res -> pure res
-  put pStateNew
+  metaEntries <- cellMetaEntriesParser "table" ["name", "caption"]
+  let metaKVs = fromList $ map (\(_, _, keyAndValue) -> keyAndValue) metaEntries
+  caption <- case [(valueOffset, value) | (_, valueOffset, ("caption", value)) <- metaEntries] of
+    ((valueOffset, value) : _) -> parseCaption valueOffset value -- (ref:f:tableParser-parseCaption)
+    [] -> pure $ Prose []
+  pStateNew <- get
   rows <- MP.some $ tableLineParser <|> tableRowParser
   _ <- MP.optional tableFormulaParser -- (ref:f:tableParser-tableFormulaParser)
   let newTableNumber = pStateNew.tableNumber + 1
@@ -16838,8 +16858,8 @@ table again as a paragraph, without the error.
 
 The [[f:captionParser]] parses the caption text from a ~#+caption: ...~ into prose.
 This way the caption can support other text styles, links, and even math
-fragments. We parse the text again by invoking ~MP.runParser~
-[[(f:tableParser-MP.runParser)]], because it's easy to implement; a fancier
+fragments. We parse the text again with [[f:parseCaption]]
+[[(f:tableParser-parseCaption)]], because it's easy to implement; a fancier
 alternative would be to enrich the [[f:metaParser]] to hold values that can be
 either raw text or prose.
 
@@ -16850,6 +16870,51 @@ captionParser = do
   caption <- proseParser $ whitespaceCompressor onlySpaces
   failIfLeftoverActiveStyles
   pure caption
+#+end_src
+
+[[f:parseCaption]] runs [[f:captionParser]] on the value of a ~#+caption:~ line, with
+the state of the document, and keeps the new state, such as the footnotes that
+the caption refers to. Its errors have offsets into the caption alone, so we
+move them by the offset of the caption in the document
+[[(f:parseCaption-setErrorOffset)]], which [[f:metaEntriesParser]] gives. If we
+failed with the whole error message of the caption, it would point at the first
+line of the table or figure. It would then point again at line 1 of the
+caption, as though the caption were a document of its own.
+
+We register the errors [[(f:parseCaption-registerParseError)]] instead of failing
+with them, and go on with an empty caption. The caption comes before its table
+or figure. So an error there is before the place where the other parsers of
+[[f:cellParser]] failed, when they looked ahead. Megaparsec would report their
+errors instead (see [[f:cellMetaParser]]). A registered error is reported at the end
+of the parse, with any others, as for an ID that is not a UUID in
+[[f:oidReferenceParser]]. See [[t:0012-tables-caption-error]].
+
+#+name: f:parseCaption
+#+begin_src haskell
+parseCaption :: Int -> Text -> OrgParser Prose
+parseCaption valueOffset caption = do
+  pState <- get
+  case MP.runParser (runStateT captionParser pState) "" caption of
+    Right (prose, pStateNew) -> prose <$ put pStateNew
+    Left bundle -> do
+      forM_ (MP.bundleErrors bundle) $ \err ->
+        MP.registerParseError -- (ref:f:parseCaption-registerParseError)
+          $ MP.setErrorOffset (valueOffset + MP.errorOffset err) err -- (ref:f:parseCaption-setErrorOffset)
+      pure $ Prose []
+#+end_src
+
+#+name: t:0012-tables-caption-error
+#+begin_src haskell
+it "0012-tables-caption-error" $ do
+  forM_ [["| a |"], ["#+type: figure", "[[file:a.png]]"]] $ \cell -> do
+    let result =
+          L.parseOrgDoc
+            . T.unlines
+            $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", ""]
+            <> ["#+caption:  A *bold"]
+            <> cell
+    result `shouldSatisfy` either (T.isPrefixOf "5:15:") (const False)
+    result `shouldSatisfy` either (T.isInfixOf "this \"*\" turns on a style") (const False)
 #+end_src
 
 The [[f:tableLineParser]] skips over horizontal rules (like ~|---+-----|~) that
@@ -18907,6 +18972,7 @@ Below are all of the individual test cases.
 <<t:0011-figures-no-type>>
 <<t:0012-tables-and-prose>>
 <<t:0012-table-on-list-head-line>>
+<<t:0012-tables-caption-error>>
 <<t:0012-tables-inside-lists>>
 <<t:0012-non-marking-char>>
 <<t:0012-text-alignment-marker>>

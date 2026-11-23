@@ -2746,8 +2746,8 @@ figureParser = do
             >> fileLinkParser
             >> endOfCell --
         )
-  metaKVs <- metaParser --
-  pState' <- get
+  metaEntries <- cellMetaEntriesParser "figure" ["name", "caption", "type", "width", "height"] --
+  let metaKVs = fromList $ map (\(_, _, keyAndValue) -> keyAndValue) metaEntries
   case lookup "type" metaKVs of --
     Just "figure" -> pure ()
     Nothing ->
@@ -2755,12 +2755,10 @@ figureParser = do
         $ "a figure needs a \"#+type: figure\" line above its image,"
         <> " along with its other lines such as \"#+caption:\""
     Just _ -> fail "type must be 'figure'"
-  (caption, pStateNew) <- case lookup "caption" metaKVs of --
-    Nothing -> pure (Prose [], pState')
-    Just s -> case MP.runParser (runStateT captionParser pState') "" s of
-      Left err -> fail $ MP.errorBundlePretty err
-      Right res -> pure res
-  put pStateNew
+  caption <- case [(valueOffset, value) | (_, valueOffset, ("caption", value)) <- metaEntries] of
+    ((valueOffset, value) : _) -> parseCaption valueOffset value --
+    [] -> pure $ Prose []
+  pStateNew <- get
   link <- fileLinkParser --
   spacesToEndOfLine
   let newFigureNumber = pStateNew.figureNumber + 1
@@ -2799,21 +2797,33 @@ figureParser = do
         ]
 
 metaParser :: OrgParser (Map Text Text)
-metaParser = fromList . map snd <$> metaEntriesParser
+metaParser = fromList . map (\(_, _, keyAndValue) -> keyAndValue) <$> metaEntriesParser
 
-metaEntriesParser :: OrgParser [(Int, (Text, Text))]
+metaEntriesParser :: OrgParser [(Int, Int, (Text, Text))]
 metaEntriesParser = do
-  metaEntries <- many $ (,) <$> MP.getOffset <*> lexeme metaEntryParser
-  failIfRepeatedKey (\key -> "#+" <> key <> ":") metaEntries --
-  case lookup "name" . fromList @(Map Text Text) $ map snd metaEntries of
+  metaEntries <- many $ do
+    o <- MP.getOffset
+    line <- MP.lookAhead $ MP.takeWhileP Nothing (/= '\n')
+    keyAndValue@(key, _) <- lexeme metaEntryParser
+    let keyLength = T.length "#+" + T.length key + T.length ":"
+        spaces = T.length . T.takeWhile (== ' ') $ T.drop keyLength line
+    pure (o, o + keyLength + spaces, keyAndValue) --
+  failIfRepeatedKey
+    (\key -> "#+" <> key <> ":") --
+    [(o, keyAndValue) | (o, _, keyAndValue) <- metaEntries]
+  case lookup "name" . fromList @(Map Text Text) $ map (\(_, _, keyAndValue) -> keyAndValue) metaEntries of
     Just cellName -> assertUniqueCellName cellName
     Nothing -> pure ()
   pure metaEntries
 
 cellMetaParser :: Text -> [Text] -> OrgParser (Map Text Text)
-cellMetaParser cell usedKeys = do
+cellMetaParser cell usedKeys =
+  fromList . map (\(_, _, keyAndValue) -> keyAndValue) <$> cellMetaEntriesParser cell usedKeys
+
+cellMetaEntriesParser :: Text -> [Text] -> OrgParser [(Int, Int, (Text, Text))]
+cellMetaEntriesParser cell usedKeys = do
   metaEntries <- metaEntriesParser
-  forM_ metaEntries $ \(_, (key, _)) ->
+  forM_ metaEntries $ \(_, _, (key, _)) ->
     case lookup key keywordUsers of
       Just users
         | key `notElem` usedKeys ->
@@ -2827,7 +2837,7 @@ cellMetaParser cell usedKeys = do
               <> users
               <> " uses it"
       _ -> pure ()
-  pure . fromList $ map snd metaEntries
+  pure metaEntries
   where
     keywordUsers :: Map Text Text
     keywordUsers =
@@ -2837,6 +2847,17 @@ cellMetaParser cell usedKeys = do
           ("width", "a figure"),
           ("height", "a figure")
         ]
+
+parseCaption :: Int -> Text -> OrgParser Prose
+parseCaption valueOffset caption = do
+  pState <- get
+  case MP.runParser (runStateT captionParser pState) "" caption of
+    Right (prose, pStateNew) -> prose <$ put pStateNew
+    Left bundle -> do
+      forM_ (MP.bundleErrors bundle) $ \err ->
+        MP.registerParseError --
+          $ MP.setErrorOffset (valueOffset + MP.errorOffset err) err --
+      pure $ Prose []
 
 failIfRepeatedKey :: (Text -> Text) -> [(Int, (Text, Text))] -> OrgParser ()
 failIfRepeatedKey showKey = go Set.empty
@@ -2891,14 +2912,12 @@ metaEntryParser = do
 tableParser :: OrgParser Cell
 tableParser = do
   _ <- MP.try $ MP.lookAhead (metaParser >> (void tableLineParser <|> tableRowStart)) --
-  metaKVs <- cellMetaParser "table" ["name", "caption"]
-  pState <- get
-  (caption, pStateNew) <- case lookup "caption" metaKVs of
-    Nothing -> pure (Prose [], pState)
-    Just s -> case MP.runParser (runStateT captionParser pState) "" s of --
-      Left err -> fail $ MP.errorBundlePretty err
-      Right res -> pure res
-  put pStateNew
+  metaEntries <- cellMetaEntriesParser "table" ["name", "caption"]
+  let metaKVs = fromList $ map (\(_, _, keyAndValue) -> keyAndValue) metaEntries
+  caption <- case [(valueOffset, value) | (_, valueOffset, ("caption", value)) <- metaEntries] of
+    ((valueOffset, value) : _) -> parseCaption valueOffset value --
+    [] -> pure $ Prose []
+  pStateNew <- get
   rows <- MP.some $ tableLineParser <|> tableRowParser
   _ <- MP.optional tableFormulaParser --
   let newTableNumber = pStateNew.tableNumber + 1

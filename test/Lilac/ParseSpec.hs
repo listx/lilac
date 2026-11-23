@@ -3169,6 +3169,17 @@ spec = do
     "a table cannot be on the same line as a list item head"
     4
 
+  it "0012-tables-caption-error" $ do
+    forM_ [["| a |"], ["#+type: figure", "[[file:a.png]]"]] $ \cell -> do
+      let result =
+            L.parseOrgDoc
+              . T.unlines
+              $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", ""]
+              <> ["#+caption:  A *bold"]
+              <> cell
+      result `shouldSatisfy` either (T.isPrefixOf "5:15:") (const False)
+      result `shouldSatisfy` either (T.isInfixOf "this \"*\" turns on a style") (const False)
+
   shouldParseWithState
     "0012-tables-inside-lists"
     ( nilOrgDoc
