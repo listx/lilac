@@ -12,6 +12,7 @@ import Data.Aeson (FromJSON, ToJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict qualified as M
+import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as T
@@ -1182,20 +1183,28 @@ lilacLint :: GlobalOpts -> LintOpts -> IO ()
 lilacLint globalOpts lintOpts = do
   projectConf <- readProjectConf globalOpts.projectConf
   failIfNotExcluding globalOpts.projectConf projectConf.nonTangledPathspecs --
-  rawOutput <- gitLsFiles globalOpts.projectConf lintOpts.outDir projectConf.nonTangledPathspecs
-  let trackedFiles =
-        sort
-          . map (TE.decodeUtf8Lenient . LBS.toStrict)
-          . filter (not . LBS.null)
-          $ LBS.split '\0' rawOutput --
-  lintArchives lintOpts.inputs trackedFiles
+  trackedFiles <- listTracked projectConf.nonTangledPathspecs
+  allTrackedFiles <- listTracked [] --
+  lintArchives lintOpts.inputs trackedFiles allTrackedFiles
   where
-    lintArchives :: [OsPath] -> [Text] -> IO ()
-    lintArchives inputPaths trackedFiles = do
+    listTracked :: [Text] -> IO [Text]
+    listTracked pathspecs = do
+      rawOutput <- gitLsFiles globalOpts.projectConf lintOpts.outDir pathspecs
+      pure
+        . sort
+        . map (TE.decodeUtf8Lenient . LBS.toStrict)
+        . filter (not . LBS.null)
+        $ LBS.split '\0' rawOutput --
+    lintArchives :: [OsPath] -> [Text] -> [Text] -> IO ()
+    lintArchives inputPaths trackedFiles allTrackedFiles = do
       --
       tangledFiles <-
         sort . ordNub . concat <$> mapM getTangledPathsFromArchive inputPaths --
-      let diff = diffSorted tangledFiles trackedFiles
+      let allTracked = Set.fromList allTrackedFiles
+          diff =
+            filter
+              (\(isTracked, path) -> isTracked || Set.notMember path allTracked) --
+              $ diffSorted tangledFiles trackedFiles
       when (not $ null diff) $ do
         T.hPutStrLn stderr "Tangled files and tracked files do not match." --
         T.hPutStrLn stderr "---------------------------------------------"

@@ -416,6 +416,16 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       out `shouldBe` ""
       toString (decodeUtf8 err :: Text) `shouldContain` "tangled but not tracked: .git-orderfile"
+    it "passes for a tangled file that a pathspec leaves out" $ \dir -> do
+      writeFooOrg dir "#+header: :tangle notes.org\n#+begin_src org\nNotes.\n#+end_src\n"
+      buildFoo dir
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      runInOk dir "git" ["init", "--quiet"]
+      runInOk
+        dir
+        "git"
+        ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes", ".git-orderfile", "notes.org"]
+      runInOk dir "lilac" ["lint", "project.larc"]
     it "fails for a pathspec that doesn't exclude anything" $ \dir -> do
       runInOk dir "git" ["init", "--quiet"]
       writeFileText

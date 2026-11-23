@@ -32,6 +32,7 @@ import Data.Aeson (FromJSON, ToJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict qualified as M
+import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as T
@@ -1493,7 +1494,17 @@ lintOptsHandler =
 #+end_src
 
 [[f:lilacLint]] just reads all tangled paths in blocks across all cells in all
-objects in all archives, as ~tangledFiles~ [[(f:lilacLint-tangledFiles)]]. It compares
+objects in all archives, as ~tangledFiles~ [[(f:lilacLint-tangledFiles)]].
+
+The ~nonTangledPathspecs~ leave out the files that are not tangled, so that they
+are not reported as tracked but not tangled. They can also leave out a file
+that /is/ tangled, as ~:(exclude,top)*.org~ (which ~lilac init~ writes) does for a
+block that tangles ~notes.org~. Without care, we would report such a file as
+tangled but not tracked, though Git tracks it. A tangled file only has to be
+tracked, so we also
+list all of the tracked files, without the pathspecs
+[[(f:lilacLint-allTrackedFiles)]], and only report a tangled file that is not among
+them [[(f:lilacLint-tangled-and-tracked)]]. It compares
 this to the list of tracked files, which are obtained by asking Git via
 [[f:gitLsFiles]]. The final diff is displayed with [[f:diffSorted]], on standard
 error [[(f:lilacLint-stderr)]], as the errors of the other subcommands are. If it
@@ -1512,20 +1523,28 @@ lilacLint :: GlobalOpts -> LintOpts -> IO ()
 lilacLint globalOpts lintOpts = do
   projectConf <- readProjectConf globalOpts.projectConf
   failIfNotExcluding globalOpts.projectConf projectConf.nonTangledPathspecs -- (ref:f:lilacLint-failIfNotExcluding)
-  rawOutput <- gitLsFiles globalOpts.projectConf lintOpts.outDir projectConf.nonTangledPathspecs
-  let trackedFiles =
-        sort
-          . map (TE.decodeUtf8Lenient . LBS.toStrict)
-          . filter (not . LBS.null)
-          $ LBS.split '\0' rawOutput -- (ref:f:lilacLint-split-nul)
-  lintArchives lintOpts.inputs trackedFiles
+  trackedFiles <- listTracked projectConf.nonTangledPathspecs
+  allTrackedFiles <- listTracked [] -- (ref:f:lilacLint-allTrackedFiles)
+  lintArchives lintOpts.inputs trackedFiles allTrackedFiles
   where
-    lintArchives :: [OsPath] -> [Text] -> IO ()
-    lintArchives inputPaths trackedFiles = do
+    listTracked :: [Text] -> IO [Text]
+    listTracked pathspecs = do
+      rawOutput <- gitLsFiles globalOpts.projectConf lintOpts.outDir pathspecs
+      pure
+        . sort
+        . map (TE.decodeUtf8Lenient . LBS.toStrict)
+        . filter (not . LBS.null)
+        $ LBS.split '\0' rawOutput -- (ref:f:lilacLint-split-nul)
+    lintArchives :: [OsPath] -> [Text] -> [Text] -> IO ()
+    lintArchives inputPaths trackedFiles allTrackedFiles = do
       -- (ref:f:lilacLint-tangledFiles)
       tangledFiles <-
         sort . ordNub . concat <$> mapM getTangledPathsFromArchive inputPaths -- (ref:f:lilacLint-ordNub)
-      let diff = diffSorted tangledFiles trackedFiles
+      let allTracked = Set.fromList allTrackedFiles
+          diff =
+            filter
+              (\(isTracked, path) -> isTracked || Set.notMember path allTracked) -- (ref:f:lilacLint-tangled-and-tracked)
+              $ diffSorted tangledFiles trackedFiles
       when (not $ null diff) $ do
         T.hPutStrLn stderr "Tangled files and tracked files do not match." -- (ref:f:lilacLint-stderr)
         T.hPutStrLn stderr "---------------------------------------------"
@@ -3979,6 +3998,16 @@ describe "lilac lint" $ do
     exitCode `shouldBe` ExitFailure 1
     out `shouldBe` ""
     toString (decodeUtf8 err :: Text) `shouldContain` "tangled but not tracked: .git-orderfile"
+  it "passes for a tangled file that a pathspec leaves out" $ \dir -> do
+    writeFooOrg dir "#+header: :tangle notes.org\n#+begin_src org\nNotes.\n#+end_src\n"
+    buildFoo dir
+    runInOk dir "lilac" ["tangle", "project.larc"]
+    runInOk dir "git" ["init", "--quiet"]
+    runInOk
+      dir
+      "git"
+      ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes", ".git-orderfile", "notes.org"]
+    runInOk dir "lilac" ["lint", "project.larc"]
   it "fails for a pathspec that doesn't exclude anything" $ \dir -> do
     runInOk dir "git" ["init", "--quiet"]
     writeFileText
