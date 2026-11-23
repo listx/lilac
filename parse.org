@@ -1198,6 +1198,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:nowebLinkAtEndOfLine>>
 <<f:getBlockContents>>
 <<f:richBlockStartParser>>
+<<f:isRichBlockTypeChar>>
 <<f:richBlockEndParser>>
 <<f:failIfActiveRichBlock>>
 <<f:zeroIndent>>
@@ -13402,7 +13403,7 @@ failIfBlockHeadersWithoutBlock = do
   _ <- MP.some $ lexeme blockMetaEntryParser -- (ref:f:failIfBlockHeadersWithoutBlock-headers)
   o <- MP.getOffset
   richBlockType <- -- (ref:f:failIfBlockHeadersWithoutBlock-rich-block)
-    MP.optional . MP.try $ string' "#+begin_" >> MP.takeWhile1P Nothing (\c -> isAsciiLower c || isAsciiUpper c)
+    MP.optional . MP.try $ string' "#+begin_" >> MP.takeWhile1P Nothing isRichBlockTypeChar
   case richBlockType of
     Just richType -> do
       MP.setOffset $ o + T.length "#+begin_"
@@ -14792,13 +14793,19 @@ richBlockStartParser = do
   where
     richBlockTypeParser :: OrgParser Text
     richBlockTypeParser = do
-      richBlockType <-
-        MP.takeWhile1P
-          (Just "rich block type")
-          (\c -> isAsciiLower c || isAsciiUpper c)
+      richBlockType <- richBlockTypeTextParser
       spacesToEndOfLine -- (ref:f:richBlockStartParser-spacesToEndOfLine)
-      _ <- string "\n"
+      o <- MP.getOffset
+      _ <-
+        string "\n" <|> do
+          MP.setOffset o -- (ref:f:richBlockStartParser-rest-of-line)
+          fail
+            $ "Lilac does not read anything after the type of a rich block on its \"#+begin_\" line,"
+            <> " and the type can only have letters, digits, \"-\", and \"_\""
       pure $ T.toLower richBlockType -- (ref:f:richBlockStartParser-toLower)
+    richBlockTypeTextParser :: OrgParser Text
+    richBlockTypeTextParser =
+      MP.takeWhile1P (Just "rich block type") isRichBlockTypeChar
     startDelimiter :: OrgParser Text
     startDelimiter = do
       _ <-
@@ -14808,10 +14815,10 @@ richBlockStartParser = do
             ( \blockType ->
                 MP.try $ do
                   _ <- string' $ "#+begin_" <> blockType
-                  MP.notFollowedBy $ MP.satisfy (\c -> isAsciiLower c || isAsciiUpper c)
+                  MP.notFollowedBy $ MP.satisfy isRichBlockTypeChar
             )
             ["example", "export", "quote", "src", "verse"]
-      string' "#+begin_" >> richBlockTypeParser
+      string' "#+begin_" >> richBlockTypeTextParser -- (ref:f:richBlockStartParser-startDelimiter-type)
 #+end_src
 
 A rich block can have any type but those of a block
@@ -14839,6 +14846,42 @@ it "0017-rich-blocks-type-like-block-type" $ do
     cells `shouldSatisfy` \case
       Right (CRichBlock RichBlock {marker = RBStart} : _) -> True
       _ -> False
+#+end_src
+
+As in Orgmode, the type of a rich block can have digits, ~-~, and ~_~ in it, as in
+~#+begin_my-box~ ([[f:isRichBlockTypeChar]]).
+
+The look-ahead [[(f:richBlockStartParser-startDelimiter-type)]] only reads the
+type. Anything else on the line fails after it
+[[(f:richBlockStartParser-rest-of-line)]], with an error that says what the line
+can have. Suppose that the look-ahead also read the rest of the line. Then a
+rich block with anything after its type, as in ~#+begin_note Title~, would fail
+at the start of the line with ~unexpected '#'~ and ~expecting end of input~. That
+doesn't say what is wrong. Orgmode takes such text as the parameters of the block,
+which its HTML export doesn't use. See [[t:0017-rich-blocks-type-chars]].
+
+#+name: f:isRichBlockTypeChar
+#+begin_src haskell
+isRichBlockTypeChar :: Char -> Bool
+isRichBlockTypeChar c =
+  isAsciiLower c || isAsciiUpper c || isDigit c || c == '-' || c == '_'
+#+end_src
+
+#+name: t:0017-rich-blocks-type-chars
+#+begin_src haskell
+it "0017-rich-blocks-type-chars" $ do
+  let parse begin end =
+        L.parseOrgDoc
+          . (nilOidOrgDocPrefix <>)
+          $ T.unlines [begin, "Some prose.", end]
+  forM_ ["my-box", "my_box", "box2"] $ \richBlockType ->
+    fmap (.cells) (parse ("#+begin_" <> richBlockType) ("#+end_" <> richBlockType))
+      `shouldSatisfy` \case
+        Right (CRichBlock RichBlock {marker = RBStart, meta} : _) ->
+          M.lookup "__rich_block_type" meta == Just richBlockType
+        _ -> False
+  parse "#+begin_note Title" "#+end_note"
+    `shouldSatisfy` either (T.isInfixOf "Lilac does not read anything after the type of a rich block") (const False)
 #+end_src
 
 We have to keep track of which rich block has started, if any, so far in the
@@ -20601,6 +20644,7 @@ Below are all of the individual test cases.
 <<t:0017-rich-blocks-complex>>
 <<t:0017-rich-blocks-never-closed>>
 <<t:0017-rich-blocks-type-like-block-type>>
+<<t:0017-rich-blocks-type-chars>>
 <<t:0017-rich-blocks-clean-ending>>
 <<t:0017-rich-blocks-clean-ending-malformed-middle>>
 <<t:0017-rich-blocks-clean-ending-multiple-endings>>

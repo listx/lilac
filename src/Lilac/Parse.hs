@@ -2123,7 +2123,7 @@ failIfBlockHeadersWithoutBlock = do
   _ <- MP.some $ lexeme blockMetaEntryParser --
   o <- MP.getOffset
   richBlockType <- --
-    MP.optional . MP.try $ string' "#+begin_" >> MP.takeWhile1P Nothing (\c -> isAsciiLower c || isAsciiUpper c)
+    MP.optional . MP.try $ string' "#+begin_" >> MP.takeWhile1P Nothing isRichBlockTypeChar
   case richBlockType of
     Just richType -> do
       MP.setOffset $ o + T.length "#+begin_"
@@ -2763,13 +2763,19 @@ richBlockStartParser = do
   where
     richBlockTypeParser :: OrgParser Text
     richBlockTypeParser = do
-      richBlockType <-
-        MP.takeWhile1P
-          (Just "rich block type")
-          (\c -> isAsciiLower c || isAsciiUpper c)
+      richBlockType <- richBlockTypeTextParser
       spacesToEndOfLine --
-      _ <- string "\n"
+      o <- MP.getOffset
+      _ <-
+        string "\n" <|> do
+          MP.setOffset o --
+          fail
+            $ "Lilac does not read anything after the type of a rich block on its \"#+begin_\" line,"
+            <> " and the type can only have letters, digits, \"-\", and \"_\""
       pure $ T.toLower richBlockType --
+    richBlockTypeTextParser :: OrgParser Text
+    richBlockTypeTextParser =
+      MP.takeWhile1P (Just "rich block type") isRichBlockTypeChar
     startDelimiter :: OrgParser Text
     startDelimiter = do
       _ <-
@@ -2779,10 +2785,14 @@ richBlockStartParser = do
             ( \blockType ->
                 MP.try $ do
                   _ <- string' $ "#+begin_" <> blockType
-                  MP.notFollowedBy $ MP.satisfy (\c -> isAsciiLower c || isAsciiUpper c)
+                  MP.notFollowedBy $ MP.satisfy isRichBlockTypeChar
             )
             ["example", "export", "quote", "src", "verse"]
-      string' "#+begin_" >> richBlockTypeParser
+      string' "#+begin_" >> richBlockTypeTextParser --
+
+isRichBlockTypeChar :: Char -> Bool
+isRichBlockTypeChar c =
+  isAsciiLower c || isAsciiUpper c || isDigit c || c == '-' || c == '_'
 
 richBlockEndParser :: OrgParser Cell
 richBlockEndParser = do

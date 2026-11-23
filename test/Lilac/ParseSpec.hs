@@ -5492,6 +5492,20 @@ spec = do
         Right (CRichBlock RichBlock {marker = RBStart} : _) -> True
         _ -> False
 
+  it "0017-rich-blocks-type-chars" $ do
+    let parse begin end =
+          L.parseOrgDoc
+            . (nilOidOrgDocPrefix <>)
+            $ T.unlines [begin, "Some prose.", end]
+    forM_ ["my-box", "my_box", "box2"] $ \richBlockType ->
+      fmap (.cells) (parse ("#+begin_" <> richBlockType) ("#+end_" <> richBlockType))
+        `shouldSatisfy` \case
+          Right (CRichBlock RichBlock {marker = RBStart, meta} : _) ->
+            M.lookup "__rich_block_type" meta == Just richBlockType
+          _ -> False
+    parse "#+begin_note Title" "#+end_note"
+      `shouldSatisfy` either (T.isInfixOf "Lilac does not read anything after the type of a rich block") (const False)
+
   shouldFailWithMessage
     "0017-rich-blocks-clean-ending"
     "active rich block has not been closed properly: \"#+begin_warning\""
