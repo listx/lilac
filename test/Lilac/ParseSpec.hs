@@ -675,6 +675,11 @@ spec = do
       ]
       []
 
+  shouldFailWithMessage
+    "0005-prose-list-item-without-empty-line"
+    "a list item needs an empty line before it"
+    10
+
   it "accepts empty input for \"notFollowedBy (char ' ')\"" $ do
     MP.parse
       (MP.notFollowedBy (char ' ') :: Parser ())
@@ -2436,20 +2441,10 @@ spec = do
     "top-level list items must have exactly 2 spaces of indentation"
     5
 
-  shouldParseWith
+  shouldFailWithMessage
     "0009-list-items-need-blank-line-separator"
-    $ nilOrgDoc
-      [ CListItem
-          [ LOrderedStart,
-            LItemStart
-          ],
-        plainParagraph "a 1) b",
-        CListItem
-          [ LItemEnd,
-            LOrderedEnd
-          ]
-      ]
-      []
+    "a list item needs an empty line before it"
+    12
 
   shouldFailWithMessage
     "0009-lists-cannot-be-mixed-on-their-own-ordered"

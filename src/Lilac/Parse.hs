@@ -1557,9 +1557,22 @@ newlineAndIndentParser expectedIndentLen = do
   MP.notFollowedBy $ string "\n" >> MP.optional onlySpaces >> commentLineStart --
   MP.notFollowedBy $ string "\n" >> footnoteReferenceParser --
   _ <- string "\n"
+  failForListItemWithoutEmptyLine --
   maybeIndent --
   pure " "
   where
+    failForListItemWithoutEmptyLine :: OrgParser ()
+    failForListItemWithoutEmptyLine = do
+      o <- MP.getOffset
+      indent <- MP.lookAhead $ MP.takeWhileP Nothing (== ' ')
+      startsListItem <-
+        MP.option False . MP.try . MP.lookAhead $ do
+          _ <- string indent
+          _ <- string "- " <|> (MP.takeWhile1P Nothing isDigit >> string ") ")
+          pure True
+      when (startsListItem && not (T.null indent)) $ do
+        MP.setOffset $ o + T.length indent
+        fail "a list item needs an empty line before it"
     maybeIndent =
       if (expectedIndentLen == 0)
         then nonSpace
