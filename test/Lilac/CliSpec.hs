@@ -134,6 +134,14 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output
         `shouldContain` "\"index.lobj\" is an object (from \"lilac compile\"), not an Org file"
+    it "reports the errors of every file, in order" $ \dir -> do
+      writeFileText (dir </> "a.org") ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-00000000c0a0\n:END:\n\n* \n"
+      writeFileText (dir </> "b.org") ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-00000000c0b0\n:END:\n\n* \n"
+      (exitCode, output) <- runIn dir "lilac" ["compile", "b.org", "a.org"]
+      exitCode `shouldBe` ExitFailure 1
+      let (beforeA, fromA) = T.breakOn "a.org:5:" output
+      toString fromA `shouldContain` "a.org:5:"
+      toString beforeA `shouldContain` "b.org:5:"
     it "compiles a file that is given twice only once" $ \dir -> do
       writeFooOrg dir helloBlock
       runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]

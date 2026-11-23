@@ -632,9 +632,11 @@ parseRawProjectConf input =
 
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
 lilacCompile _globalOpts compileOpts = do
-  objsAndPaths <-
+  results <-
     mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs --
-  mapConcurrently_ writeObjToPath objsAndPaths
+  case [err | Left err <- results] of
+    [] -> mapConcurrently_ writeObjToPath [objAndPath | Right objAndPath <- results]
+    errs -> die $ intercalate "\n" errs --
   where
     genObject inputPath = do
       input <- LU.readFileOrDie inputPath
@@ -644,22 +646,20 @@ lilacCompile _globalOpts compileOpts = do
               <> " is "
               <> kind
               <> ", not an Org file; \"lilac compile\" makes an object out of each Org file that it is given"
-      case whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input of --
-        Just kind -> die $ wrongKind kind
-        Nothing -> case whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input of
-          Just kind -> die $ wrongKind kind
-          Nothing -> pure ()
-      let parseResult =
+          parseResult =
             MP.runParser
               (runStateT LP.orgDocParser defaultOrgParserState) --
               sourceName --
               (LP.normalizeInput input) --
-      case parseResult of
-        Left errBundle -> do
-          die $ MP.errorBundlePretty errBundle
-        Right (orgDoc, _) -> do
-          let obj = LC.mkObject orgDoc --
-          pure (obj, inputPath)
+      pure
+        $ case ( whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input, --
+                 whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input
+               ) of
+          (Just kind, _) -> Left $ wrongKind kind
+          (_, Just kind) -> Left $ wrongKind kind
+          _ -> case parseResult of
+            Left errBundle -> Left $ MP.errorBundlePretty errBundle
+            Right (orgDoc, _) -> Right (LC.mkObject orgDoc, inputPath) --
     writeObjToPath :: (ToJSON a) => (a, OsPath) -> IO ()
     writeObjToPath (obj, inputPath) = do
       let outPath = P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj"

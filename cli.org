@@ -909,6 +909,14 @@ the other has the file locked, and the object would be left empty. We
 normalize the paths first, so that ~index.org~ and ~./index.org~ count as the same
 file.
 
+We parse every file, even if another one fails, and report the errors of all of
+them [[(lilacCompile-all-errors)]], in the order in which the files were given. You
+may think that we could just stop at the first error. But we parse the files at
+once, so which error is the first would depend on which thread fails first. The
+~Makefile~ of ~lilac init~, which compiles every changed file at once, would then
+show one mistake at a time, and not always the same one. A file that can't be read still stops everything
+right away (see [[f:readFileOrDie]]).
+
 A parse error starts with the path of the Org file, followed by the line and the
 column, as in ~parse.org:6:4:~ [[(lilacCompile-sourceName)]]. This is the form that
 editors and other tools look for, in order to jump to the place of an error. So
@@ -919,9 +927,11 @@ quotes.
 #+begin_src haskell
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
 lilacCompile _globalOpts compileOpts = do
-  objsAndPaths <-
+  results <-
     mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs -- (ref:lilacCompile-mapConcurrently)
-  mapConcurrently_ writeObjToPath objsAndPaths
+  case [err | Left err <- results] of
+    [] -> mapConcurrently_ writeObjToPath [objAndPath | Right objAndPath <- results]
+    errs -> die $ intercalate "\n" errs -- (ref:lilacCompile-all-errors)
   where
     genObject inputPath = do
       input <- LU.readFileOrDie inputPath
@@ -931,22 +941,20 @@ lilacCompile _globalOpts compileOpts = do
               <> " is "
               <> kind
               <> ", not an Org file; \"lilac compile\" makes an object out of each Org file that it is given"
-      case whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input of -- (ref:lilacCompile-wrong-kind)
-        Just kind -> die $ wrongKind kind
-        Nothing -> case whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input of
-          Just kind -> die $ wrongKind kind
-          Nothing -> pure ()
-      let parseResult =
+          parseResult =
             MP.runParser
               (runStateT LP.orgDocParser defaultOrgParserState) -- (ref:run-orgDocParser)
               sourceName -- (ref:lilacCompile-sourceName)
               (LP.normalizeInput input) -- (ref:lilacCompile-normalizeInput)
-      case parseResult of
-        Left errBundle -> do
-          die $ MP.errorBundlePretty errBundle
-        Right (orgDoc, _) -> do
-          let obj = LC.mkObject orgDoc -- (ref:run-mkObject)
-          pure (obj, inputPath)
+      pure
+        $ case ( whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input, -- (ref:lilacCompile-wrong-kind)
+                 whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input
+               ) of
+          (Just kind, _) -> Left $ wrongKind kind
+          (_, Just kind) -> Left $ wrongKind kind
+          _ -> case parseResult of
+            Left errBundle -> Left $ MP.errorBundlePretty errBundle
+            Right (orgDoc, _) -> Right (LC.mkObject orgDoc, inputPath) -- (ref:run-mkObject)
     writeObjToPath :: (ToJSON a) => (a, OsPath) -> IO ()
     writeObjToPath (obj, inputPath) = do
       let outPath = P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj"
@@ -3700,6 +3708,14 @@ describe "lilac compile" $ do
     exitCode `shouldBe` ExitFailure 1
     toString output
       `shouldContain` "\"index.lobj\" is an object (from \"lilac compile\"), not an Org file"
+  it "reports the errors of every file, in order" $ \dir -> do
+    writeFileText (dir </> "a.org") ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-00000000c0a0\n:END:\n\n* \n"
+    writeFileText (dir </> "b.org") ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-00000000c0b0\n:END:\n\n* \n"
+    (exitCode, output) <- runIn dir "lilac" ["compile", "b.org", "a.org"]
+    exitCode `shouldBe` ExitFailure 1
+    let (beforeA, fromA) = T.breakOn "a.org:5:" output
+    toString fromA `shouldContain` "a.org:5:"
+    toString beforeA `shouldContain` "b.org:5:"
   it "compiles a file that is given twice only once" $ \dir -> do
     writeFooOrg dir helloBlock
     runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
