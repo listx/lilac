@@ -15,7 +15,6 @@ import Lilac.Types
     OrgDoc (oid),
     decodeGPath,
     emptyGPath,
-    emptyProjectConf,
     encodeGPath,
     fromWords,
     gciToObjPath,
@@ -635,20 +634,20 @@ expectArchiveError :: [FilePath] -> String -> Spec
 expectArchiveError paths expected = do
   it (show paths) $ do
     pathObjs <- LC.readObjectsFrom "test/Lilac/CompileSpec/" paths
-    maybeArchive <- LC.mkArchive emptyProjectConf pathObjs
+    let maybeArchive = LC.mkArchive pathObjs
     maybeArchive `shouldBe` (Left expected)
 
 expectArchiveOk :: [FilePath] -> Spec
 expectArchiveOk paths = do
   it (show paths) $ do
     pathObjs <- LC.readObjectsFrom "test/Lilac/CompileSpec/" paths
-    maybeArchive <- LC.mkArchive emptyProjectConf pathObjs
+    let maybeArchive = LC.mkArchive pathObjs
     maybeArchive `shouldSatisfy` isRight
 
 checkCycles :: [FilePath] -> [G.Tree LinkOid] -> Spec
 checkCycles paths expectedCycles = do
   pathObjs <- runIO $ LC.readObjectsFrom "test/Lilac/CompileSpec/" paths
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   case maybeArchive of
     Left errMsg -> it "programmer error" $ expectationFailure errMsg
     Right archive -> it (show paths) $ do
@@ -657,7 +656,7 @@ checkCycles paths expectedCycles = do
 checkDocSymbols :: [FilePath] -> Spec
 checkDocSymbols paths = do
   pathObjs <- runIO $ LC.readObjectsFrom "test/Lilac/CompileSpec/" paths
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   case maybeArchive of
     Left errMsg -> it "programmer error" $ expectationFailure errMsg
     Right archive -> it (show paths) $ do
@@ -672,7 +671,7 @@ checkDocSymbols paths = do
 checkBacklinkPaths :: [FilePath] -> [(FilePath, [FilePath])] -> Spec
 checkBacklinkPaths paths expected = do
   pathObjs <- runIO $ LC.readObjectsFrom "test/Lilac/CompileSpec/" paths
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   case maybeArchive of
     Left errMsg -> it "programmer error" $ expectationFailure errMsg
     Right archive -> it (show paths) $ do

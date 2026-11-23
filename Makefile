@@ -21,10 +21,10 @@ $(obj_files) &: $(org_files)
 	touch $(obj_files) #
 
 archive_file := lilac.larc
-archive_inputs := Lilac.toml bib.json csl-styles/ieee.csl #
+citation_files := bib.json csl-styles/ieee.csl #
 
-$(archive_file): $(obj_files) $(archive_inputs)
-	$(LILAC) archive $(filter %.lobj,$^) --out-file $@
+$(archive_file): $(obj_files)
+	$(LILAC) archive $^ --out-file $@
 
 CABAL_FLAGS ?=
 
@@ -86,7 +86,7 @@ publish: $(archive_file) weave $(vendored)
 		git push -f "$(PAGES_REMOTE)" $(PAGES_BRANCH)
 	touch publish
 
-weave: $(image_svgs) $(archive_file) tangle $(vendored)
+weave: $(image_svgs) $(archive_file) tangle $(citation_files) $(vendored)
 	rm -rf site/image site/vendor
 	$(LILAC) weave $(archive_file) --out-dir site --write-css #
 	cp -r image vendor site

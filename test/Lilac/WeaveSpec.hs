@@ -10,7 +10,8 @@ import Lilac.Compile qualified as LC
 import Lilac.Parse (styleMaskFrom)
 import Lilac.Parse qualified as LP
 import Lilac.Types
-  ( Link (Link, name, target),
+  ( Archive,
+    Link (Link, name, target),
     LinkOid (LinkOid, name, oid),
     LinkTarget
       ( LinkTargetFootnote,
@@ -18,6 +19,7 @@ import Lilac.Types
         LinkTargetURI
       ),
     MathFragment (MathFragment, body, meta, parentOid),
+    Object,
     PToken
       ( PTokenDivEnd,
         PTokenDivStart,
@@ -61,6 +63,7 @@ import Relude
     Text,
     decodeUtf8,
     filter,
+    fmap,
     foldl',
     fromList,
     fst,
@@ -138,7 +141,7 @@ spec = do
           [ "0300-weave-block-children-elsewhere-a",
             "0300-weave-block-children-elsewhere-b"
           ]
-    maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+    let maybeArchive = LC.mkArchive pathObjs
     case maybeArchive of
       Right archive -> do
         let weave suffix =
@@ -341,7 +344,7 @@ spec = do
           [ "0306-root-relative-prefix-a",
             "0306-root-relative-prefix-b"
           ]
-    maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+    let maybeArchive = LC.mkArchive pathObjs
     let objA =
           filter
             (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
@@ -376,7 +379,7 @@ spec = do
           [ "0307-path-encoding-a",
             "0307-path-encoding b#"
           ]
-    maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+    let maybeArchive = LC.mkArchive pathObjs
     let objA =
           filter
             (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
@@ -409,7 +412,7 @@ spec = do
           [ "0308-global-glossary-a",
             "0308-global-glossary-b"
           ]
-    maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+    let maybeArchive = LC.mkArchive pathObjs
     let objA =
           filter
             (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
@@ -1041,6 +1044,13 @@ spec = do
           resultWarnings = []
         }
 
+mkTestArchive :: GPath -> Object -> IO (Either String (Archive, LC.ExternalFiles))
+mkTestArchive gPath object =
+  case LC.mkArchive [(gPath, object)] of
+    Left errMsg -> pure $ Left errMsg
+    Right archive ->
+      fmap (archive,) <$> LC.readExternalFiles emptyProjectConf archive
+
 getWovenFromPath :: FilePath -> IO (Either String Text)
 getWovenFromPath path = do
   inputOrgFileGPath <- encodeGPath $ "test/Lilac/WeaveSpec/" <> path
@@ -1054,19 +1064,16 @@ getWovenFromPath path = do
     Left errBundle -> pure . Left $ MP.errorBundlePretty errBundle
     Right (orgDoc, _) -> do
       let object = LC.mkObject orgDoc
-      maybeArchive <-
-        LC.mkArchive
-          emptyProjectConf
-          [(inputOrgFileGPath, object)]
+      maybeArchive <- mkTestArchive inputOrgFileGPath object
       case maybeArchive of
         Left errMsg -> pure $ Left errMsg
-        Right archive -> do
+        Right (archive, externalFiles) -> do
           result <-
             LW.prepareCitations
               emptyProjectConf
               inputOrgFileGPath
               object
-              archive
+              externalFiles
           let weaveConf =
                 WeaveConf
                   { projectConf = emptyProjectConf,
@@ -1135,19 +1142,16 @@ getCiteprocResultFromPath path = do
     Left errBundle -> pure . Left $ MP.errorBundlePretty errBundle
     Right (orgDoc, _) -> do
       let object = LC.mkObject orgDoc
-      maybeArchive <-
-        LC.mkArchive
-          emptyProjectConf
-          [(inputOrgFileGPath, object)]
+      maybeArchive <- mkTestArchive inputOrgFileGPath object
       case maybeArchive of
         Left errMsg -> pure $ Left errMsg
-        Right archive ->
+        Right (_, externalFiles) ->
           Right
             <$> LW.prepareCitations
               emptyProjectConf
               inputOrgFileGPath
               object
-              archive
+              externalFiles
 
 expectCiteprocResult :: FilePath -> Either String (CP.Result Prose) -> Spec
 expectCiteprocResult path expected = do

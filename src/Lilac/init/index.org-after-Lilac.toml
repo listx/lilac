@@ -36,8 +36,8 @@ $(obj_files) &: $(org_files)
 	$(LILAC) compile $?
 	touch $(obj_files)
 
-$(archive_file): $(obj_files) Lilac.toml
-	$(LILAC) archive $(filter %.lobj,$^) --out-file $@
+$(archive_file): $(obj_files)
+	$(LILAC) archive $^ --out-file $@
 
 tangle: $(archive_file)
 	$(LILAC) tangle $< --out-dir .
@@ -67,11 +67,10 @@ below it, except in ~site~, ~vendor~, and hidden directories (such as ~.git~).
 Every one of them is compiled, so each must be a Lilac document with an ~:ID:~ of
 its own. To leave a directory out, add a ~-path~ for it, as for ~site~.
 
-The archive depends on ~Lilac.toml~ as well as on the objects, because ~lilac
-archive~ reads it. The ~weave~ and ~lint~ rules read it too, so they depend on
-~tangle~, which writes it. If you set ~bibliography~ or ~citationStyle~ in ~Lilac.toml~, add
-those files to the prerequisites of the archive too, because ~lilac archive~ reads
-them and stores what it finds in the archive.
+The archive depends only on the objects, because ~lilac archive~ reads nothing
+else. The ~weave~ and ~lint~ rules read ~Lilac.toml~, so they depend on ~tangle~,
+which writes it. If you set ~bibliography~ or ~citationStyle~ in ~Lilac.toml~, add
+those files to the prerequisites of ~weave~ too, because ~lilac weave~ reads them.
 
 ~lilac weave~ copies the image of each figure into ~site~, so ~weave~ depends on
 the ~image_files~, the images in the project (found the same way as the

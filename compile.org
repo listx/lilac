@@ -28,7 +28,8 @@ performance reasons, but JSON is good enough for now.
 #+header: :tangle src/Lilac/Compile.hs
 #+begin_src haskell
 module Lilac.Compile
-  ( cumulativeOffsets,
+  ( ExternalFiles (..),
+    cumulativeOffsets,
     findCycles,
     findExternalOids,
     gciToName,
@@ -36,7 +37,7 @@ module Lilac.Compile
     mkArchive,
     mkGTOC,
     mkObject,
-    parseCitationStyle,
+    readExternalFiles,
     readObjectsFrom,
   )
 where
@@ -60,8 +61,6 @@ import Lilac.Types
       ( Archive,
         ancestry,
         backlinks,
-        bibs,
-        csls,
         glossary,
         gtoc,
         objects,
@@ -205,6 +204,8 @@ import System.OsPath qualified as P
 <<f:getLineLabels>>
 <<f:getSymbols>>
 <<f:mkArchive>>
+<<data:ExternalFiles>>
+<<f:readExternalFiles>>
 <<f:combineSymbolsAndGlossary>>
 <<f:docOidsToSymbols>>
 <<f:mkOffsets>>
@@ -755,9 +756,7 @@ data Archive = Archive
     preciseBacklinks :: Map LinkTarget [(Maybe GCI, GCI, Int)], -- (ref:data:Archive-preciseBacklinks)
     oidAliases :: Map OID OID, -- (ref:data:Archive-oidAliases)
     offsets :: IntMap GPath, -- (ref:data:Archive-offsets)
-    gtoc :: GTOC, -- (ref:data:Archive-gtoc)
-    csls :: Map FilePath Text, -- (ref:data:Archive-csls)
-    bibs :: Map FilePath [CP.Reference (CslJson Text)] -- (ref:data:Archive-bibs)
+    gtoc :: GTOC -- (ref:data:Archive-gtoc)
   }
   deriving stock (Eq, Generic, Show)
   deriving anyclass (FromJSON, ToJSON)
@@ -847,17 +846,8 @@ inside it:
     which object has this term. This also avoids clashes because two documents
     could very well define the same glossary term (in different ways).
 
-  - ~csls~ :: [[(data:Archive-csls)]] Collection of CSL paths and their raw XML values
-    (see [[id:15706715-c648-4866-b757-ea4a1aad0570][CSL style file (XML)]]). We have to store the information as a ~Text~
-    value, because there is no ~ToJSON~ instance for the ~Citeproc.Types.Style~
-    type. Typically ~csls~ will have at most a handful of entries, because most
-    (if not all) documents inside an archive will all use the same CSL style.
-    Needed for processing [[id:a54a7762-a861-42b1-b2c8-2b760281052c][Citations]] and [[id:e24de101-bf1d-418b-a18f-b1a98fea9696][printing bibliographies]]. See [[id:4194fc81-a28d-451f-b4bd-f2f522b5a750][Citation
-    dependencies]].
-
-  - ~bibs~ :: [[(data:Archive-bibs)]] Collection of all bibliography files used by
-    documents. See [[id:909c5265-065a-412c-9305-2cff398ad233][CSL JSON (bibliographical entries)]]. Needed for processing
-    [[id:a54a7762-a861-42b1-b2c8-2b760281052c][Citations]] and [[id:e24de101-bf1d-418b-a18f-b1a98fea9696][printing bibliographies]]. See [[id:4194fc81-a28d-451f-b4bd-f2f522b5a750][Citation dependencies]].
+An archive has nothing that comes from outside of the objects, such as the CSL
+styles and bibliographies of citations. See [[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside the documents]] for why.
 
 ** Construction
 :PROPERTIES:
@@ -874,8 +864,8 @@ tangling does not involve tangling to relative paths).
 
 #+name: f:mkArchive
 #+begin_src haskell
-mkArchive :: ProjectConf -> [(GPath, Object)] -> IO (Either String Archive)
-mkArchive projectConf pathObjs = do
+mkArchive :: [(GPath, Object)] -> Either String Archive
+mkArchive pathObjs = do
   let pathObjsNonEmpty =
         filter (\(_, obj) -> length obj.orgDoc.cells > 0) pathObjs -- (ref:f:mkArchive-remove-empty-objects)
       (symbols, glossary) = combineSymbolsAndGlossary pathObjs -- (ref:f:mkArchive-combineSymbolsAndGlossary)
@@ -888,30 +878,23 @@ mkArchive projectConf pathObjs = do
       nowebLinksToNonBlocks = findNowebLinksToNonBlocks pathObjs symbols -- (ref:f:mkArchive-nowebLinksToNonBlocks)
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty -- (ref:f:mkArchive-findDuplicateTanglePaths)
       duplicateOids = findDuplicateOids pathObjs -- (ref:f:mkArchive-findDuplicateOids)
-      citationsWithoutStyle = findCitationsWithoutStyle projectConf pathObjsNonEmpty -- (ref:f:mkArchive-findCitationsWithoutStyle)
-  brokenFileLinks <- findBrokenFileLinks pathObjs
-  (csls, bibs) <- getCitationDeps projectConf pathObjsNonEmpty
-  unknownCitationKeys <- findUnknownCitationKeys projectConf bibs pathObjsNonEmpty -- (ref:f:mkArchive-findUnknownCitationKeys)
-  let misplacedBibliographies = findMisplacedBibliographies pathObjsNonEmpty -- (ref:f:mkArchive-findMisplacedBibliographies)
+      misplacedBibliographies = findMisplacedBibliographies pathObjsNonEmpty -- (ref:f:mkArchive-findMisplacedBibliographies)
   if
     | duplicateOids /= [] ->
-        pure
-          . Left
+        Left
           $ "Found duplicate OIDs:\n"
           <> intercalate
             "\n"
             (map showDuplicateOids duplicateOids)
     | brokenNowebLinks /= [] ->
-        pure
-          . Left
+        Left
           $ "Found Noweb references to blocks that don't exist:\n"
           <> intercalate
             "\n"
             (map showBrokenNowebLink brokenNowebLinks) -- (ref:f:mkArchive-showBrokenNowebLink)
           <> "\nIf one of them is code that only looks like a Noweb reference, write \"@@<<\" for its \"<<\", or turn off the Noweb references of its block with \"#+header: :noweb off\"."
     | brokenLinks /= [] ->
-        pure
-          . Left
+        Left
           $ "Found broken links:\n"
           <> intercalate
             "\n"
@@ -923,69 +906,41 @@ mkArchive projectConf pathObjs = do
                 <> " (the Makefile of \"lilac init\" compiles every Org file of the project, but not those in site, vendor, or hidden directories)."
             else ""
     | nowebLinksToNonBlocks /= [] ->
-        pure
-          . Left
+        Left
           $ "Found Noweb references to something other than a block:\n"
           <> intercalate
             "\n"
             (map showNowebLink nowebLinksToNonBlocks)
-    | brokenFileLinks /= [] ->
-        pure
-          . Left
-          $ "Found broken file paths (from \"[[file:...]]\" links):\n"
-          <> intercalate
-            "\n"
-            (map showBrokenFileLink brokenFileLinks)
     | duplicateTanglePaths /= [] ->
-        pure
-          . Left
+        Left
           $ "Found duplicate tangle paths:\n"
           <> intercalate
             "\n"
             (map showDuplicateTanglePaths duplicateTanglePaths)
-    | citationsWithoutStyle /= [] ->
-        pure
-          . Left
-          $ "Found citations without a CSL style (set citationStyle in the project configuration, or use #+cite_export):\n"
-          <> intercalate
-            "\n"
-            (map (\gPath -> "  " <> decodeGPath gPath) citationsWithoutStyle)
-    | unknownCitationKeys /= [] ->
-        pure
-          . Left
-          $ "Found citation keys that are in no bibliography:\n"
-          <> intercalate
-            "\n"
-            (map showUnknownCitationKey unknownCitationKeys)
     | misplacedBibliographies /= [] ->
-        pure
-          . Left
+        Left
           $ "Found documents that need exactly one \"#+print_bibliography:\" line, where the bibliography of their citations goes:\n"
           <> intercalate
             "\n"
             (map showMisplacedBibliography misplacedBibliographies)
-    | otherwise ->
-        case mkGTOC pathObjs of
-          Left err -> pure $ Left err
-          Right gtoc -> do
-            let archive =
-                  Archive
-                    { objects = fromList pathObjs,
-                      symbols = symbols,
-                      ancestry = mempty,
-                      glossary = glossary,
-                      backlinks = backlinks,
-                      preciseBacklinks = preciseBacklinks,
-                      oidAliases = oidAliases,
-                      offsets = offsets,
-                      gtoc = gtoc,
-                      csls = csls,
-                      bibs = bibs
-                    }
-                ancestry =
-                  mkBlockAncestry archive
-                    $ getBlockGCIsFromArchive archive -- (ref:f:mkArchive-ancestry)
-            pure $ Right archive {ancestry = ancestry}
+    | otherwise -> do
+        gtoc <- mkGTOC pathObjs
+        let archive =
+              Archive
+                { objects = fromList pathObjs,
+                  symbols = symbols,
+                  ancestry = mempty,
+                  glossary = glossary,
+                  backlinks = backlinks,
+                  preciseBacklinks = preciseBacklinks,
+                  oidAliases = oidAliases,
+                  offsets = offsets,
+                  gtoc = gtoc
+                }
+            ancestry =
+              mkBlockAncestry archive
+                $ getBlockGCIsFromArchive archive -- (ref:f:mkArchive-ancestry)
+        pure archive {ancestry = ancestry}
   where
     showBrokenLink :: Map LinkOid GCI -> (GPath, LinkOid) -> String
     showBrokenLink symbols (gPath, link) =
@@ -1020,18 +975,12 @@ mkArchive projectConf pathObjs = do
         <> "; refer to it as <<"
         <> T.unpack (show link)
         <> ">>"
-    showBrokenFileLink :: (GPath, FilePath) -> String
-    showBrokenFileLink (gPath, filePath) =
-      "  " <> (filePath) <> " (" <> (decodeGPath gPath) <> ")"
     showDuplicateTanglePaths :: (Text, [GPath]) -> String
     showDuplicateTanglePaths (tanglePath, gPaths) =
       "  " <> (T.unpack tanglePath) <> " (" <> (show $ map decodeGPath gPaths) <> ")"
     showDuplicateOids :: (OID, [GPath]) -> String
     showDuplicateOids (oid, gPaths) =
       "  " <> show oid <> " (" <> (show $ map decodeGPath gPaths) <> ")"
-    showUnknownCitationKey :: (GPath, Text) -> String
-    showUnknownCitationKey (gPath, key) =
-      "  @" <> T.unpack key <> " (" <> decodeGPath gPath <> ")"
     showMisplacedBibliography :: (GPath, Int) -> String
     showMisplacedBibliography (gPath, 0) =
       "  " <> decodeGPath gPath <> ": has citations, but no such line"
@@ -1066,12 +1015,10 @@ Before that, we check that no OID is used twice [[(f:mkArchive-findDuplicateOids
 makes the other checks unreliable. It makes symbols from two different places
 look like one.
 
-We also fail for documents that have citations but no CSL style to format them
-with [[(f:mkArchive-findCitationsWithoutStyle)]] (see [[f:findCitationsWithoutStyle]]).
-Then we fail for citation keys that none of the document's bibliographies have
-[[(f:mkArchive-findUnknownCitationKeys)]] (see [[f:findUnknownCitationKeys]]). This
-needs the bibliographies, so it comes after we read them with
-[[f:getCitationDeps]].
+[[f:mkArchive]] reads nothing from disk, not even the project configuration, so
+it only checks what the objects alone can tell. Other checks, such as those of
+citations and ~file:~ links, need the files outside the documents, and come later
+(see [[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside the documents]]).
 
 [[(f:mkArchive-combineSymbolsAndGlossary)]] and [[(f:mkArchive-mkBacklinks)]] are the
 exceptions, and get all objects. Each document gets a negative ~GCI~ from its
@@ -1193,6 +1140,102 @@ mkOffsets pathObjs =
   IntMap.fromList
     . map (\(offset, (path, _obj)) -> (offset, path))
     $ prependOffsets pathObjs
+#+end_src
+
+** Files outside the documents
+:PROPERTIES:
+:ID:       7bfc8599-8ae2-4e17-a308-4033e4452ace
+:END:
+
+Some of what the documents need is in other files: the CSL styles and the
+bibliographies of their citations, and the files that their ~file:~ links lead
+to. The project configuration says where the default style and bibliographies
+are, with ~citationStyle~ and ~bibliography~.
+
+Any of these files can be tangled from a document. The ~Lilac.toml~ of ~lilac
+init~ is (see [[id:58b8cf79-8b0d-4092-a70c-f772fff985b5][~lilac init~]]), and a ~file:~ link often leads to a file that
+a block of the same document tangles. But tangling needs an archive. So if
+[[f:mkArchive]] read these files, it would read the ones from the tangle before.
+It would then fail whenever they didn't suit the documents anymore. For example,
+this happens when a citation is added together with the ~citationStyle~ that
+formats it, or a link together with the block that tangles its file. The tangle
+that would write the new files could then never run, so the user could not fix
+this from the documents. Every build would fail in the same way, until they
+changed the tangled file by hand.
+
+So [[f:mkArchive]] leaves these files alone, and ~lilac weave~ calls
+[[f:readExternalFiles]] instead. By the time it runs, ~make~ has tangled the
+files. [[f:readExternalFiles]] reads the styles and the bibliographies into an
+[[data:ExternalFiles]], which ~lilac weave~ needs to format the citations (see
+[[id:7874b9c5-ceac-4820-8804-7732e29f5c60::f:prepareCitations][f:prepareCitations]]). The paths of these files are relative to the directory where
+~lilac archive~ ran, as are the paths of the objects, so ~lilac weave~ has to run
+there too, as it does in the ~Makefile~ of ~lilac init~.
+
+#+name: data:ExternalFiles
+#+begin_src haskell
+type ExternalFiles :: Type
+data ExternalFiles = ExternalFiles
+  { csls :: Map FilePath (CP.Style (CslJson Text)), -- (ref:data:ExternalFiles-csls)
+    bibs :: Map FilePath [CP.Reference (CslJson Text)] -- (ref:data:ExternalFiles-bibs)
+  }
+#+end_src
+
+  - ~csls~ :: [[(data:ExternalFiles-csls)]] The CSL styles, by their paths (see
+    [[id:15706715-c648-4866-b757-ea4a1aad0570][CSL style file (XML)]]). Typically there will be at most a handful of them,
+    because most (if not all) documents will use the same style.
+
+  - ~bibs~ :: [[(data:ExternalFiles-bibs)]] The entries of each bibliography file,
+    by its path (see [[id:909c5265-065a-412c-9305-2cff398ad233][CSL JSON (bibliographical entries)]]).
+
+Both are needed for [[id:a54a7762-a861-42b1-b2c8-2b760281052c][Citations]] and [[id:e24de101-bf1d-418b-a18f-b1a98fea9696][printing bibliographies]]. See [[id:4194fc81-a28d-451f-b4bd-f2f522b5a750][Citation
+dependencies]] for how we read them.
+
+[[f:readExternalFiles]] fails for a ~file:~ link to a path that doesn't exist
+[[(f:readExternalFiles-brokenFileLinks)]] (see [[f:findBrokenFileLinks]]). It also fails
+for documents that have citations but no CSL style to format them with
+[[(f:readExternalFiles-findCitationsWithoutStyle)]] (see [[f:findCitationsWithoutStyle]]).
+Then it fails for citation keys that none of the document's bibliographies have
+[[(f:readExternalFiles-findUnknownCitationKeys)]] (see [[f:findUnknownCitationKeys]]).
+This needs the bibliographies, so it comes after we read them with
+[[f:getCitationDeps]].
+
+#+name: f:readExternalFiles
+#+begin_src haskell
+readExternalFiles :: ProjectConf -> Archive -> IO (Either String ExternalFiles)
+readExternalFiles projectConf archive = do
+  let pathObjs = M.toList archive.objects
+      citationsWithoutStyle = findCitationsWithoutStyle projectConf pathObjs
+  brokenFileLinks <- findBrokenFileLinks pathObjs
+  (csls, bibs) <- getCitationDeps projectConf pathObjs
+  unknownCitationKeys <- findUnknownCitationKeys projectConf bibs pathObjs
+  pure
+    $ if
+      | brokenFileLinks /= [] -> -- (ref:f:readExternalFiles-brokenFileLinks)
+          Left
+            $ "Found broken file paths (from \"[[file:...]]\" links):\n"
+            <> intercalate
+              "\n"
+              (map showBrokenFileLink brokenFileLinks)
+      | citationsWithoutStyle /= [] -> -- (ref:f:readExternalFiles-findCitationsWithoutStyle)
+          Left
+            $ "Found citations without a CSL style (set citationStyle in the project configuration, or use #+cite_export):\n"
+            <> intercalate
+              "\n"
+              (map (\gPath -> "  " <> decodeGPath gPath) citationsWithoutStyle)
+      | unknownCitationKeys /= [] -> -- (ref:f:readExternalFiles-findUnknownCitationKeys)
+          Left
+            $ "Found citation keys that are in no bibliography:\n"
+            <> intercalate
+              "\n"
+              (map showUnknownCitationKey unknownCitationKeys)
+      | otherwise -> Right ExternalFiles {csls = csls, bibs = bibs}
+  where
+    showBrokenFileLink :: (GPath, FilePath) -> String
+    showBrokenFileLink (gPath, filePath) =
+      "  " <> (filePath) <> " (" <> (decodeGPath gPath) <> ")"
+    showUnknownCitationKey :: (GPath, Text) -> String
+    showUnknownCitationKey (gPath, key) =
+      "  @" <> T.unpack key <> " (" <> decodeGPath gPath <> ")"
 #+end_src
 
 ** Broken link detection
@@ -3254,7 +3297,7 @@ the main workhorse, as the other functions in this section are just helpers to
 getCitationDeps ::
   ProjectConf ->
   [(GPath, Object)] ->
-  IO (Map FilePath Text, Map FilePath [CP.Reference (CslJson Text)])
+  IO (Map FilePath (CP.Style (CslJson Text)), Map FilePath [CP.Reference (CslJson Text)])
 getCitationDeps projectConf pathObjs = do
   csls <- getCitationStyles projectConf pathObjs
   bibs <- getBibliographies projectConf pathObjs
@@ -3265,15 +3308,11 @@ We'll first look at citations, and then bibliographies.
 
 *** Read citation style (XML) files
 
-[[f:getCitationStyles]] relies on [[f:getCitationStyle]] which returns both the raw XML
-content as well as the parsed content. We discard the latter with a ~map fst~
-[[(f:getCitationStyles-discard-parsed-content)]]. We can only keep the raw XML (as a
-~Text~) because we want to store it in [[f:mkArchive]], and there is no ~ToJSON~
-instance for the ~CP.Style~ type.
+[[f:getCitationStyles]] reads each CSL style with [[f:getCitationStyle]].
 
 #+name: f:getCitationStyles
 #+begin_src haskell
-getCitationStyles :: ProjectConf -> [(GPath, Object)] -> IO (Map FilePath Text)
+getCitationStyles :: ProjectConf -> [(GPath, Object)] -> IO (Map FilePath (CP.Style (CslJson Text)))
 getCitationStyles projectConf pathObjs = do
   allCslPaths <-
     concat
@@ -3283,19 +3322,18 @@ getCitationStyles projectConf pathObjs = do
               $ maybeToList obj.orgDoc.cslPath
         )
         pathObjs
-  cslRawXMLs <- map fst <$> mapM getCitationStyle allCslPaths -- (ref:f:getCitationStyles-discard-parsed-content)
-  let m = fromList $ zip allCslPaths cslRawXMLs
+  styles <- mapM getCitationStyle allCslPaths
+  let m = fromList $ zip allCslPaths styles
   case projectConf.citationStyle of
     Just cslPath -> do
-      (text, _) <- getCitationStyle cslPath
-      pure $ insert cslPath text m -- (ref:f:getCitationStyles-default-csl-path)
+      style <- getCitationStyle cslPath
+      pure $ insert cslPath style m -- (ref:f:getCitationStyles-default-csl-path)
     Nothing -> do
       pure m
 #+end_src
 
-The returned type is a ~Map FilePath Text~ where the key is the path to the CSL
-file, and the ~Text~ is the contents of it. During weaving in [[id:7874b9c5-ceac-4820-8804-7732e29f5c60::f:prepareCitations][f:prepareCitations]],
-we do a lookup into this ~Map~.
+The returned ~Map~ has the parsed style of each CSL file, by its path. During
+weaving in [[id:7874b9c5-ceac-4820-8804-7732e29f5c60::f:prepareCitations][f:prepareCitations]], we do a lookup into this ~Map~.
 
 [[(f:getCitationStyles-default-csl-path)]] inserts the default CSL path, if any,
 into the response. This is used as a fallback in [[id:7874b9c5-ceac-4820-8804-7732e29f5c60::f:prepareCitations][f:prepareCitations]] if an Org
@@ -3304,11 +3342,11 @@ doc does not specify a CSL style.
 If a document has citations but neither of these two styles, there is nothing
 to format them with. [[id:7874b9c5-ceac-4820-8804-7732e29f5c60::f:prepareCitations][f:prepareCitations]] would then return an empty result,
 and every citation would silently disappear from the woven page.
-[[f:findCitationsWithoutStyle]] finds such documents, so that [[f:mkArchive]] can
-fail. We do this when archiving, because archiving is the first step that knows
-both places where a style can come from. One is the document, with its
-~#+cite_export~, which the parser sees. The other is the project configuration,
-with its ~citationStyle~, which ~lilac compile~ never reads.
+[[f:findCitationsWithoutStyle]] finds such documents, so that [[f:readExternalFiles]]
+can fail. It needs both places where a style can come from. One is the
+document, with its ~#+cite_export~, which the parser sees. The other is the
+project configuration, with its ~citationStyle~, which ~lilac compile~ and
+~lilac archive~ never read.
 
 #+name: f:findCitationsWithoutStyle
 #+begin_src haskell
@@ -3346,19 +3384,17 @@ makeRelativeToObjectPath objGPath fps = do
 #+end_src
 
 For parsing the CSL style file (XML), we read a given path, then defer to
-[[f:parseCitationStyle]]. Even though we discard this parsed content in
-[[f:getCitationStyles]], we still want to parse it here because it's important
-validation (to know that the underlying XML is valid).
+[[f:parseCitationStyle]].
 
 #+name: f:getCitationStyle
 #+begin_src haskell
-getCitationStyle :: FilePath -> IO (Text, (CP.Style (CslJson Text)))
+getCitationStyle :: FilePath -> IO (CP.Style (CslJson Text))
 getCitationStyle filePath = do
   p <- P.encodeUtf filePath
   input <- LU.readFileOrDie p
   case parseCitationStyle input of
     Left errMsg -> die $ "could not parse the CSL style " <> show (normalise filePath) <> ": " <> errMsg
-    Right style -> pure (input, style)
+    Right style -> pure style
 #+end_src
 
 [[f:parseCitationStyle]] just delegates most of the work to ~parseStyle~ from
@@ -3429,8 +3465,8 @@ parseBibliography = eitherDecodeStrictText
 Citeproc doesn't fail for a citation key that is in no bibliography. It only
 warns, and formats the key as the text ~nope?~ with a link to a bibliography entry
 that isn't there. A key like that is almost always a typo, much like a broken
-link. So [[f:findUnknownCitationKeys]] finds them, and [[f:mkArchive]] fails if there
-are any. We have every bibliography at hand here anyway, from
+link. So [[f:findUnknownCitationKeys]] finds them, and [[f:readExternalFiles]] fails
+if there are any. We have every bibliography at hand here anyway, from
 [[f:getBibliographies]].
 
 A document can only use the bibliographies that [[id:7874b9c5-ceac-4820-8804-7732e29f5c60::f:prepareCitations][f:prepareCitations]] gives to
@@ -4386,7 +4422,6 @@ import Lilac.Types
     OrgDoc (oid),
     decodeGPath,
     emptyGPath,
-    emptyProjectConf,
     encodeGPath,
     fromWords,
     gciToObjPath,
@@ -4496,7 +4531,7 @@ expectArchiveError :: [FilePath] -> String -> Spec
 expectArchiveError paths expected = do
   it (show paths) $ do
     pathObjs <- LC.readObjectsFrom "test/Lilac/CompileSpec/" paths
-    maybeArchive <- LC.mkArchive emptyProjectConf pathObjs
+    let maybeArchive = LC.mkArchive pathObjs
     maybeArchive `shouldBe` (Left expected)
 #+end_src
 
@@ -4509,7 +4544,7 @@ expectArchiveOk :: [FilePath] -> Spec
 expectArchiveOk paths = do
   it (show paths) $ do
     pathObjs <- LC.readObjectsFrom "test/Lilac/CompileSpec/" paths
-    maybeArchive <- LC.mkArchive emptyProjectConf pathObjs
+    let maybeArchive = LC.mkArchive pathObjs
     maybeArchive `shouldSatisfy` isRight
 #+end_src
 
@@ -4521,7 +4556,7 @@ constructed from the given Org documents has any cycles.
 checkCycles :: [FilePath] -> [G.Tree LinkOid] -> Spec
 checkCycles paths expectedCycles = do
   pathObjs <- runIO $ LC.readObjectsFrom "test/Lilac/CompileSpec/" paths
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   case maybeArchive of
     Left errMsg -> it "programmer error" $ expectationFailure errMsg
     Right archive -> it (show paths) $ do
@@ -4536,7 +4571,7 @@ empty name) leads back to the path of that document with [[f:gciToObjPath]].
 checkDocSymbols :: [FilePath] -> Spec
 checkDocSymbols paths = do
   pathObjs <- runIO $ LC.readObjectsFrom "test/Lilac/CompileSpec/" paths
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   case maybeArchive of
     Left errMsg -> it "programmer error" $ expectationFailure errMsg
     Right archive -> it (show paths) $ do
@@ -4558,7 +4593,7 @@ individual links.
 checkBacklinkPaths :: [FilePath] -> [(FilePath, [FilePath])] -> Spec
 checkBacklinkPaths paths expected = do
   pathObjs <- runIO $ LC.readObjectsFrom "test/Lilac/CompileSpec/" paths
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   case maybeArchive of
     Left errMsg -> it "programmer error" $ expectationFailure errMsg
     Right archive -> it (show paths) $ do

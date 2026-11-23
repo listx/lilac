@@ -1,5 +1,6 @@
 module Lilac.Compile
-  ( cumulativeOffsets,
+  ( ExternalFiles (..),
+    cumulativeOffsets,
     findCycles,
     findExternalOids,
     gciToName,
@@ -7,7 +8,7 @@ module Lilac.Compile
     mkArchive,
     mkGTOC,
     mkObject,
-    parseCitationStyle,
+    readExternalFiles,
     readObjectsFrom,
   )
 where
@@ -31,8 +32,6 @@ import Lilac.Types
       ( Archive,
         ancestry,
         backlinks,
-        bibs,
-        csls,
         glossary,
         gtoc,
         objects,
@@ -281,8 +280,8 @@ getSymbols docOid parentOid cellMeta lci =
             )
       | otherwise = Nothing
 
-mkArchive :: ProjectConf -> [(GPath, Object)] -> IO (Either String Archive)
-mkArchive projectConf pathObjs = do
+mkArchive :: [(GPath, Object)] -> Either String Archive
+mkArchive pathObjs = do
   let pathObjsNonEmpty =
         filter (\(_, obj) -> length obj.orgDoc.cells > 0) pathObjs --
       (symbols, glossary) = combineSymbolsAndGlossary pathObjs --
@@ -295,30 +294,23 @@ mkArchive projectConf pathObjs = do
       nowebLinksToNonBlocks = findNowebLinksToNonBlocks pathObjs symbols --
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty --
       duplicateOids = findDuplicateOids pathObjs --
-      citationsWithoutStyle = findCitationsWithoutStyle projectConf pathObjsNonEmpty --
-  brokenFileLinks <- findBrokenFileLinks pathObjs
-  (csls, bibs) <- getCitationDeps projectConf pathObjsNonEmpty
-  unknownCitationKeys <- findUnknownCitationKeys projectConf bibs pathObjsNonEmpty --
-  let misplacedBibliographies = findMisplacedBibliographies pathObjsNonEmpty --
+      misplacedBibliographies = findMisplacedBibliographies pathObjsNonEmpty --
   if
     | duplicateOids /= [] ->
-        pure
-          . Left
+        Left
           $ "Found duplicate OIDs:\n"
           <> intercalate
             "\n"
             (map showDuplicateOids duplicateOids)
     | brokenNowebLinks /= [] ->
-        pure
-          . Left
+        Left
           $ "Found Noweb references to blocks that don't exist:\n"
           <> intercalate
             "\n"
             (map showBrokenNowebLink brokenNowebLinks) --
           <> "\nIf one of them is code that only looks like a Noweb reference, write \"@<<\" for its \"<<\", or turn off the Noweb references of its block with \"#+header: :noweb off\"."
     | brokenLinks /= [] ->
-        pure
-          . Left
+        Left
           $ "Found broken links:\n"
           <> intercalate
             "\n"
@@ -330,69 +322,41 @@ mkArchive projectConf pathObjs = do
                 <> " (the Makefile of \"lilac init\" compiles every Org file of the project, but not those in site, vendor, or hidden directories)."
             else ""
     | nowebLinksToNonBlocks /= [] ->
-        pure
-          . Left
+        Left
           $ "Found Noweb references to something other than a block:\n"
           <> intercalate
             "\n"
             (map showNowebLink nowebLinksToNonBlocks)
-    | brokenFileLinks /= [] ->
-        pure
-          . Left
-          $ "Found broken file paths (from \"[[file:...]]\" links):\n"
-          <> intercalate
-            "\n"
-            (map showBrokenFileLink brokenFileLinks)
     | duplicateTanglePaths /= [] ->
-        pure
-          . Left
+        Left
           $ "Found duplicate tangle paths:\n"
           <> intercalate
             "\n"
             (map showDuplicateTanglePaths duplicateTanglePaths)
-    | citationsWithoutStyle /= [] ->
-        pure
-          . Left
-          $ "Found citations without a CSL style (set citationStyle in the project configuration, or use #+cite_export):\n"
-          <> intercalate
-            "\n"
-            (map (\gPath -> "  " <> decodeGPath gPath) citationsWithoutStyle)
-    | unknownCitationKeys /= [] ->
-        pure
-          . Left
-          $ "Found citation keys that are in no bibliography:\n"
-          <> intercalate
-            "\n"
-            (map showUnknownCitationKey unknownCitationKeys)
     | misplacedBibliographies /= [] ->
-        pure
-          . Left
+        Left
           $ "Found documents that need exactly one \"#+print_bibliography:\" line, where the bibliography of their citations goes:\n"
           <> intercalate
             "\n"
             (map showMisplacedBibliography misplacedBibliographies)
-    | otherwise ->
-        case mkGTOC pathObjs of
-          Left err -> pure $ Left err
-          Right gtoc -> do
-            let archive =
-                  Archive
-                    { objects = fromList pathObjs,
-                      symbols = symbols,
-                      ancestry = mempty,
-                      glossary = glossary,
-                      backlinks = backlinks,
-                      preciseBacklinks = preciseBacklinks,
-                      oidAliases = oidAliases,
-                      offsets = offsets,
-                      gtoc = gtoc,
-                      csls = csls,
-                      bibs = bibs
-                    }
-                ancestry =
-                  mkBlockAncestry archive
-                    $ getBlockGCIsFromArchive archive --
-            pure $ Right archive {ancestry = ancestry}
+    | otherwise -> do
+        gtoc <- mkGTOC pathObjs
+        let archive =
+              Archive
+                { objects = fromList pathObjs,
+                  symbols = symbols,
+                  ancestry = mempty,
+                  glossary = glossary,
+                  backlinks = backlinks,
+                  preciseBacklinks = preciseBacklinks,
+                  oidAliases = oidAliases,
+                  offsets = offsets,
+                  gtoc = gtoc
+                }
+            ancestry =
+              mkBlockAncestry archive
+                $ getBlockGCIsFromArchive archive --
+        pure archive {ancestry = ancestry}
   where
     showBrokenLink :: Map LinkOid GCI -> (GPath, LinkOid) -> String
     showBrokenLink symbols (gPath, link) =
@@ -427,23 +391,59 @@ mkArchive projectConf pathObjs = do
         <> "; refer to it as <<"
         <> T.unpack (show link)
         <> ">>"
-    showBrokenFileLink :: (GPath, FilePath) -> String
-    showBrokenFileLink (gPath, filePath) =
-      "  " <> (filePath) <> " (" <> (decodeGPath gPath) <> ")"
     showDuplicateTanglePaths :: (Text, [GPath]) -> String
     showDuplicateTanglePaths (tanglePath, gPaths) =
       "  " <> (T.unpack tanglePath) <> " (" <> (show $ map decodeGPath gPaths) <> ")"
     showDuplicateOids :: (OID, [GPath]) -> String
     showDuplicateOids (oid, gPaths) =
       "  " <> show oid <> " (" <> (show $ map decodeGPath gPaths) <> ")"
-    showUnknownCitationKey :: (GPath, Text) -> String
-    showUnknownCitationKey (gPath, key) =
-      "  @" <> T.unpack key <> " (" <> decodeGPath gPath <> ")"
     showMisplacedBibliography :: (GPath, Int) -> String
     showMisplacedBibliography (gPath, 0) =
       "  " <> decodeGPath gPath <> ": has citations, but no such line"
     showMisplacedBibliography (gPath, n) =
       "  " <> decodeGPath gPath <> ": has " <> show n <> " such lines"
+
+type ExternalFiles :: Type
+data ExternalFiles = ExternalFiles
+  { csls :: Map FilePath (CP.Style (CslJson Text)), --
+    bibs :: Map FilePath [CP.Reference (CslJson Text)] --
+  }
+
+readExternalFiles :: ProjectConf -> Archive -> IO (Either String ExternalFiles)
+readExternalFiles projectConf archive = do
+  let pathObjs = M.toList archive.objects
+      citationsWithoutStyle = findCitationsWithoutStyle projectConf pathObjs
+  brokenFileLinks <- findBrokenFileLinks pathObjs
+  (csls, bibs) <- getCitationDeps projectConf pathObjs
+  unknownCitationKeys <- findUnknownCitationKeys projectConf bibs pathObjs
+  pure
+    $ if
+      | brokenFileLinks /= [] -> --
+          Left
+            $ "Found broken file paths (from \"[[file:...]]\" links):\n"
+            <> intercalate
+              "\n"
+              (map showBrokenFileLink brokenFileLinks)
+      | citationsWithoutStyle /= [] -> --
+          Left
+            $ "Found citations without a CSL style (set citationStyle in the project configuration, or use #+cite_export):\n"
+            <> intercalate
+              "\n"
+              (map (\gPath -> "  " <> decodeGPath gPath) citationsWithoutStyle)
+      | unknownCitationKeys /= [] -> --
+          Left
+            $ "Found citation keys that are in no bibliography:\n"
+            <> intercalate
+              "\n"
+              (map showUnknownCitationKey unknownCitationKeys)
+      | otherwise -> Right ExternalFiles {csls = csls, bibs = bibs}
+  where
+    showBrokenFileLink :: (GPath, FilePath) -> String
+    showBrokenFileLink (gPath, filePath) =
+      "  " <> (filePath) <> " (" <> (decodeGPath gPath) <> ")"
+    showUnknownCitationKey :: (GPath, Text) -> String
+    showUnknownCitationKey (gPath, key) =
+      "  @" <> T.unpack key <> " (" <> decodeGPath gPath <> ")"
 
 combineSymbolsAndGlossary ::
   [(GPath, Object)] ->
@@ -658,7 +658,7 @@ findBrokenFileLinks =
 getCitationDeps ::
   ProjectConf ->
   [(GPath, Object)] ->
-  IO (Map FilePath Text, Map FilePath [CP.Reference (CslJson Text)])
+  IO (Map FilePath (CP.Style (CslJson Text)), Map FilePath [CP.Reference (CslJson Text)])
 getCitationDeps projectConf pathObjs = do
   csls <- getCitationStyles projectConf pathObjs
   bibs <- getBibliographies projectConf pathObjs
@@ -1063,7 +1063,7 @@ getChildPaths (path, obj) = foldlM f [] obj.orgDoc.cells
       BTokenString text -> text
       _ -> ""
 
-getCitationStyles :: ProjectConf -> [(GPath, Object)] -> IO (Map FilePath Text)
+getCitationStyles :: ProjectConf -> [(GPath, Object)] -> IO (Map FilePath (CP.Style (CslJson Text)))
 getCitationStyles projectConf pathObjs = do
   allCslPaths <-
     concat
@@ -1073,12 +1073,12 @@ getCitationStyles projectConf pathObjs = do
               $ maybeToList obj.orgDoc.cslPath
         )
         pathObjs
-  cslRawXMLs <- map fst <$> mapM getCitationStyle allCslPaths --
-  let m = fromList $ zip allCslPaths cslRawXMLs
+  styles <- mapM getCitationStyle allCslPaths
+  let m = fromList $ zip allCslPaths styles
   case projectConf.citationStyle of
     Just cslPath -> do
-      (text, _) <- getCitationStyle cslPath
-      pure $ insert cslPath text m --
+      style <- getCitationStyle cslPath
+      pure $ insert cslPath style m --
     Nothing -> do
       pure m
 
@@ -1092,13 +1092,13 @@ findCitationsWithoutStyle projectConf pathObjs
         isNothing obj.orgDoc.cslPath
       ]
 
-getCitationStyle :: FilePath -> IO (Text, (CP.Style (CslJson Text)))
+getCitationStyle :: FilePath -> IO (CP.Style (CslJson Text))
 getCitationStyle filePath = do
   p <- P.encodeUtf filePath
   input <- LU.readFileOrDie p
   case parseCitationStyle input of
     Left errMsg -> die $ "could not parse the CSL style " <> show (normalise filePath) <> ": " <> errMsg
-    Right style -> pure (input, style)
+    Right style -> pure style
 
 parseCitationStyle :: Text -> Either String (CP.Style (CslJson Text))
 parseCitationStyle input = do

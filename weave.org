@@ -102,7 +102,7 @@ import Data.Tree
   ( Forest,
     Tree (Node),
   )
-import Lilac.Compile (gciToName, makeRelativeToObjectPath, parseCitationStyle)
+import Lilac.Compile (ExternalFiles (bibs, csls), gciToName, makeRelativeToObjectPath)
 import Lilac.Parse
   ( compressProse,
     compressStyledText,
@@ -119,8 +119,6 @@ import Lilac.Types
   ( Archive
       ( ancestry,
         backlinks,
-        bibs,
-        csls,
         glossary,
         gtoc,
         objects,
@@ -3213,7 +3211,7 @@ describe "0306-root-relative-prefix" $ do
         [ "0306-root-relative-prefix-a",
           "0306-root-relative-prefix-b"
         ]
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   let objA =
         filter
           (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
@@ -3277,7 +3275,7 @@ describe "0307-path-encoding" $ do
         [ "0307-path-encoding-a",
           "0307-path-encoding b#"
         ]
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   let objA =
         filter
           (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
@@ -3304,7 +3302,7 @@ describe "0307-path-encoding" $ do
 #+end_src
 
 A ~file:~ link to something that isn't a Lilac document goes to a path next to the
-page [[(f:weaveLink-file)]]. ~lilac archive~ checks that the file exists in the
+page [[(f:weaveLink-file)]]. ~lilac weave~ checks that the file exists in the
 source tree (see [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenFileLinks][f:findBrokenFileLinks]]). But nothing copies it into the
 site, so in a published site, such a link usually leads to a 404. If the project
 sets ~repoFilePrefix~ (see [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:ProjectConf][data:ProjectConf]]), [[f:weaveFileLinkTarget]] links to the
@@ -4374,7 +4372,7 @@ describe "0300-weave-block-children-elsewhere" $ do
         [ "0300-weave-block-children-elsewhere-a",
           "0300-weave-block-children-elsewhere-b"
         ]
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   case maybeArchive of
     Right archive -> do
       let weave suffix =
@@ -6046,7 +6044,7 @@ describe "0308-global-glossary" $ do
         [ "0308-global-glossary-a",
           "0308-global-glossary-b"
         ]
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   let objA =
         filter
           (\(path, _) -> "-a" `T.isSuffixOf` T.pack (decodeGPath path))
@@ -6530,7 +6528,8 @@ Now we have all of the pieces needed to process citations. The idea is to
 process all citations found inside an Org document at once, just before the
 weaving begins in [[id:891f2674-2be9-4e63-b0f8-7ca43f1354fb::f:weaveObject][f:weaveObject]], by calling ~Citeproc.citeproc~ which will get us
 a ~Result a~ which includes the formatted citations as well as the formatted
-bibliography. This part is handled by [[f:prepareCitations]]. Then during the
+bibliography. This part is handled by [[f:prepareCitations]], with the styles and
+bibliographies of [[id:7bfc8599-8ae2-4e17-a308-4033e4452ace::data:ExternalFiles][data:ExternalFiles]]. Then during the
 weaving process we refer to these formatted citations (of type ~Prose~), before
 finally converting them to HTML again.
 
@@ -6540,9 +6539,9 @@ prepareCitations ::
   ProjectConf ->
   GPath ->
   Object ->
-  Archive ->
+  ExternalFiles ->
   IO (CP.Result Prose)
-prepareCitations projectConf objGPath object archive = do
+prepareCitations projectConf objGPath object externalFiles = do
   bibPathsRelative <- makeRelativeToObjectPath objGPath object.orgDoc.bibPaths
   cslPathRelative <-
     listToMaybe
@@ -6557,7 +6556,7 @@ prepareCitations projectConf objGPath object archive = do
         filter neededByCitations
           . concat
           . catMaybes
-          . map (\bp -> lookup bp archive.bibs)
+          . map (\bp -> lookup bp externalFiles.bibs)
           $ projectConf.bibliography
           <> bibPathsRelative
       CP.Result citations bibliography warnings =
@@ -6587,8 +6586,7 @@ prepareCitations projectConf objGPath object archive = do
         }
     f bibRefs finalCslPath
       | Just cslPath' <- finalCslPath,
-        Just rawXML <- lookup cslPath' archive.csls,
-        Right citeprocStyle <- parseCitationStyle rawXML =
+        Just citeprocStyle <- lookup cslPath' externalFiles.csls =
           CP.citeproc
             citeprocOptions
             citeprocStyle
@@ -6613,7 +6611,7 @@ a warning in the result. [[f:weaveCitation]] does not fail either. It just weave
 nothing for a citation that it has no text for. So a mistake in a citation
 would silently remove it from the page. The most likely mistake is a cite whose
 id is not in any bibliography. But that one can't get this far, because
-~lilac archive~ already fails for it (see
+~lilac weave~ fails for it first (see
 [[id:4194fc81-a28d-451f-b4bd-f2f522b5a750::f:findUnknownCitationKeys][f:findUnknownCitationKeys]]). For anything else, [[f:citationWarnings]] returns the
 warnings that we show to the user. It only does so for documents that have
 citations, because every document without a CSL style gets the ~blankResult~
@@ -6842,7 +6840,7 @@ expectCiteprocResult
       }
 #+end_src
 
-A document with citations but without any CSL style fails to archive (see
+A document with citations but without any CSL style fails to weave (see
 [[id:4194fc81-a28d-451f-b4bd-f2f522b5a750::f:findCitationsWithoutStyle][f:findCitationsWithoutStyle]]), because there would be nothing to format the
 citations with.
 
@@ -6852,6 +6850,8 @@ citations with.
 ,#+bibliography: bib.json
 
 [cite:@a]
+
+,#+print_bibliography:
 #+end_src
 
 #+name: t:0400-citeproc-no-style
@@ -6862,7 +6862,7 @@ expectCiteprocResult
 #+end_src
 
 A citation key that is in none of the document's bibliographies also fails to
-archive (see [[id:4194fc81-a28d-451f-b4bd-f2f522b5a750::f:findUnknownCitationKeys][f:findUnknownCitationKeys]]). Citeproc would only have formatted it
+weave (see [[id:4194fc81-a28d-451f-b4bd-f2f522b5a750::f:findUnknownCitationKeys][f:findUnknownCitationKeys]]). Citeproc would only have formatted it
 as ~nope?~.
 
 #+name: ti:0400-citeproc-unknown-key
@@ -6872,6 +6872,8 @@ as ~nope?~.
 ,#+cite_export: csl ../../../csl-styles/ieee.csl
 
 [cite:@a;@nope]
+
+,#+print_bibliography:
 #+end_src
 
 #+name: t:0400-citeproc-unknown-key
@@ -8978,7 +8980,8 @@ import Lilac.Compile qualified as LC
 import Lilac.Parse (styleMaskFrom)
 import Lilac.Parse qualified as LP
 import Lilac.Types
-  ( Link (Link, name, target),
+  ( Archive,
+    Link (Link, name, target),
     LinkOid (LinkOid, name, oid),
     LinkTarget
       ( LinkTargetFootnote,
@@ -8986,6 +8989,7 @@ import Lilac.Types
         LinkTargetURI
       ),
     MathFragment (MathFragment, body, meta, parentOid),
+    Object,
     PToken
       ( PTokenDivEnd,
         PTokenDivStart,
@@ -9029,6 +9033,7 @@ import Relude
     Text,
     decodeUtf8,
     filter,
+    fmap,
     foldl',
     fromList,
     fst,
@@ -9065,11 +9070,26 @@ spec :: Spec
 spec = do
   <<All test cases>>
 
+<<f:mkTestArchive>>
 <<f:getWovenFromPath>>
 <<f:searchOrderedNeedles>>
 <<f:weaveExpect>>
 <<f:getCiteprocResultFromPath>>
 <<f:expectCiteprocResult>>
+#+end_src
+
+[[f:mkTestArchive]] makes an archive of a single object, and reads the files
+outside of it that weaving needs, the way that ~lilac weave~ does (see
+[[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside the documents]]).
+
+#+name: f:mkTestArchive
+#+begin_src haskell
+mkTestArchive :: GPath -> Object -> IO (Either String (Archive, LC.ExternalFiles))
+mkTestArchive gPath object =
+  case LC.mkArchive [(gPath, object)] of
+    Left errMsg -> pure $ Left errMsg
+    Right archive ->
+      fmap (archive,) <$> LC.readExternalFiles emptyProjectConf archive
 #+end_src
 
 [[f:getWovenFromPath]] weaves the given Org file to a =Text=, by first compiling
@@ -9091,19 +9111,16 @@ getWovenFromPath path = do
     Left errBundle -> pure . Left $ MP.errorBundlePretty errBundle
     Right (orgDoc, _) -> do
       let object = LC.mkObject orgDoc
-      maybeArchive <-
-        LC.mkArchive
-          emptyProjectConf
-          [(inputOrgFileGPath, object)]
+      maybeArchive <- mkTestArchive inputOrgFileGPath object
       case maybeArchive of
         Left errMsg -> pure $ Left errMsg
-        Right archive -> do
+        Right (archive, externalFiles) -> do
           result <-
             LW.prepareCitations
               emptyProjectConf
               inputOrgFileGPath
               object
-              archive
+              externalFiles
           let weaveConf =
                 WeaveConf
                   { projectConf = emptyProjectConf,
@@ -9196,19 +9213,16 @@ getCiteprocResultFromPath path = do
     Left errBundle -> pure . Left $ MP.errorBundlePretty errBundle
     Right (orgDoc, _) -> do
       let object = LC.mkObject orgDoc
-      maybeArchive <-
-        LC.mkArchive
-          emptyProjectConf
-          [(inputOrgFileGPath, object)]
+      maybeArchive <- mkTestArchive inputOrgFileGPath object
       case maybeArchive of
         Left errMsg -> pure $ Left errMsg
-        Right archive ->
+        Right (_, externalFiles) ->
           Right
             <$> LW.prepareCitations
               emptyProjectConf
               inputOrgFileGPath
               object
-              archive
+              externalFiles
 #+end_src
 
 [[f:expectCiteprocResult]] takes an ~Either String (CP.Result Prose)~. If it's a ~Right~

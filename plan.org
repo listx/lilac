@@ -1352,17 +1352,18 @@ to take the links out again for one run of ~make~, or to edit the tangled
 ~Makefile~ by hand. Find the Org files of the project in the ~Makefile~ instead,
 as our own ~Makefile~ does, so that adding a document needs no change to it.
 
-*** TODO tangle: tangle from objects, before the archive is made
+*** DONE archive: read nothing but the objects
 
 The same thing happens with ~Lilac.toml~, which is tangled too. Setting
 ~bibliography~ and ~citationStyle~ in its block in ~index.org~, along with the
 first citation, makes ~lilac archive~ fail with ~Found citations without a CSL
 style~, because it reads the old ~Lilac.toml~. So the new one is never tangled.
-More generally, ~lilac archive~ checks things that only matter for the woven
-pages (links in prose, citations, the site contents), and ~lilac tangle~ can't
-run until they pass, though tangling only needs the blocks. Let ~lilac tangle~
-take objects as well as archives, checking only what tangling needs, and tangle
-before making the archive in the ~Makefile~ of ~lilac init~ (and in our own).
+A ~file:~ link to a file that a new block tangles fails the same way, with
+~Found broken file paths~, because ~lilac archive~ looks for the file before
+~lilac tangle~ can write it. Make the archive depend only on the objects, and move
+the reading and the checks of the files outside the documents (the project
+configuration, CSL styles, bibliographies, and the targets of ~file:~ links) to
+~lilac weave~, which runs after tangling.
 
 *** DONE init: weave again when the image of a figure changes
 

@@ -4,7 +4,7 @@ import Data.Text qualified as T
 import Lilac.Compile qualified as LC
 import Lilac.Parse qualified as LP
 import Lilac.Tangle qualified as LT
-import Lilac.Types (emptyProjectConf, encodeGPath)
+import Lilac.Types (encodeGPath)
 import Relude
   ( Either (Left, Right),
     FilePath,
@@ -305,7 +305,7 @@ spec = do
 checkExpansion :: [FilePath] -> [(FilePath, Text)] -> Spec
 checkExpansion paths expectedExpansions = do
   pathObjs <- runIO $ LC.readObjectsFrom "test/Lilac/TangleSpec/" paths
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   case maybeArchive of
     Left errMsg -> it "programmer error" $ expectationFailure errMsg
     Right archive -> it (show paths) $ do
@@ -315,7 +315,7 @@ checkExpansion paths expectedExpansions = do
 checkExpansionFails :: [FilePath] -> String -> Spec
 checkExpansionFails paths expectedErrMsg = do
   pathObjs <- runIO $ LC.readObjectsFrom "test/Lilac/TangleSpec/" paths
-  maybeArchive <- runIO $ LC.mkArchive emptyProjectConf pathObjs
+  let maybeArchive = LC.mkArchive pathObjs
   case maybeArchive of
     Left errMsg -> it "programmer error" $ expectationFailure errMsg
     Right archive -> it (show paths) $ do
@@ -328,8 +328,7 @@ checkExpansionOfText input expectedExpansions = do
     Left errTxt -> it "programmer error" . expectationFailure $ toString errTxt
     Right orgDoc -> do
       gpath <- runIO $ encodeGPath "test/Lilac/TangleSpec/text.org"
-      maybeArchive <-
-        runIO $ LC.mkArchive emptyProjectConf [(gpath, LC.mkObject orgDoc)]
+      let maybeArchive = LC.mkArchive [(gpath, LC.mkObject orgDoc)]
       case maybeArchive of
         Left errMsg -> it "programmer error" $ expectationFailure errMsg
         Right archive -> it (show $ map fst expectedExpansions) $ do

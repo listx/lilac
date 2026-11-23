@@ -1,5 +1,6 @@
 module Lilac.CliSpec (spec) where
 
+import Data.Text qualified as T
 import Relude
   ( Bool (False, True),
     FilePath,
@@ -17,10 +18,13 @@ import Relude
     show,
     toString,
     unless,
+    writeFileBS,
     writeFileText,
     ($),
     (.),
+    (<$>),
     (<>),
+    (=<<),
     (==),
   )
 import System.Directory
@@ -72,6 +76,21 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "would overwrite these existing files"
       readFileBS (dir </> "index.org") `shouldReturn` indexOrg
+    it "builds a change to Lilac.toml, with what needs it, in one make" $ \dir -> do
+      writeFileBS (dir </> "ieee.csl") =<< readFileBS "csl-styles/ieee.csl" --
+      writeFileText (dir </> "bib.json") "[{\"id\": \"a\", \"type\": \"book\", \"title\": \"A Book\"}]"
+      indexOrg <- decodeUtf8 <$> readFileBS (dir </> "index.org")
+      writeFileText (dir </> "index.org")
+        $ T.replace
+          "#+begin_src toml\n"
+          "#+begin_src toml\nbibliography = [\"bib.json\"]\ncitationStyle = \"ieee.csl\"\n"
+          indexOrg
+      writeFooOrg dir
+        $ "See [cite:@a] and [[file:hello.txt]].\n\n#+print_bibliography:\n\n"
+        <> helloBlock
+      runInOk dir "make" ["tangle", "weave"]
+      foo <- readFileBS (dir </> "site" </> "foo.html")
+      (decodeUtf8 foo :: String) `shouldContain` "A Book"
 
   describe "lilac compile" $ do
     it "writes an object next to the document" $ \dir -> do
@@ -113,23 +132,10 @@ spec = around withProject $ do
         runIn dir "lilac" ["archive", "project.larc", "--out-file", "other.larc"]
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "\"project.larc\" is an archive (from \"lilac archive\"), not an object"
-    it "says what is wrong with a bibliography or a style" $ \dir -> do
-      writeFileText (dir </> "bad.json") "[{\"id\": \"a\""
-      writeFileText (dir </> "bad.csl") "<style><info>"
-      for_
-        [ ("#+bibliography: bad.json", "could not parse the bibliography \"bad.json\": "),
-          ("#+cite_export: csl bad.csl", "could not parse the CSL style \"bad.csl\": CiteprocXMLError: ")
-        ]
-        $ \(metaLine, message) -> do
-          writeFileText (dir </> "foo.org")
-            $ ":PROPERTIES:\n:ID:       5f0c3a8e-7d1b-4c2a-9e6f-0a1b2c3d4e5f\n:END:\n#+title: Foo\n"
-            <> metaLine
-            <> "\n\nSee [cite:@a].\n"
-          runInOk dir "lilac" ["compile", "index.org", "foo.org"]
-          (exitCode, output) <-
-            runIn dir "lilac" ["archive", "index.lobj", "foo.lobj", "--out-file", "project.larc"]
-          exitCode `shouldBe` ExitFailure 1
-          toString output `shouldContain` message
+    it "doesn't read the project configuration, or the files that links lead to" $ \dir -> do
+      writeFileText (dir </> "Lilac.toml") "not TOML"
+      writeFooOrg dir "See [cite:@a] and [[file:nowhere.txt]].\n\n#+print_bibliography:\n"
+      buildFoo dir
 
   describe "lilac tangle" $ do
     it "writes each root block to its file" $ \dir -> do
@@ -235,6 +241,28 @@ spec = around withProject $ do
       readFileBS (dir </> "out" </> "img" </> "a.svg") `shouldReturn` "<svg/>"
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "."]
       readFileBS (dir </> "img" </> "a.svg") `shouldReturn` "<svg/>"
+    it "fails for a file link to a path that doesn't exist" $ \dir -> do
+      writeFooOrg dir "See [[file:nowhere.txt]].\n"
+      buildFoo dir
+      (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "Found broken file paths"
+    it "says what is wrong with a bibliography or a style" $ \dir -> do
+      writeFileText (dir </> "bad.json") "[{\"id\": \"a\""
+      writeFileText (dir </> "bad.csl") "<style><info>"
+      for_
+        [ ("#+bibliography: bad.json", "could not parse the bibliography \"bad.json\": "),
+          ("#+cite_export: csl bad.csl", "could not parse the CSL style \"bad.csl\": CiteprocXMLError: ")
+        ]
+        $ \(metaLine, message) -> do
+          writeFileText (dir </> "foo.org")
+            $ ":PROPERTIES:\n:ID:       5f0c3a8e-7d1b-4c2a-9e6f-0a1b2c3d4e5f\n:END:\n#+title: Foo\n"
+            <> metaLine
+            <> "\n\nSee [cite:@a].\n\n#+print_bibliography:\n"
+          buildFoo dir
+          (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+          exitCode `shouldBe` ExitFailure 1
+          toString output `shouldContain` message
 
   describe "lilac lint" $ do
     it "passes when Git tracks every tangled file" $ \dir -> do

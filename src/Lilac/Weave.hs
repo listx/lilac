@@ -53,7 +53,7 @@ import Data.Tree
   ( Forest,
     Tree (Node),
   )
-import Lilac.Compile (gciToName, makeRelativeToObjectPath, parseCitationStyle)
+import Lilac.Compile (ExternalFiles (bibs, csls), gciToName, makeRelativeToObjectPath)
 import Lilac.Parse
   ( compressProse,
     compressStyledText,
@@ -70,8 +70,6 @@ import Lilac.Types
   ( Archive
       ( ancestry,
         backlinks,
-        bibs,
-        csls,
         glossary,
         gtoc,
         objects,
@@ -1799,9 +1797,9 @@ prepareCitations ::
   ProjectConf ->
   GPath ->
   Object ->
-  Archive ->
+  ExternalFiles ->
   IO (CP.Result Prose)
-prepareCitations projectConf objGPath object archive = do
+prepareCitations projectConf objGPath object externalFiles = do
   bibPathsRelative <- makeRelativeToObjectPath objGPath object.orgDoc.bibPaths
   cslPathRelative <-
     listToMaybe
@@ -1816,7 +1814,7 @@ prepareCitations projectConf objGPath object archive = do
         filter neededByCitations
           . concat
           . catMaybes
-          . map (\bp -> lookup bp archive.bibs)
+          . map (\bp -> lookup bp externalFiles.bibs)
           $ projectConf.bibliography
           <> bibPathsRelative
       CP.Result citations bibliography warnings =
@@ -1846,8 +1844,7 @@ prepareCitations projectConf objGPath object archive = do
         }
     f bibRefs finalCslPath
       | Just cslPath' <- finalCslPath,
-        Just rawXML <- lookup cslPath' archive.csls,
-        Right citeprocStyle <- parseCitationStyle rawXML =
+        Just citeprocStyle <- lookup cslPath' externalFiles.csls =
           CP.citeproc
             citeprocOptions
             citeprocStyle

@@ -84,7 +84,6 @@ module Lilac.Types
 where
 
 import Citeproc qualified as CP
-import Citeproc.CslJson (CslJson)
 import Data.Aeson
   ( FromJSON,
     FromJSONKey,
@@ -789,9 +788,7 @@ data Archive = Archive
     preciseBacklinks :: Map LinkTarget [(Maybe GCI, GCI, Int)], --
     oidAliases :: Map OID OID, --
     offsets :: IntMap GPath, --
-    gtoc :: GTOC, --
-    csls :: Map FilePath Text, --
-    bibs :: Map FilePath [CP.Reference (CslJson Text)] --
+    gtoc :: GTOC --
   }
   deriving stock (Eq, Generic, Show)
   deriving anyclass (FromJSON, ToJSON)

@@ -162,6 +162,7 @@ import Relude
     concat,
     concatMap,
     decodeUtf8,
+    either,
     elem,
     fail,
     filter,
@@ -560,7 +561,7 @@ main = do
 
 lilac :: GlobalOpts -> IO ()
 lilac globalOpts = case globalOpts.subcommand of
-  ComArchive archiveOpts -> lilacArchive globalOpts archiveOpts
+  ComArchive archiveOpts -> lilacArchive archiveOpts
   ComCompile compileOpts -> lilacCompile globalOpts compileOpts
   ComTangle tangleOpts -> lilacTangle globalOpts tangleOpts
   ComWeave weaveOpts -> lilacWeave globalOpts weaveOpts
@@ -650,12 +651,10 @@ lilacCompile _globalOpts compileOpts = do
         P.decodeUtf base
       encodeFile outPath obj
 
-lilacArchive :: GlobalOpts -> ArchiveOpts -> IO ()
-lilacArchive globalOpts archiveOpts = do
-  projectConf <- readProjectConf globalOpts.projectConf
+lilacArchive :: ArchiveOpts -> IO ()
+lilacArchive archiveOpts = do
   pathsObjects <- mapM readObjectDirectly $ ordNub archiveOpts.inputs --
-  maybeArchive <- LC.mkArchive projectConf pathsObjects
-  case maybeArchive of
+  case LC.mkArchive pathsObjects of
     Left errMsg -> die errMsg
     Right archive -> do
       let cycles = LC.findCycles archive
@@ -812,6 +811,8 @@ lilacWeave globalOpts weaveOpts = do
       when (existing /= content) $ LU.writeFileRobustly path content
     weaveArchiveFile projectConf outDir inputPath = do
       archive <- decodeArchiveOrDie inputPath
+      externalFiles <- --
+        either die pure =<< LC.readExternalFiles projectConf archive
       fp <- P.decodeUtf inputPath
       outDir' <- encodeGPath =<< P.decodeUtf outDir
       rootRelativePrefix <-
@@ -823,7 +824,7 @@ lilacWeave globalOpts weaveOpts = do
         M.fromList
           <$> mapConcurrently
             ( \(objPath, obj) ->
-                (objPath,) <$> LW.prepareCitations projectConf objPath obj archive
+                (objPath,) <$> LW.prepareCitations projectConf objPath obj externalFiles
             )
             (M.toList archive.objects)
       pages <-

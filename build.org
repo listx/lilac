@@ -1103,21 +1103,21 @@ correctly inform Make that it won't need to run batch compilation again.
 The [[make:Build archive]] rule says we should rebuild ~lilac.larc~ if any of the
 object files are missing or newer than ~lilac.larc~.
 
-The objects are not the only inputs of ~lilac archive~, though. It also reads the
-project configuration. It then parses the bibliography and the CSL style that
-the configuration names, and stores them in the archive. So these files are
-prerequisites too [[(make:Build archive-inputs)]]. Without them, an edit to
-~bib.json~ alone would leave nothing for ~make weave~ to do. The site would then
-keep the old bibliography until some Org file changed. These extra prerequisites are not
-objects, so the recipe only passes the objects in ~$^~ to ~lilac archive~.
+The objects are the only inputs of ~lilac archive~. It doesn't read the project
+configuration, because [[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::toml:RawProjectConfig][ours]] is tangled (see
+[[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside the documents]]). ~lilac weave~ reads the configuration, and the
+bibliography and CSL style that it names, so these are prerequisites of
+[[make:Weave]] instead, as the ~citation_files~ [[(make:Build citation-files)]]. Without
+them, an edit to ~bib.json~ alone would leave nothing for ~make weave~ to do. The
+site would then keep the old bibliography until some Org file changed.
 
 #+name: make:Build archive
 #+begin_src makefile
 archive_file := lilac.larc
-archive_inputs := Lilac.toml bib.json csl-styles/ieee.csl # (ref:make:Build archive-inputs)
+citation_files := bib.json csl-styles/ieee.csl # (ref:make:Build citation-files)
 
-$(archive_file): $(obj_files) $(archive_inputs)
-	$(LILAC) archive $(filter %.lobj,$^) --out-file $@
+$(archive_file): $(obj_files)
+	$(LILAC) archive $^ --out-file $@
 #+end_src
 
 In order to create the ~lilac.larc~ archive file of the entire Lilac project, for
@@ -1426,7 +1426,7 @@ assets like the ~image~ and ~vendor~ folders.
 
 #+name: make:Weave
 #+begin_src makefile
-weave: $(image_svgs) $(archive_file) tangle $(vendored)
+weave: $(image_svgs) $(archive_file) tangle $(citation_files) $(vendored)
 	rm -rf site/image site/vendor
 	$(LILAC) weave $(archive_file) --out-dir site --write-css # (ref:weave-write-css)
 	cp -r image vendor site
