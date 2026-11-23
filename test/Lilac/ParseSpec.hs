@@ -691,6 +691,32 @@ spec = do
     "the property \":ID:\" is given more than once"
     67
 
+  it "0004-properties-drawer-misplaced" $ do
+    let doc ls =
+          L.parseOrgDoc
+            . T.unlines
+            $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", ""]
+            <> ls
+        drawer = [":properties:  ", ":ID:       00000000-0000-0000-0000-000000000001", ":END:"]
+        failsWith msg = either (T.isInfixOf msg) (const False)
+        message = "a properties drawer has to come right after its heading line"
+    doc (["* Foo", ""] <> drawer) `shouldSatisfy` failsWith message
+    doc (["* Foo", "SCHEDULED: <2026-01-01 Thu>"] <> drawer) `shouldSatisfy` failsWith message
+    doc (["#+title: t", ""] <> drawer) `shouldSatisfy` failsWith message
+    doc (["* Foo", "", "  - item"] <> fmap ("    " <>) drawer) `shouldSatisfy` failsWith message
+    doc (["* Foo", "", "text"] <> drawer)
+      `shouldBe` Left
+        ( T.unlines
+            [ "8:1:",
+              "  |",
+              "8 | :properties:  ",
+              "  | ^",
+              "a properties drawer has to come right after its heading line, with nothing between them, or else it is woven as text and the heading doesn't get its properties"
+            ]
+        )
+    doc (["* Foo"] <> drawer) `shouldSatisfy` isRight
+    doc ["* Foo", "", "text :PROPERTIES:"] `shouldSatisfy` isRight
+
   shouldFailWithMessage
     "0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels"
     "indentation does not fit into existing levels"

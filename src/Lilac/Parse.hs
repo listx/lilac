@@ -870,6 +870,15 @@ propertiesParser = do
     [(offset, (T.toUpper key, value)) | (offset, (key, value)) <- entries]
   pure . fromList $ map snd entries
 
+failIfMisplacedPropertiesDrawer :: OrgParser ()
+failIfMisplacedPropertiesDrawer = do
+  o <- MP.getOffset
+  isDrawer <- MP.option False $ True <$ endLineParser ":PROPERTIES:" --
+  when isDrawer $ do
+    MP.setOffset o
+    fail
+      "a properties drawer has to come right after its heading line, with nothing between them, or else it is woven as text and the heading doesn't get its properties"
+
 propertiesEntryParser :: OrgParser (Text, Text)
 propertiesEntryParser = do
   MP.notFollowedBy $ string' ":END:"
@@ -1632,6 +1641,7 @@ paragraphParser = do
       [ "#+end_", --
         "#+begin" --
       ]
+  failIfMisplacedPropertiesDrawer --
   pState <- get
   modify (\s -> s {insideParagraph = True, glossaryTermOffset = 0})
   prose <-
@@ -1679,6 +1689,7 @@ newlineAndIndentParser expectedIndentLen = do
   _ <- string "\n"
   failForListItemWithoutEmptyLine --
   maybeIndent --
+  failIfMisplacedPropertiesDrawer --
   pure " "
   where
     failForListItemWithoutEmptyLine :: OrgParser ()

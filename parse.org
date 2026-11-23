@@ -1109,6 +1109,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:genHeadingOidStack>>
 <<f:propertiesDrawerParser>>
 <<f:propertiesParser>>
+<<f:failIfMisplacedPropertiesDrawer>>
 <<f:propertiesEntryParser>>
 <<f:proseParser>>
 <<f:proseSpaceConsumer>>
@@ -9283,6 +9284,7 @@ paragraphParser = do
       [ "#+end_", -- (ref:f:paragraphParser-avoid-parsing-rich-block-end)
         "#+begin" -- (ref:f:paragraphParser-avoid-parsing-block-start)
       ]
+  failIfMisplacedPropertiesDrawer -- (ref:f:paragraphParser-misplaced-drawer)
   pState <- get
   modify (\s -> s {insideParagraph = True, glossaryTermOffset = 0})
   prose <-
@@ -9385,6 +9387,7 @@ newlineAndIndentParser expectedIndentLen = do
   _ <- string "\n"
   failForListItemWithoutEmptyLine -- (ref:newlineAndIndentParser-list-item)
   maybeIndent -- (ref:newlineAndIndentParser-maybeIndent)
+  failIfMisplacedPropertiesDrawer -- (ref:newlineAndIndentParser-misplaced-drawer)
   pure " "
   where
     failForListItemWithoutEmptyLine :: OrgParser ()
@@ -10375,6 +10378,65 @@ propertiesParser = do
 
 The [[f:propertiesParser]] is just a thin wrapper around [[f:propertiesEntryParser]]
 which does the heavy lifting of figuring out the key value parts.
+
+A properties drawer only gives a heading its properties if it comes right after
+the heading line, as in Orgmode, where only a planning line such as ~SCHEDULED:
+<2026-01-01 Thu>~ may come between them. Lilac doesn't read planning lines (see
+the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]]), so for us nothing may. Without a check, we would weave a
+drawer anywhere else as a paragraph, with its ~:PROPERTIES:~ and ~:END:~ lines
+and its ~:ID:~ as text. The heading would then have no ID, so links to it would
+fail as if no heading had it.
+This happens easily, with an empty line after the heading, or with a planning
+line that Orgmode put there. Orgmode doesn't take such a drawer as the
+properties of the heading either, but we know what the author meant. So
+[[f:failIfMisplacedPropertiesDrawer]] fails at a ~:PROPERTIES:~ line that starts a
+paragraph (see [[(f:paragraphParser-misplaced-drawer)]]) or a line of one (see
+[[(newlineAndIndentParser-misplaced-drawer)]]). It reads the ~:PROPERTIES:~ line
+before it fails [[(f:failIfMisplacedPropertiesDrawer-consume)]], and then points
+back at its start. A failure that reads nothing would only end the ~many~ in
+[[f:orgDocParser]], which would then fail with ~expecting end of input~, as for
+[[f:failIfKeywordsWithoutCell]]. See [[t:0004-properties-drawer-misplaced]].
+
+#+name: f:failIfMisplacedPropertiesDrawer
+#+begin_src haskell
+failIfMisplacedPropertiesDrawer :: OrgParser ()
+failIfMisplacedPropertiesDrawer = do
+  o <- MP.getOffset
+  isDrawer <- MP.option False $ True <$ endLineParser ":PROPERTIES:" -- (ref:f:failIfMisplacedPropertiesDrawer-consume)
+  when isDrawer $ do
+    MP.setOffset o
+    fail
+      "a properties drawer has to come right after its heading line, with nothing between them, or else it is woven as text and the heading doesn't get its properties"
+#+end_src
+
+#+name: t:0004-properties-drawer-misplaced
+#+begin_src haskell
+it "0004-properties-drawer-misplaced" $ do
+  let doc ls =
+        L.parseOrgDoc
+          . T.unlines
+          $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", ""]
+          <> ls
+      drawer = [":properties:  ", ":ID:       00000000-0000-0000-0000-000000000001", ":END:"]
+      failsWith msg = either (T.isInfixOf msg) (const False)
+      message = "a properties drawer has to come right after its heading line"
+  doc (["* Foo", ""] <> drawer) `shouldSatisfy` failsWith message
+  doc (["* Foo", "SCHEDULED: <2026-01-01 Thu>"] <> drawer) `shouldSatisfy` failsWith message
+  doc (["#+title: t", ""] <> drawer) `shouldSatisfy` failsWith message
+  doc (["* Foo", "", "  - item"] <> fmap ("    " <>) drawer) `shouldSatisfy` failsWith message
+  doc (["* Foo", "", "text"] <> drawer)
+    `shouldBe` Left
+      ( T.unlines
+          [ "8:1:",
+            "  |",
+            "8 | :properties:  ",
+            "  | ^",
+            "a properties drawer has to come right after its heading line, with nothing between them, or else it is woven as text and the heading doesn't get its properties"
+          ]
+      )
+  doc (["* Foo"] <> drawer) `shouldSatisfy` isRight
+  doc ["* Foo", "", "text :PROPERTIES:"] `shouldSatisfy` isRight
+#+end_src
 
 The uses of [[f:lexeme]] allow this parser to ignore comments it finds inside the
 drawer area. There is no need to use [[f:lexeme]] for the closing ~:END:~ bit because
@@ -19085,6 +19147,7 @@ Below are all of the individual test cases.
 <<t:0004-properties-drawer-spaces-at-end-of-line>>
 <<t:0004-properties-drawer-any-case>>
 <<t:0004-properties-drawer-repeated-key>>
+<<t:0004-properties-drawer-misplaced>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid>>
 <<t:0005-paragraph-indentation-mismatch-over-list-body>>
