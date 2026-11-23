@@ -576,7 +576,8 @@ failIfUnsupportedKeyword offset key =
           ("setupfile", fileReason),
           ("exclude_tags", tagsReason), --
           ("select_tags", tagsReason),
-          ("macro", "Lilac doesn't expand macros") --
+          ("macro", "Lilac doesn't expand macros"), --
+          ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\"") --
         ]
     fileReason, tagsReason :: String
     fileReason = "Lilac only reads the content of the document itself"
@@ -796,6 +797,7 @@ headingParser = do
   when (pState.activeRichBlock /= "") $ do
     MP.setOffset o
     fail "headings are not allowed inside rich blocks"
+  failIfPlanningLine --
   props <- propertiesDrawerParser
   let maybeHeadingOid = lookup "ID" props
       newHeadingSection = genSectionNumber lenStars pState.headingSectionNumber
@@ -946,6 +948,48 @@ failIfMisplacedPropertiesDrawer = do
     MP.setOffset o
     fail
       "a properties drawer has to come right after its heading line, with nothing between them, or else it is woven as text and the heading doesn't get its properties"
+
+failIfFixedWidthLine :: OrgParser ()
+failIfFixedWidthLine = do
+  o <- MP.getOffset
+  isFixedWidth <-
+    MP.option False . MP.try $ do
+      _ <- MP.takeWhileP Nothing (== ' ')
+      _ <- char ':'
+      True <$ (void (char ' ') <|> MP.lookAhead (void (char '\n') <|> MP.eof))
+  when isFixedWidth $ do
+    MP.setOffset o
+    fail
+      "fixed-width lines, such as \": text\", are not supported; put the text in a \"#+begin_example\" block instead"
+
+failIfTableElTable :: OrgParser ()
+failIfTableElTable = do
+  o <- MP.getOffset
+  isTableEl <-
+    MP.option False . MP.try $ do
+      _ <- string "+-" <|> string "+="
+      _ <- MP.takeWhileP Nothing (`elem` ['+', '-', '='])
+      spacesToEndOfLine
+      True <$ MP.lookAhead (char '\n')
+  when isTableEl $ do
+    MP.setOffset o
+    fail
+      "tables of the table.el package, which start with a line such as \"+---+---+\", are not supported; write an Org table, with a \"|\" at the start of each row, instead"
+
+failIfPlanningLine :: OrgParser ()
+failIfPlanningLine = do
+  o <- MP.getOffset
+  keyword <-
+    MP.optional . MP.try . MP.lookAhead $ do
+      _ <- MP.takeWhileP Nothing (== ' ')
+      MP.choice $ map (MP.try . string) ["SCHEDULED:", "DEADLINE:", "CLOSED:", "CLOCK:"]
+  forM_ keyword $ \k -> do
+    _ <- MP.takeWhileP Nothing (/= '\n')
+    MP.setOffset o
+    fail
+      $ "Orgmode leaves a \""
+      <> T.unpack k
+      <> "\" line out of what it exports, but Lilac would weave it as text; leave it out of the document"
 
 propertiesEntryParser :: OrgParser (Text, Text)
 propertiesEntryParser = do
@@ -1843,6 +1887,8 @@ paragraphParser = do
         "#+begin" --
       ]
   failIfMisplacedPropertiesDrawer --
+  failIfFixedWidthLine --
+  failIfTableElTable --
   pState <- get
   modify (\s -> s {insideParagraph = True, glossaryTermOffset = 0})
   prose <-
@@ -1897,6 +1943,7 @@ newlineAndIndentParser expectedIndentLen = do
   failForCellWithoutEmptyLine --
   maybeIndent --
   failIfMisplacedPropertiesDrawer --
+  failIfFixedWidthLine --
   pure " "
   where
     failForListItemWithoutEmptyLine :: OrgParser ()

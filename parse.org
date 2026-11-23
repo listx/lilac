@@ -1121,6 +1121,9 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:propertiesDrawerParser>>
 <<f:propertiesParser>>
 <<f:failIfMisplacedPropertiesDrawer>>
+<<f:failIfFixedWidthLine>>
+<<f:failIfTableElTable>>
+<<f:failIfPlanningLine>>
 <<f:propertiesEntryParser>>
 <<f:proseParser>>
 <<f:proseSpaceConsumer>>
@@ -1695,7 +1698,8 @@ failIfUnsupportedKeyword offset key =
           ("setupfile", fileReason),
           ("exclude_tags", tagsReason), -- (ref:f:failIfUnsupportedKeyword-tags)
           ("select_tags", tagsReason),
-          ("macro", "Lilac doesn't expand macros") -- (ref:f:failIfUnsupportedKeyword-macro)
+          ("macro", "Lilac doesn't expand macros"), -- (ref:f:failIfUnsupportedKeyword-macro)
+          ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\"") -- (ref:f:failIfUnsupportedKeyword-dynamic-block)
         ]
     fileReason, tagsReason :: String
     fileReason = "Lilac only reads the content of the document itself"
@@ -3412,7 +3416,11 @@ would weave such a reference as it is, braces and all, without a word. We would
 also take a ~#+macro:~ line as a keyword that Lilac has no use for. So [[f:macroParser]] reports an
 error for a reference [[(f:textParser-macroParser)]], in the same way as
 [[f:inlineSourceBlockParser]], and [[f:failIfUnsupportedKeyword]] fails for a
-~#+macro:~ line [[(f:failIfUnsupportedKeyword-macro)]]. See
+~#+macro:~ line [[(f:failIfUnsupportedKeyword-macro)]]. It also fails for the
+~#+begin:~ of a [[https://orgmode.org/manual/Dynamic-Blocks.html][dynamic block]] [[(f:failIfUnsupportedKeyword-dynamic-block)]], which
+Orgmode fills in with a command, such as a table of the time spent on each
+task. Without this check, its ~#+end:~ line would fail with
+~a keyword needs a value after its ":"~. See
 [[t:0005-styled-strings-macro]].
 
 #+name: f:macroParser
@@ -9880,6 +9888,8 @@ paragraphParser = do
         "#+begin" -- (ref:f:paragraphParser-avoid-parsing-block-start)
       ]
   failIfMisplacedPropertiesDrawer -- (ref:f:paragraphParser-misplaced-drawer)
+  failIfFixedWidthLine -- (ref:f:paragraphParser-fixed-width)
+  failIfTableElTable -- (ref:f:paragraphParser-table-el)
   pState <- get
   modify (\s -> s {insideParagraph = True, glossaryTermOffset = 0})
   prose <-
@@ -9989,6 +9999,7 @@ newlineAndIndentParser expectedIndentLen = do
   failForCellWithoutEmptyLine -- (ref:newlineAndIndentParser-cell)
   maybeIndent -- (ref:newlineAndIndentParser-maybeIndent)
   failIfMisplacedPropertiesDrawer -- (ref:newlineAndIndentParser-misplaced-drawer)
+  failIfFixedWidthLine -- (ref:newlineAndIndentParser-fixed-width)
   pure " "
   where
     failForListItemWithoutEmptyLine :: OrgParser ()
@@ -10467,6 +10478,7 @@ headingParser = do
   when (pState.activeRichBlock /= "") $ do
     MP.setOffset o
     fail "headings are not allowed inside rich blocks"
+  failIfPlanningLine -- (ref:f:headingParser-planning)
   props <- propertiesDrawerParser
   let maybeHeadingOid = lookup "ID" props
       newHeadingSection = genSectionNumber lenStars pState.headingSectionNumber
@@ -11175,7 +11187,8 @@ it "0004-properties-drawer-misplaced" $ do
       message :: Text
       message = "a properties drawer has to come right after its heading line"
   doc (["* Foo", ""] <> drawer) `shouldSatisfy` failsWith message
-  doc (["* Foo", "SCHEDULED: <2026-01-01 Thu>"] <> drawer) `shouldSatisfy` failsWith message
+  doc (["* Foo", "SCHEDULED: <2026-01-01 Thu>"] <> drawer)
+    `shouldSatisfy` failsWith "Orgmode leaves a \"SCHEDULED:\" line out of what it exports"
   doc (["#+title: t", ""] <> drawer) `shouldSatisfy` failsWith message
   doc (["* Foo", "", "  - item"] <> fmap ("    " <>) drawer) `shouldSatisfy` failsWith message
   doc (["* Foo", "", "text"] <> drawer)
@@ -11190,6 +11203,107 @@ it "0004-properties-drawer-misplaced" $ do
       )
   doc (["* Foo"] <> drawer) `shouldSatisfy` isRight
   doc ["* Foo", "", "text :PROPERTIES:"] `shouldSatisfy` isRight
+#+end_src
+
+We would read three more kinds of lines as a paragraph, unless we look for them. As
+for a misplaced properties drawer, each of these parsers reads the start of the
+line before it fails, so that its error is the one that the user sees.
+
+  - A [[https://orgmode.org/manual/Literal-Examples.html][fixed-width line]] starts with a ~:~ and a space (or is a ~:~ alone), as in
+    ~: 3~, which is how Orgmode writes the results of a block. Orgmode exports
+    such lines as they are, like an example block. Without a check, we would
+    weave them as a paragraph, with the ~:~ of each line in it, and the lines
+    joined, as in ~: a : b~. [[f:failIfFixedWidthLine]] fails for one at the start of a paragraph
+    [[(f:paragraphParser-fixed-width)]] or of a line of one
+    [[(newlineAndIndentParser-fixed-width)]], where Orgmode ends the paragraph, and
+    says to use an example block instead.
+
+  - A table of the table.el package starts with a line of ~+~ and ~-~ (or ~=~), as
+    in ~+---+---+~. Lilac only reads Org tables. Without a check, such a line
+    would start a paragraph. The next line, a row of the table, would then fail
+    with an error that says that a table needs an empty line before it. [[f:failIfTableElTable]] fails
+    at the first line [[(f:paragraphParser-table-el)]].
+
+  - A planning line (~SCHEDULED:~, ~DEADLINE:~, or ~CLOSED:~) or a ~CLOCK:~ line
+    right after a heading, which Orgmode leaves out of what it exports. Without
+    a check, we would weave a planning line as a paragraph. A ~CLOCK:~ line
+    would fail with an error about the ~=~ of its ~=>~.
+    [[f:failIfPlanningLine]] fails at such a line (see
+    [[(f:headingParser-planning)]]).
+
+See [[t:0004-lines-read-as-paragraphs]].
+
+#+name: f:failIfFixedWidthLine
+#+begin_src haskell
+failIfFixedWidthLine :: OrgParser ()
+failIfFixedWidthLine = do
+  o <- MP.getOffset
+  isFixedWidth <-
+    MP.option False . MP.try $ do
+      _ <- MP.takeWhileP Nothing (== ' ')
+      _ <- char ':'
+      True <$ (void (char ' ') <|> MP.lookAhead (void (char '\n') <|> MP.eof))
+  when isFixedWidth $ do
+    MP.setOffset o
+    fail
+      "fixed-width lines, such as \": text\", are not supported; put the text in a \"#+begin_example\" block instead"
+#+end_src
+
+#+name: f:failIfTableElTable
+#+begin_src haskell
+failIfTableElTable :: OrgParser ()
+failIfTableElTable = do
+  o <- MP.getOffset
+  isTableEl <-
+    MP.option False . MP.try $ do
+      _ <- string "+-" <|> string "+="
+      _ <- MP.takeWhileP Nothing (`elem` ['+', '-', '='])
+      spacesToEndOfLine
+      True <$ MP.lookAhead (char '\n')
+  when isTableEl $ do
+    MP.setOffset o
+    fail
+      "tables of the table.el package, which start with a line such as \"+---+---+\", are not supported; write an Org table, with a \"|\" at the start of each row, instead"
+#+end_src
+
+#+name: f:failIfPlanningLine
+#+begin_src haskell
+failIfPlanningLine :: OrgParser ()
+failIfPlanningLine = do
+  o <- MP.getOffset
+  keyword <-
+    MP.optional . MP.try . MP.lookAhead $ do
+      _ <- MP.takeWhileP Nothing (== ' ')
+      MP.choice $ map (MP.try . string) ["SCHEDULED:", "DEADLINE:", "CLOSED:", "CLOCK:"]
+  forM_ keyword $ \k -> do
+    _ <- MP.takeWhileP Nothing (/= '\n')
+    MP.setOffset o
+    fail
+      $ "Orgmode leaves a \""
+      <> T.unpack k
+      <> "\" line out of what it exports, but Lilac would weave it as text; leave it out of the document"
+#+end_src
+
+#+name: t:0004-lines-read-as-paragraphs
+#+begin_src haskell
+it "0004-lines-read-as-paragraphs" $ do
+  let parse :: [Text] -> Either Text OrgDoc
+      parse ls = L.parseOrgDoc $ T.unlines (nilOidOrgDocPrefix : ls)
+      failsWith :: Text -> Either Text b -> Bool
+      failsWith msg = either (T.isInfixOf msg) (const False)
+      fixedWidth :: Text
+      fixedWidth = "fixed-width lines, such as \": text\", are not supported"
+  forM_ [[": 3"], [":"], ["text", ": 3"], ["  - item", "", "    : 3"]] $ \ls ->
+    parse ls `shouldSatisfy` failsWith fixedWidth
+  forM_ [[":PROPERTIES: text"], [":) smile"], ["a :: b"]] $ \ls -> parse ls `shouldSatisfy` isRight
+  parse ["+---+---+", "| a | b |", "+---+---+"]
+    `shouldSatisfy` failsWith "tables of the table.el package"
+  parse ["+1 for that"] `shouldSatisfy` isRight
+  forM_ ["SCHEDULED: <2026-01-01 Thu>", "CLOCK: [2026-01-01 Thu 10:00]--[2026-01-01 Thu 11:00] =>  1:00"] $ \line ->
+    parse ["* Heading", line, "", "text"] `shouldSatisfy` failsWith "line out of what it exports, but Lilac would weave it as text"
+  parse ["* Heading", "", "SCHEDULED is a word."] `shouldSatisfy` isRight
+  parse ["text", "", "#+BEGIN: clocktable :scope file", "| a |", "#+END:"]
+    `shouldSatisfy` failsWith "#+begin is not supported, because Lilac doesn't support dynamic blocks"
 #+end_src
 
 The uses of [[f:lexeme]] allow this parser to ignore comments it finds inside the
@@ -20031,6 +20145,7 @@ Below are all of the individual test cases.
 <<t:0004-properties-drawer-any-case>>
 <<t:0004-properties-drawer-repeated-key>>
 <<t:0004-properties-drawer-misplaced>>
+<<t:0004-lines-read-as-paragraphs>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid>>
 <<t:0005-paragraph-indentation-mismatch-over-list-body>>

@@ -778,7 +778,8 @@ spec = do
         message :: Text
         message = "a properties drawer has to come right after its heading line"
     doc (["* Foo", ""] <> drawer) `shouldSatisfy` failsWith message
-    doc (["* Foo", "SCHEDULED: <2026-01-01 Thu>"] <> drawer) `shouldSatisfy` failsWith message
+    doc (["* Foo", "SCHEDULED: <2026-01-01 Thu>"] <> drawer)
+      `shouldSatisfy` failsWith "Orgmode leaves a \"SCHEDULED:\" line out of what it exports"
     doc (["#+title: t", ""] <> drawer) `shouldSatisfy` failsWith message
     doc (["* Foo", "", "  - item"] <> fmap ("    " <>) drawer) `shouldSatisfy` failsWith message
     doc (["* Foo", "", "text"] <> drawer)
@@ -793,6 +794,25 @@ spec = do
         )
     doc (["* Foo"] <> drawer) `shouldSatisfy` isRight
     doc ["* Foo", "", "text :PROPERTIES:"] `shouldSatisfy` isRight
+
+  it "0004-lines-read-as-paragraphs" $ do
+    let parse :: [Text] -> Either Text OrgDoc
+        parse ls = L.parseOrgDoc $ T.unlines (nilOidOrgDocPrefix : ls)
+        failsWith :: Text -> Either Text b -> Bool
+        failsWith msg = either (T.isInfixOf msg) (const False)
+        fixedWidth :: Text
+        fixedWidth = "fixed-width lines, such as \": text\", are not supported"
+    forM_ [[": 3"], [":"], ["text", ": 3"], ["  - item", "", "    : 3"]] $ \ls ->
+      parse ls `shouldSatisfy` failsWith fixedWidth
+    forM_ [[":PROPERTIES: text"], [":) smile"], ["a :: b"]] $ \ls -> parse ls `shouldSatisfy` isRight
+    parse ["+---+---+", "| a | b |", "+---+---+"]
+      `shouldSatisfy` failsWith "tables of the table.el package"
+    parse ["+1 for that"] `shouldSatisfy` isRight
+    forM_ ["SCHEDULED: <2026-01-01 Thu>", "CLOCK: [2026-01-01 Thu 10:00]--[2026-01-01 Thu 11:00] =>  1:00"] $ \line ->
+      parse ["* Heading", line, "", "text"] `shouldSatisfy` failsWith "line out of what it exports, but Lilac would weave it as text"
+    parse ["* Heading", "", "SCHEDULED is a word."] `shouldSatisfy` isRight
+    parse ["text", "", "#+BEGIN: clocktable :scope file", "| a |", "#+END:"]
+      `shouldSatisfy` failsWith "#+begin is not supported, because Lilac doesn't support dynamic blocks"
 
   shouldFailWithMessage
     "0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels"
