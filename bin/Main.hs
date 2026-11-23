@@ -143,6 +143,7 @@ import Options.Applicative
     some,
     str,
     strOption,
+    subparserInline,
     value,
   )
 import Options.Applicative.Builder (InfoMod)
@@ -543,7 +544,7 @@ boldWhite =
 
 main :: IO ()
 main = do
-  opts <- customExecParser (prefs showHelpOnEmpty) mainOptions
+  opts <- customExecParser (prefs $ showHelpOnEmpty <> subparserInline) mainOptions --
   isTerminal <- C.hSupportsANSI stdout
   noColorEnv <- lookupEnv "NO_COLOR"
   let wantColor = isTerminal && maybe True null noColorEnv --

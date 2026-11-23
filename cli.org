@@ -163,6 +163,7 @@ import Options.Applicative
     some,
     str,
     strOption,
+    subparserInline,
     value,
   )
 import Options.Applicative.Builder (InfoMod)
@@ -313,7 +314,7 @@ In Haskell, like C, execution starts with the =main= function.
 #+begin_src haskell
 main :: IO ()
 main = do
-  opts <- customExecParser (prefs showHelpOnEmpty) mainOptions
+  opts <- customExecParser (prefs $ showHelpOnEmpty <> subparserInline) mainOptions -- (ref:f:lilac-main-prefs)
   isTerminal <- C.hSupportsANSI stdout
   noColorEnv <- lookupEnv "NO_COLOR"
   let wantColor = isTerminal && maybe True null noColorEnv -- (ref:f:lilac-main-wantColor)
@@ -774,6 +775,10 @@ globalOptionsHandler =
 
 The global options in [[f:globalOptionsHandler]] can be provided anywhere on the
 command line (unlike subcommand options which must come /after/ the subcommand).
+This needs ~subparserInline~ [[(f:lilac-main-prefs)]]. Without it, a subcommand ends
+at the first option that it doesn't know. So ~lilac weave --verbose a.larc~ would
+fail with ~Invalid argument `a.larc'~, though ~lilac --verbose weave a.larc~ and
+~lilac weave a.larc --verbose~ would work.
 
 In case you're not familiar with applicative syntax, the basic idea is that you
 use ~<$>~ (map) followed by as many ~<*>~ (apply) bits. In [[f:globalOptionsHandler]] we
@@ -3842,6 +3847,13 @@ describe "lilac weave" $ do
     runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
     doesFileExist (dir </> "out" </> "index.html") `shouldReturn` True
     doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` True
+  it "takes a global option among its own arguments" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    (exitCode, output) <-
+      runIn dir "lilac" ["weave", "--verbose", "project.larc", "--out-dir", "out"]
+    exitCode `shouldBe` ExitSuccess
+    toString output `shouldContain` "Weaving project.larc"
   it "only says which archive it weaves with --verbose" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir

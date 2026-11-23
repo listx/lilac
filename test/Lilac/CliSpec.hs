@@ -274,6 +274,13 @@ spec = around withProject $ do
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
       doesFileExist (dir </> "out" </> "index.html") `shouldReturn` True
       doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` True
+    it "takes a global option among its own arguments" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      (exitCode, output) <-
+        runIn dir "lilac" ["weave", "--verbose", "project.larc", "--out-dir", "out"]
+      exitCode `shouldBe` ExitSuccess
+      toString output `shouldContain` "Weaving project.larc"
     it "only says which archive it weaves with --verbose" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
