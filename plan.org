@@ -299,8 +299,9 @@ A twenty-third audit, of the kinds of links, came next. Its findings are under
 shape of the pages, and of tangling against Orgmode, came next, and found
 nothing. It is described under [[id:0e657b8e-e513-48c1-bd3c-a6c8345bbad2][Audit of the examples, of the shape of the pages, and
 of tangling against Orgmode]]. A twenty-fifth audit, of what Orgmode leaves out of
-its output, came last. Its findings are under [[id:0eb2c233-648d-44ce-9269-270f2a9c641b][Audit of what Orgmode leaves out]],
-at the end of this section.
+its output, came next. Its findings are under [[id:0eb2c233-648d-44ce-9269-270f2a9c641b][Audit of what Orgmode leaves out]].
+A twenty-sixth audit, of where paragraphs end, came last. Its findings are under
+[[id:ee5ef383-7c0e-44f6-81da-ff1483ecd956][Audit of where paragraphs end]], at the end of this section.
 
 ** Wrong output
 
@@ -2206,3 +2207,41 @@ such as ~SCHEDULED: <2026-01-01 Thu>~, is woven as a paragraph with the ID in it
 The heading then has no ID, so links to it fail as if no heading had it. Orgmode
 doesn't read such a drawer as the properties of the heading either, but Lilac
 knows what the author meant, and could say so.
+
+** Audit of where paragraphs end
+:PROPERTIES:
+:ID:       ee5ef383-7c0e-44f6-81da-ff1483ecd956
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (471 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It put each kind of cell on the line right after a line of a paragraph or of a
+list item, and right after a table and a block, and compared what Lilac does
+with what Orgmode 9.7 does. It also tried tangle paths that name the same file
+in different ways, and each value of ~:noweb~ that Orgmode knows. Much of it
+already holds. A cell may follow a table, a block, or a heading on the next
+line. Standalone math and list items say that they need an empty line before
+them. We find ~./a.txt~ and ~d/../a.txt~ to be the same file as ~a.txt~. And
+~:noweb yes~ fails with a message that names the values that Lilac takes. We
+reproduced every item below with a ~lilac~ built from the commit that fixed the
+last of the items above.
+
+*** TODO parse: fail for a block, table, keyword, or heading right after a paragraph line
+
+A paragraph only ends at an empty line (or at a comment line or a footnote
+definition). So we weave a block on the next line as more of the paragraph, as
+in ~text #+begin_src sh x #+end_src~, with its ~_~ markers as an underline. We
+weave the contents of a ~#+begin_comment~ block too, though they were meant to
+be left out. We weave a keyword line such as ~#+name:~, and a table (also on the
+line after a list item), as text in the same way. A heading fails with ~this "*"
+turns on a style that is not turned off again~. Orgmode ends the paragraph at all
+of these lines.
+
+*** TODO parse: end a paragraph at a line that ends a block
+
+A stray ~#+end_note~ (or one that doesn't end the open rich block) on the line
+after a paragraph line fails with ~this "_" turns on a style that is not turned
+off again~, while after an empty line it fails with ~there is no rich block to end
+here~.
