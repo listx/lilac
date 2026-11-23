@@ -367,7 +367,7 @@ tangleOptsHandler =
             readOsPath
             ( long "out-dir"
                 <> metavar "DIR"
-                <> value mempty
+                <> value (P.unsafeEncodeUtf ".") --
                 <> showDefault
                 <> help
                   ( toString @String
@@ -480,7 +480,7 @@ lintOptsHandler =
             readOsPath
             ( long "out-dir"
                 <> metavar "DIR"
-                <> value mempty
+                <> value (P.unsafeEncodeUtf ".")
                 <> showDefault
                 <> help
                   "The directory that was given to the --out-dir option of lilac tangle. The tangle paths are relative to it, and only the files that Git tracks in it are checked."

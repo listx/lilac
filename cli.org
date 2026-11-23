@@ -1144,7 +1144,10 @@ data TangleOpts = TangleOpts
 #+end_src
 
 The ~outDir~ field can "direct" the tangling to be done at any other arbitrary
-location. See the help text in [[f:tangleOptsHandler]] for details.
+location. See the help text in [[f:tangleOptsHandler]] for details. It defaults to
+the current directory, ~.~ [[(f:tangleOptsHandler-out-dir)]], as the ~--out-dir~ of
+~lilac weave~ and ~lilac lint~ do. The empty path also means the current
+directory, but with it as the default, ~--help~ would show the default as ~""~.
 
 #+name: f:tangleOptsHandler
 #+begin_src haskell
@@ -1160,7 +1163,7 @@ tangleOptsHandler =
             readOsPath
             ( long "out-dir"
                 <> metavar "DIR"
-                <> value mempty
+                <> value (P.unsafeEncodeUtf ".") -- (ref:f:tangleOptsHandler-out-dir)
                 <> showDefault
                 <> help
                   ( toString @String
@@ -1410,7 +1413,7 @@ lintOptsHandler =
             readOsPath
             ( long "out-dir"
                 <> metavar "DIR"
-                <> value mempty
+                <> value (P.unsafeEncodeUtf ".")
                 <> showDefault
                 <> help
                   "The directory that was given to the --out-dir option of lilac tangle. The tangle paths are relative to it, and only the files that Git tracks in it are checked."
@@ -3574,6 +3577,16 @@ describe "lilac tangle" $ do
     runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
     readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
     doesFileExist (dir </> "hello.txt") `shouldReturn` False
+  it "writes into the current directory without --out-dir" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    runInOk dir "lilac" ["tangle", "project.larc"]
+    readFileBS (dir </> "hello.txt") `shouldReturn` "hello\n"
+  it "shows the current directory as the default --out-dir" $ \dir -> do
+    for_ ["tangle", "weave", "lint"] $ \subcommand -> do
+      (exitCode, output) <- runIn dir "lilac" [subcommand, "--help"]
+      exitCode `shouldBe` ExitSuccess
+      toString output `shouldContain` "(default: \".\")"
   it "says that an object is not an archive" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir

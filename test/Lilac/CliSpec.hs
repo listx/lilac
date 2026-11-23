@@ -156,6 +156,16 @@ spec = around withProject $ do
       runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
       readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
       doesFileExist (dir </> "hello.txt") `shouldReturn` False
+    it "writes into the current directory without --out-dir" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      readFileBS (dir </> "hello.txt") `shouldReturn` "hello\n"
+    it "shows the current directory as the default --out-dir" $ \dir -> do
+      for_ ["tangle", "weave", "lint"] $ \subcommand -> do
+        (exitCode, output) <- runIn dir "lilac" [subcommand, "--help"]
+        exitCode `shouldBe` ExitSuccess
+        toString output `shouldContain` "(default: \".\")"
     it "says that an object is not an archive" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
