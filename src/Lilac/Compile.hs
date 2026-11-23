@@ -141,7 +141,6 @@ import Relude
     null,
     otherwise,
     pure,
-    repeat,
     reverse,
     runState,
     show,

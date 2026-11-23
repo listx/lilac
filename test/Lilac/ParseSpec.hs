@@ -697,8 +697,11 @@ spec = do
             . T.unlines
             $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", ""]
             <> ls
+        drawer :: [Text]
         drawer = [":properties:  ", ":ID:       00000000-0000-0000-0000-000000000001", ":END:"]
+        failsWith :: Text -> Either Text b -> Bool
         failsWith msg = either (T.isInfixOf msg) (const False)
+        message :: Text
         message = "a properties drawer has to come right after its heading line"
     doc (["* Foo", ""] <> drawer) `shouldSatisfy` failsWith message
     doc (["* Foo", "SCHEDULED: <2026-01-01 Thu>"] <> drawer) `shouldSatisfy` failsWith message
@@ -775,6 +778,7 @@ spec = do
             . T.unlines
             $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", ""]
             <> ls
+        failsWith :: Text -> Either Text b -> Bool
         failsWith msg = either (T.isInfixOf msg) (const False)
     forM_
       [ (["text", "#+begin_src sh", "x", "#+end_src"], "a block"),
@@ -1901,6 +1905,7 @@ spec = do
     let doc heading =
           L.parseOrgDoc
             $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", "* A heading", "", heading, "", "text"]
+        failsWith :: Text -> Either Text b -> Bool
         failsWith msg = either (T.isInfixOf msg) (const False)
     doc "* COMMENT Notes" `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
     doc "** COMMENT" `shouldSatisfy` failsWith "\"COMMENT\" at the start of a heading"
@@ -2275,6 +2280,7 @@ spec = do
 
   it "0007-keywords-unused-by-cell" $ do
     let parse lines = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines lines
+        failsWith :: Text -> Either Text b -> Bool
         failsWith message = either (T.isInfixOf message) (const False)
     parse ["#+caption: A note.", "#+begin_note", "a", "#+end_note"]
       `shouldSatisfy` failsWith "above this rich block does nothing, because only a table or a figure uses it"
@@ -4919,6 +4925,7 @@ spec = do
 
   it "0015-glossary-location-missing" $ do
     let parse line = L.parseOrgDoc . (nilOidOrgDocPrefix <>) $ T.unlines [line]
+        failsWith :: Text -> Either Text b -> Bool
         failsWith message = either (T.isInfixOf message) (const False)
     parse "#+print_glossary:" `shouldSatisfy` failsWith "a keyword needs a value after its \":\""
     parse "#+print_glossary:\tlocal" `shouldSatisfy` failsWith "a keyword line cannot have a tab after its \":\""

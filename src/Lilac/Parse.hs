@@ -566,6 +566,7 @@ failIfUnsupportedKeyword offset key =
           ("exclude_tags", tagsReason), --
           ("select_tags", tagsReason)
         ]
+    fileReason, tagsReason :: String
     fileReason = "Lilac only reads the content of the document itself"
     tagsReason = "Lilac weaves every heading, whatever its tags"
 
@@ -3401,6 +3402,7 @@ glossaryLocationParser = do
   endOfCommandLine onlyLocalOrGlobal
   pure . CCommand $ PrintGlossary isGlobal
   where
+    onlyLocalOrGlobal :: String
     onlyLocalOrGlobal = "only \"local\" or \"global\" can come after \"#+print_glossary:\""
 
 validateOidText :: (MonadFail m) => Text -> m OID
