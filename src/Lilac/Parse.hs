@@ -560,10 +560,12 @@ docMetaParser = do
         ( lexeme
             $ MP.choice
               [ Nothing <$ lilacExtensionsParser, --
-                Just <$> docMetaEntryParser
+                Just <$> ((,) <$> MP.getOffset <*> docMetaEntryParser)
               ]
         )
-  let (bibPathsText, remainingKVs) = collectValsFor "bibliography" metaKVsList
+  failIfRepeatedKey (\key -> "#+" <> key <> ":") --
+    $ filter ((`elem` ["title", "language", "cite_export"]) . fst . snd) metaKVsList
+  let (bibPathsText, remainingKVs) = collectValsFor "bibliography" $ map snd metaKVsList
       metaKVs = fromList remainingKVs
       bibPaths = map T.unpack bibPathsText
   let conflictingKeys = keys $ M.intersection topLevelDrawerProps metaKVs

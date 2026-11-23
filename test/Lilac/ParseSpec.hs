@@ -306,6 +306,11 @@ spec = do
     "header arguments can't be given as a property, because Lilac only reads them from the \"#+header:\" lines above each block"
     27
 
+  shouldFailWithMessage
+    "0002-doc-metadata-repeated-title"
+    "#+title: is given more than once"
+    37
+
   it "0002-doc-metadata-tab" $ do
     let doc line =
           L.parseOrgDoc

@@ -1781,10 +1781,12 @@ docMetaParser = do
         ( lexeme
             $ MP.choice
               [ Nothing <$ lilacExtensionsParser, -- (ref:f:docMetaParser-lilacExtensionsParser)
-                Just <$> docMetaEntryParser
+                Just <$> ((,) <$> MP.getOffset <*> docMetaEntryParser)
               ]
         )
-  let (bibPathsText, remainingKVs) = collectValsFor "bibliography" metaKVsList
+  failIfRepeatedKey (\key -> "#+" <> key <> ":") -- (ref:f:docMetaParser-repeated)
+    $ filter ((`elem` ["title", "language", "cite_export"]) . fst . snd) metaKVsList
+  let (bibPathsText, remainingKVs) = collectValsFor "bibliography" $ map snd metaKVsList
       metaKVs = fromList remainingKVs
       bibPaths = map T.unpack bibPathsText
   let conflictingKeys = keys $ M.intersection topLevelDrawerProps metaKVs
@@ -1807,6 +1809,32 @@ docMetaParser = do
             docOid = oid
           }
       pure (oid, cslPath, bibPaths, topLevelDrawerProps <> metaKVs)
+#+end_src
+
+The document can only have one title, one language, and one citation style, so
+[[f:failIfRepeatedKey]] fails for a second ~#+title:~, ~#+language:~, or ~#+cite_export:~
+[[(f:docMetaParser-repeated)]], as [[f:metaParser]] does for the keywords of a cell.
+Otherwise the last of them would win without a word. Orgmode even joins the
+lines of a repeated ~#+title:~ into one title, so such a document would get
+another title in Orgmode than in Lilac. A ~#+bibliography:~ can be given more
+than once, for each file of works that the document cites. We leave the other
+keywords alone, because Lilac doesn't read them, and Orgmode adds up the lines
+of some of them, such as ~#+options:~. See [[ti:0002-doc-metadata-repeated-title]].
+
+#+name: ti:0002-doc-metadata-repeated-title
+#+header: :tangle test/Lilac/ParseSpec/0002-doc-metadata-repeated-title
+#+begin_src org
+,#+title: Part one
+,#+options: toc:nil
+,#+title: and part two
+#+end_src
+
+#+name: t:0002-doc-metadata-repeated-title
+#+begin_src haskell
+shouldFailWithMessage
+  "0002-doc-metadata-repeated-title"
+  "#+title: is given more than once"
+  37
 #+end_src
 
 OID validation in [[f:validateOidText]] [[(validateOidText oidText)]] delegates to the
@@ -18173,6 +18201,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-properties-drawer-clash>>
 <<t:0002-doc-metadata-include>>
 <<t:0002-doc-metadata-header-args>>
+<<t:0002-doc-metadata-repeated-title>>
 <<t:0002-doc-metadata-tab>>
 <<t:0002-doc-metadata-title-markup>>
 <<t:0002-doc-metadata-title-link>>
