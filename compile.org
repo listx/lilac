@@ -212,6 +212,7 @@ import System.OsPath qualified as P
 <<f:prependOffsets>>
 <<f:findBrokenLinks>>
 <<f:findNowebLinksToNonBlocks>>
+<<f:findLinksToHiddenIndexBlocks>>
 <<f:findBrokenNowebLinks>>
 <<f:describeBlock>>
 <<f:findBlocksNamedElsewhere>>
@@ -232,6 +233,7 @@ import System.OsPath qualified as P
 <<f:findCycles>>
 <<f:cumulativeOffsets>>
 <<f:findExternalOids>>
+<<f:findLinkOids>>
 <<data:PathState>>
 <<f:mkGTOC>>
 <<f:findRootIndex>>
@@ -543,6 +545,18 @@ an OID that is not accounted for in the ~symbols~ [[(f:findExternalOids-symbols)
 #+begin_src haskell
 findExternalOids :: OrgDoc -> [LinkOid]
 findExternalOids orgDoc =
+  filter (\linkOid -> not $ member linkOid symbols) $ findLinkOids orgDoc -- (ref:f:findExternalOids-keepIfExternal)
+  where
+    symbols = mkSymbols orgDoc -- (ref:f:findExternalOids-symbols)
+#+end_src
+
+[[f:findLinkOids]] gathers the targets of all links and Noweb references of a
+document, whether they are in the document or not.
+
+#+name: f:findLinkOids
+#+begin_src haskell
+findLinkOids :: OrgDoc -> [LinkOid]
+findLinkOids orgDoc =
   sort
     . Set.toList
     . fromList
@@ -563,27 +577,24 @@ findExternalOids orgDoc =
       CFigure figure -> getLinksFromProse [] figure.caption
       CFootnote footnote -> getLinksFromProse [] footnote.body
       _ -> []
+    getLinksFromProse :: [LinkOid] -> Prose -> [LinkOid]
     getLinksFromProse acc prose = foldl' getLinkFromPToken acc prose.unProse
+    getLinkFromBToken :: [LinkOid] -> BToken -> [LinkOid]
     getLinkFromBToken acc bToken = case bToken of -- (ref:f:findExternalOids-getLinkFromBToken)
-      BTokenLinkTarget linkTarget -> keepIfExternal acc linkTarget
+      BTokenLinkTarget linkTarget -> keepLinkOid acc linkTarget
       _ -> acc
+    getLinkFromPToken :: [LinkOid] -> PToken -> [LinkOid]
     getLinkFromPToken acc pToken = case pToken of -- (ref:f:findExternalOids-getLinkFromPToken)
-      PTokenLink link _ -> keepIfExternal acc link.target
+      PTokenLink link _ -> keepLinkOid acc link.target
       _ -> acc
-    symbols = mkSymbols orgDoc -- (ref:f:findExternalOids-symbols)
-    keepIfExternal acc linkTarget = case linkTarget of -- (ref:f:findExternalOids-keepIfExternal)
-      LinkTargetOid linkOid ->
-        if member linkOid symbols
-          then acc
-          else linkOid : acc
-      LinkTargetLineLabel linkOid ->
-        if member linkOid symbols
-          then acc
-          else linkOid : acc
+    keepLinkOid :: [LinkOid] -> LinkTarget -> [LinkOid]
+    keepLinkOid acc linkTarget = case linkTarget of
+      LinkTargetOid linkOid -> linkOid : acc
+      LinkTargetLineLabel linkOid -> linkOid : acc
       _ -> acc
 #+end_src
 
-First we have to look at all areas where prose text can occur
+In [[f:findLinkOids]], we have to look at all areas where prose text can occur
 [[(f:findExternalOids-searchInsideProse)]], including the less obvious ones like
 glossary terms, footnote bodies, and the captions of figures and tables. If we
 miss one of these, then a broken link inside it will not get reported, and will
@@ -591,9 +602,9 @@ instead get woven as a dead link by [[id:a63d2021-2596-4c43-81e3-d08e90077f75::f
 categories: [[id:e3400781-57e7-409d-a65c-7c3d66847587::data:BToken][data:BToken]] and [[id:c8616126-215d-49be-8874-c2aca7d93a54::data:PToken][data:PToken]]; these are handled by ~getLinkFromBToken~
 [[(f:findExternalOids-getLinkFromBToken)]] and ~getLinkFromPToken~
 [[(f:findExternalOids-getLinkFromPToken)]] respectively, which harvest the links out
-of them. Then we check if the link's target is external or not, only keeping it
-if it is external [[(f:findExternalOids-keepIfExternal)]] (i.e., not found in
-~symbols~ [[(f:findExternalOids-symbols)]]).
+of them. Then [[f:findExternalOids]] checks if the link's target is external or not,
+only keeping it if it is external [[(f:findExternalOids-keepIfExternal)]] (i.e.,
+not found in ~symbols~ [[(f:findExternalOids-symbols)]]).
 
 Although we call the helper ~keepIfExternal~, internal links that point to OIDs
 within the document will still get treated as "external" if there is a typo in
@@ -877,6 +888,7 @@ mkArchive pathObjs = do
       brokenLinks = findBrokenLinks pathObjsNonEmpty symbols -- (ref:f:mkArchive-brokenLinks)
       brokenNowebLinks = findBrokenNowebLinks pathObjs symbols -- (ref:f:mkArchive-brokenNowebLinks)
       nowebLinksToNonBlocks = findNowebLinksToNonBlocks pathObjs symbols -- (ref:f:mkArchive-nowebLinksToNonBlocks)
+      linksToHiddenIndexBlocks = findLinksToHiddenIndexBlocks pathObjs symbols -- (ref:f:mkArchive-linksToHiddenIndexBlocks)
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty -- (ref:f:mkArchive-findDuplicateTanglePaths)
       tanglePathsAsDirectories = findTanglePathsAsDirectories pathObjsNonEmpty -- (ref:f:mkArchive-findTanglePathsAsDirectories)
       duplicateOids = findDuplicateOids pathObjs -- (ref:f:mkArchive-findDuplicateOids)
@@ -913,6 +925,12 @@ mkArchive pathObjs = do
           <> intercalate
             "\n"
             (map showNowebLink nowebLinksToNonBlocks)
+    | linksToHiddenIndexBlocks /= [] ->
+        Left
+          $ "Found links to index blocks, which are not woven unless they have \"#+header: :hidden false\":\n"
+          <> intercalate
+            "\n"
+            (map (showBrokenLink symbols) linksToHiddenIndexBlocks)
     | duplicateTanglePaths /= [] ->
         Left
           $ "Found duplicate tangle paths:\n"
@@ -1749,6 +1767,101 @@ expectArchiveError
   )
 #+end_src
 
+
+** Links to index blocks that are not woven
+
+An ~index~ block is hidden unless it says ~#+header: :hidden false~ (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:blockStartParser-hide-index-block)][the parser]]), and a hidden ~index~ block is not woven at all (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveCell][f:weaveCell]]). Without a check, we would still weave a link to it, or a Noweb
+reference to it, as a link to its anchor. That anchor is nowhere on the page, so
+following the link would do nothing.
+[[f:findLinksToHiddenIndexBlocks]] finds these links, and [[f:mkArchive]] fails for them
+[[(f:mkArchive-linksToHiddenIndexBlocks)]], with a message that says how to weave
+the block. We look at the targets of all links and Noweb references of each
+document, with [[f:findLinkOids]], and find the hidden ~index~ blocks by their ~GCI~,
+as [[f:findNowebLinksToNonBlocks]] finds blocks. The ~externalOids~ of an object are
+not enough, because they leave out the targets in the same document.
+
+#+name: f:findLinksToHiddenIndexBlocks
+#+begin_src haskell
+findLinksToHiddenIndexBlocks ::
+  [(GPath, Object)] ->
+  Map LinkOid GCI ->
+  [(GPath, LinkOid)]
+findLinksToHiddenIndexBlocks pathObjs symbols =
+  Set.toList
+    $ Set.fromList
+      [ (gPath, linkOid)
+      | (gPath, obj) <- pathObjs,
+        linkOid <- findLinkOids obj.orgDoc,
+        Just gci <- [lookup linkOid symbols],
+        member gci hiddenIndexGCIs
+      ]
+  where
+    hiddenIndexGCIs :: Set GCI
+    hiddenIndexGCIs =
+      fromList
+        [ GCI $ offset + i
+        | (offset, (_, obj)) <- prependOffsets pathObjs,
+          (i, CBlock block) <- zip [0 ..] obj.orgDoc.cells,
+          lookup "name" block.meta == Just "index",
+          lookup "hidden" block.meta == Just "true"
+        ]
+#+end_src
+
+*** Tests
+
+The link and the Noweb reference below both lead to the hidden ~index~ block, so
+there is one line for them. The ~index~ block of the other document is woven, so
+the link to it is fine.
+
+#+name: ti:0408-links-to-hidden-index-blocks-a
+#+header: :tangle test/Lilac/CompileSpec/0408-links-to-hidden-index-blocks-a
+#+header: :noweb off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d080
+:END:
+
+,#+name: index
+,#+begin_src txt
+,#+end_src
+
+See [[index]] and [[id:00000000-0000-0000-0000-00000000d081::index]].
+
+,#+header: :tangle list.txt
+,#+begin_src txt
+<<index>>
+,#+end_src
+#+end_src
+
+#+name: ti:0408-links-to-hidden-index-blocks-b
+#+header: :tangle test/Lilac/CompileSpec/0408-links-to-hidden-index-blocks-b
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d081
+:END:
+
+,#+name: index
+,#+header: :hidden false
+,#+begin_src txt
+,#+end_src
+#+end_src
+
+#+name: t:0408-links-to-hidden-index-blocks
+#+begin_src haskell
+expectArchiveError
+  [ "0408-links-to-hidden-index-blocks-a",
+    "0408-links-to-hidden-index-blocks-b"
+  ]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found links to index blocks, which are not woven unless they have \"#+header: :hidden false\":",
+          "  id:00000000-0000-0000-0000-00000000d080::index (test/Lilac/CompileSpec/0408-links-to-hidden-index-blocks-a)"
+        ]
+  )
+#+end_src
 ** Noweb links to blocks that don't exist
 
 A Noweb link without a target is a broken link like any other, and
@@ -4761,6 +4874,7 @@ Below are all of the individual test cases.
 <<t:0401-broken-links-multi-ok>>
 <<t:0401-broken-links-multi-ok-alternates>>
 <<t:0405-noweb-links-to-non-blocks>>
+<<t:0408-links-to-hidden-index-blocks>>
 <<t:0406-broken-noweb-links>>
 <<t:0407-broken-noweb-links-elsewhere>>
 <<t:0402-doc-symbols-empty-object>>

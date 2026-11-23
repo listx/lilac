@@ -172,6 +172,18 @@ spec = do
     )
 
   expectArchiveError
+    [ "0408-links-to-hidden-index-blocks-a",
+      "0408-links-to-hidden-index-blocks-b"
+    ]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found links to index blocks, which are not woven unless they have \"#+header: :hidden false\":",
+            "  id:00000000-0000-0000-0000-00000000d080::index (test/Lilac/CompileSpec/0408-links-to-hidden-index-blocks-a)"
+          ]
+    )
+
+  expectArchiveError
     ["0406-broken-noweb-links"]
     ( toString
         $ T.intercalate

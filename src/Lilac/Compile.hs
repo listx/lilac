@@ -292,6 +292,7 @@ mkArchive pathObjs = do
       brokenLinks = findBrokenLinks pathObjsNonEmpty symbols --
       brokenNowebLinks = findBrokenNowebLinks pathObjs symbols --
       nowebLinksToNonBlocks = findNowebLinksToNonBlocks pathObjs symbols --
+      linksToHiddenIndexBlocks = findLinksToHiddenIndexBlocks pathObjs symbols --
       duplicateTanglePaths = findDuplicateTanglePaths pathObjsNonEmpty --
       tanglePathsAsDirectories = findTanglePathsAsDirectories pathObjsNonEmpty --
       duplicateOids = findDuplicateOids pathObjs --
@@ -328,6 +329,12 @@ mkArchive pathObjs = do
           <> intercalate
             "\n"
             (map showNowebLink nowebLinksToNonBlocks)
+    | linksToHiddenIndexBlocks /= [] ->
+        Left
+          $ "Found links to index blocks, which are not woven unless they have \"#+header: :hidden false\":\n"
+          <> intercalate
+            "\n"
+            (map (showBrokenLink symbols) linksToHiddenIndexBlocks)
     | duplicateTanglePaths /= [] ->
         Left
           $ "Found duplicate tangle paths:\n"
@@ -547,6 +554,30 @@ findNowebLinksToNonBlocks pathObjs symbols =
         [ GCI $ offset + i
         | (offset, (_, obj)) <- prependOffsets pathObjs,
           (i, CBlock _) <- zip [0 ..] obj.orgDoc.cells
+        ]
+
+findLinksToHiddenIndexBlocks ::
+  [(GPath, Object)] ->
+  Map LinkOid GCI ->
+  [(GPath, LinkOid)]
+findLinksToHiddenIndexBlocks pathObjs symbols =
+  Set.toList
+    $ Set.fromList
+      [ (gPath, linkOid)
+      | (gPath, obj) <- pathObjs,
+        linkOid <- findLinkOids obj.orgDoc,
+        Just gci <- [lookup linkOid symbols],
+        member gci hiddenIndexGCIs
+      ]
+  where
+    hiddenIndexGCIs :: Set GCI
+    hiddenIndexGCIs =
+      fromList
+        [ GCI $ offset + i
+        | (offset, (_, obj)) <- prependOffsets pathObjs,
+          (i, CBlock block) <- zip [0 ..] obj.orgDoc.cells,
+          lookup "name" block.meta == Just "index",
+          lookup "hidden" block.meta == Just "true"
         ]
 
 findBrokenNowebLinks ::
@@ -946,6 +977,12 @@ cumulativeOffsets xs = snd (mapAccumL f 0 xs)
 
 findExternalOids :: OrgDoc -> [LinkOid]
 findExternalOids orgDoc =
+  filter (\linkOid -> not $ member linkOid symbols) $ findLinkOids orgDoc --
+  where
+    symbols = mkSymbols orgDoc --
+
+findLinkOids :: OrgDoc -> [LinkOid]
+findLinkOids orgDoc =
   sort
     . Set.toList
     . fromList
@@ -966,23 +1003,20 @@ findExternalOids orgDoc =
       CFigure figure -> getLinksFromProse [] figure.caption
       CFootnote footnote -> getLinksFromProse [] footnote.body
       _ -> []
+    getLinksFromProse :: [LinkOid] -> Prose -> [LinkOid]
     getLinksFromProse acc prose = foldl' getLinkFromPToken acc prose.unProse
+    getLinkFromBToken :: [LinkOid] -> BToken -> [LinkOid]
     getLinkFromBToken acc bToken = case bToken of --
-      BTokenLinkTarget linkTarget -> keepIfExternal acc linkTarget
+      BTokenLinkTarget linkTarget -> keepLinkOid acc linkTarget
       _ -> acc
+    getLinkFromPToken :: [LinkOid] -> PToken -> [LinkOid]
     getLinkFromPToken acc pToken = case pToken of --
-      PTokenLink link _ -> keepIfExternal acc link.target
+      PTokenLink link _ -> keepLinkOid acc link.target
       _ -> acc
-    symbols = mkSymbols orgDoc --
-    keepIfExternal acc linkTarget = case linkTarget of --
-      LinkTargetOid linkOid ->
-        if member linkOid symbols
-          then acc
-          else linkOid : acc
-      LinkTargetLineLabel linkOid ->
-        if member linkOid symbols
-          then acc
-          else linkOid : acc
+    keepLinkOid :: [LinkOid] -> LinkTarget -> [LinkOid]
+    keepLinkOid acc linkTarget = case linkTarget of
+      LinkTargetOid linkOid -> linkOid : acc
+      LinkTargetLineLabel linkOid -> linkOid : acc
       _ -> acc
 
 type PathState :: Type
