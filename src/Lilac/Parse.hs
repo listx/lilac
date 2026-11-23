@@ -809,12 +809,14 @@ propertiesDrawerParser :: OrgParser (Map Text Text)
 propertiesDrawerParser = propertiesParser <|> (pure $ fromList [])
 
 propertiesParser :: OrgParser (Map Text Text)
-propertiesParser =
-  fromList
-    <$> MP.between
-      (lexeme $ endLineParser ":PROPERTIES:") --
-      (endLineParser ":END:")
-      (many $ lexeme propertiesEntryParser)
+propertiesParser = do
+  lexeme $ endLineParser ":PROPERTIES:" --
+  entries <- many $ (,) <$> MP.getOffset <*> lexeme propertiesEntryParser
+  endLineParser ":END:"
+  failIfRepeatedKey --
+    (\key -> "the property \":" <> key <> ":\"")
+    [(offset, (T.toUpper key, value)) | (offset, (key, value)) <- entries]
+  pure . fromList $ map snd entries
 
 propertiesEntryParser :: OrgParser (Text, Text)
 propertiesEntryParser = do

@@ -10135,12 +10135,14 @@ The [[f:propertiesDrawerParser]] tries to parse a ~:PROPERTIES:~ drawer with
 #+name: f:propertiesParser
 #+begin_src haskell
 propertiesParser :: OrgParser (Map Text Text)
-propertiesParser =
-  fromList
-    <$> MP.between
-      (lexeme $ endLineParser ":PROPERTIES:") -- (ref:f:propertiesParser-endLineParser)
-      (endLineParser ":END:")
-      (many $ lexeme propertiesEntryParser)
+propertiesParser = do
+  lexeme $ endLineParser ":PROPERTIES:" -- (ref:f:propertiesParser-endLineParser)
+  entries <- many $ (,) <$> MP.getOffset <*> lexeme propertiesEntryParser
+  endLineParser ":END:"
+  failIfRepeatedKey -- (ref:f:propertiesParser-repeated)
+    (\key -> "the property \":" <> key <> ":\"")
+    [(offset, (T.toUpper key, value)) | (offset, (key, value)) <- entries]
+  pure . fromList $ map snd entries
 #+end_src
 
 The [[f:propertiesParser]] is just a thin wrapper around [[f:propertiesEntryParser]]
@@ -10161,6 +10163,31 @@ after ~:PROPERTIES:~ would turn the drawer into a paragraph, without an error.
 The heading would lose its ID, and links to it would fail as if no heading had
 it. At the top of the document, it would fail with
 ~required document ID property not found~, though the ID is there. See [[t:0004-properties-drawer-spaces-at-end-of-line]].
+
+A drawer can only have one value for each key, so [[f:failIfRepeatedKey]] fails
+for a key that is given twice [[(f:propertiesParser-repeated)]], as for keywords
+(see [[f:metaParser]]). Orgmode reads keys in any case (see
+[[f:propertiesEntryParser]]), so ~:Foo:~ and ~:FOO:~ are the same key, and the error
+names it in uppercase. If we kept the last value, we would drop the first of two
+~:ID:~ lines without a word. See [[ti:0004-properties-drawer-repeated-key]].
+
+#+name: ti:0004-properties-drawer-repeated-key
+#+header: :tangle test/Lilac/ParseSpec/0004-properties-drawer-repeated-key
+#+begin_src org
+,* foo
+:PROPERTIES:
+:ID:       b949ea2e-e6d1-453d-9352-5e85a82cd4e6
+:id:       b949ea2e-e6d1-453d-9352-5e85a82cd4e7
+:END:
+#+end_src
+
+#+name: t:0004-properties-drawer-repeated-key
+#+begin_src haskell
+shouldFailWithMessage
+  "0004-properties-drawer-repeated-key"
+  "the property \":ID:\" is given more than once"
+  67
+#+end_src
 
 #+name: t:0004-properties-drawer-spaces-at-end-of-line
 #+begin_src haskell
@@ -18518,6 +18545,7 @@ Below are all of the individual test cases.
 <<t:0004-properties-trailing-spaces>>
 <<t:0004-properties-drawer-spaces-at-end-of-line>>
 <<t:0004-properties-drawer-any-case>>
+<<t:0004-properties-drawer-repeated-key>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels>>
 <<t:0005-paragraph-indentation-mismatch-initial-indent-invalid>>
 <<t:0005-paragraph-indentation-mismatch-over-list-body>>

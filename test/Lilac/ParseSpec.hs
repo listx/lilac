@@ -666,6 +666,11 @@ spec = do
       `shouldBe` Right [fromWords 0 1]
 
   shouldFailWithMessage
+    "0004-properties-drawer-repeated-key"
+    "the property \":ID:\" is given more than once"
+    67
+
+  shouldFailWithMessage
     "0005-paragraph-indentation-mismatch-initial-indent-invalid-between-levels"
     "indentation does not fit into existing levels"
     38
