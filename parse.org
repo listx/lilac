@@ -17106,6 +17106,16 @@ figureParser = do
         $ "a figure needs a \"#+type: figure\" line above its image,"
         <> " along with its other lines such as \"#+caption:\""
     Just _ -> fail "type must be 'figure'"
+  forM_ [(valueOffset, key, value) | (_, valueOffset, (key, value)) <- metaEntries, key `elem` ["width", "height"]] -- (ref:f:figureParser-size)
+    $ \(valueOffset, key, value) ->
+      when (not $ isCssSize value)
+        . MP.registerParseError -- (ref:f:figureParser-size-error)
+        . MP.FancyError valueOffset
+        . Set.singleton
+        . MP.ErrorFail
+        $ "the \"#+"
+        <> T.unpack key
+        <> ":\" of a figure has to be a number of pixels, such as 40, or a CSS length, such as 50% or 3em"
   caption <- case [(valueOffset, value) | (_, valueOffset, ("caption", value)) <- metaEntries] of
     ((valueOffset, value) : _) -> parseCaption valueOffset value -- (ref:f:figureParser-caption)
     [] -> pure $ Prose []
@@ -17139,6 +17149,17 @@ figureParser = do
           }
     _ -> fail "'file:...' required for link to figures" -- (ref:f:figureParser-file-link-requirement)
   where
+    isCssSize :: Text -> Bool
+    isCssSize value =
+      let (number, unit) = T.span (\c -> isDigit c || c == '.') value
+       in T.any isDigit number
+            && hasAtMostOneDot number
+            && not ("." `T.isSuffixOf` number)
+            && isCssUnit (T.toLower unit)
+    isCssUnit :: Text -> Bool
+    isCssUnit unit = unit `elem` ["", "%", "px", "em", "rem", "ex", "ch", "vw", "vh", "vmin", "vmax", "cm", "mm", "in", "pt", "pc"]
+    hasAtMostOneDot :: Text -> Bool
+    hasAtMostOneDot number = T.count "." number < 2
     endOfCell :: OrgParser () -- (ref:f:figureParser-endOfCell-definition)
     endOfCell = do
       spacesToEndOfLine -- (ref:f:figureParser-spacesToEndOfLine)
@@ -17160,6 +17181,43 @@ before it is a figure, without any other line. So someone who comes from Orgmode
 leaves out ~#+type: figure~. An error like ~type must be 'figure'~ would not say
 that the line is missing, so our error says what to add. See
 [[ti:0011-figures-no-type]].
+
+The ~#+width:~ and ~#+height:~ of a figure must be a number of pixels or a CSS
+length [[(f:figureParser-size)]]: a number that is not negative, with a unit such as
+~%~, ~px~, or ~em~ after it, or none. [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveFigure][f:weaveFigure]] puts any other value into
+the ~style~ of the image as it is. So without a check, we would weave
+~#+width: abc~ or ~#+width: 50% x~ as ~style="width: abc"~, which browsers
+ignore, without a word. The image would then keep its own size. As for a
+caption (see [[f:parseCaption]]), we register the error
+[[(f:figureParser-size-error)]] instead of failing. By then, the lines above the
+image have been read, so a failure here would be lost. The error would then be
+~unexpected "[[file:a."~ at the image instead. See [[t:0011-figures-size]].
+
+#+name: t:0011-figures-size
+#+begin_src haskell
+it "0011-figures-size" $ do
+  let parse :: Text -> Text -> Either Text OrgDoc
+      parse key value =
+        L.parseOrgDoc
+          . (nilOidOrgDocPrefix <>)
+          $ T.unlines ["#+type: figure", "#+" <> key <> ": " <> value, "[[file:a.png]]"]
+  forM_ ["40", "50%", "3em", "2.5REM", ".5in", "0"] $ \value -> do
+    parse "width" value `shouldSatisfy` isRight
+    parse "height" value `shouldSatisfy` isRight
+  forM_ ["abc", "50% x", "-5px", "5.", "1.2.3", "%", "40 px"] $ \value ->
+    parse "width" value
+      `shouldSatisfy` either (T.isInfixOf "the \"#+width:\" of a figure has to be a number of pixels, such as 40, or a CSS length, such as 50% or 3em") (const False)
+  parse "height" "abc"
+    `shouldBe` Left
+      ( T.unlines
+          [ "6:11:",
+            "  |",
+            "6 | #+height: abc",
+            "  |           ^",
+            "the \"#+height:\" of a figure has to be a number of pixels, such as 40, or a CSS length, such as 50% or 3em"
+          ]
+      )
+#+end_src
 
 #+name: ti:0011-figures-no-type
 #+header: :tangle test/Lilac/ParseSpec/0011-figures-no-type
@@ -19599,6 +19657,7 @@ Below are all of the individual test cases.
 <<t:0010-inline-math-lines>>
 <<t:0011-figures-and-blocks>>
 <<t:0011-figures-no-type>>
+<<t:0011-figures-size>>
 <<t:0012-tables-and-prose>>
 <<t:0012-table-on-list-head-line>>
 <<t:0012-tables-caption-error>>

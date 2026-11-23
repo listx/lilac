@@ -2905,6 +2905,16 @@ figureParser = do
         $ "a figure needs a \"#+type: figure\" line above its image,"
         <> " along with its other lines such as \"#+caption:\""
     Just _ -> fail "type must be 'figure'"
+  forM_ [(valueOffset, key, value) | (_, valueOffset, (key, value)) <- metaEntries, key `elem` ["width", "height"]] --
+    $ \(valueOffset, key, value) ->
+      when (not $ isCssSize value)
+        . MP.registerParseError --
+        . MP.FancyError valueOffset
+        . Set.singleton
+        . MP.ErrorFail
+        $ "the \"#+"
+        <> T.unpack key
+        <> ":\" of a figure has to be a number of pixels, such as 40, or a CSS length, such as 50% or 3em"
   caption <- case [(valueOffset, value) | (_, valueOffset, ("caption", value)) <- metaEntries] of
     ((valueOffset, value) : _) -> parseCaption valueOffset value --
     [] -> pure $ Prose []
@@ -2938,6 +2948,17 @@ figureParser = do
           }
     _ -> fail "'file:...' required for link to figures" --
   where
+    isCssSize :: Text -> Bool
+    isCssSize value =
+      let (number, unit) = T.span (\c -> isDigit c || c == '.') value
+       in T.any isDigit number
+            && hasAtMostOneDot number
+            && not ("." `T.isSuffixOf` number)
+            && isCssUnit (T.toLower unit)
+    isCssUnit :: Text -> Bool
+    isCssUnit unit = unit `elem` ["", "%", "px", "em", "rem", "ex", "ch", "vw", "vh", "vmin", "vmax", "cm", "mm", "in", "pt", "pc"]
+    hasAtMostOneDot :: Text -> Bool
+    hasAtMostOneDot number = T.count "." number < 2
     endOfCell :: OrgParser () --
     endOfCell = do
       spacesToEndOfLine --

@@ -3239,6 +3239,29 @@ spec = do
     "a figure needs a \"#+type: figure\" line above its image, along with its other lines such as \"#+caption:\""
     22
 
+  it "0011-figures-size" $ do
+    let parse :: Text -> Text -> Either Text OrgDoc
+        parse key value =
+          L.parseOrgDoc
+            . (nilOidOrgDocPrefix <>)
+            $ T.unlines ["#+type: figure", "#+" <> key <> ": " <> value, "[[file:a.png]]"]
+    forM_ ["40", "50%", "3em", "2.5REM", ".5in", "0"] $ \value -> do
+      parse "width" value `shouldSatisfy` isRight
+      parse "height" value `shouldSatisfy` isRight
+    forM_ ["abc", "50% x", "-5px", "5.", "1.2.3", "%", "40 px"] $ \value ->
+      parse "width" value
+        `shouldSatisfy` either (T.isInfixOf "the \"#+width:\" of a figure has to be a number of pixels, such as 40, or a CSS length, such as 50% or 3em") (const False)
+    parse "height" "abc"
+      `shouldBe` Left
+        ( T.unlines
+            [ "6:11:",
+              "  |",
+              "6 | #+height: abc",
+              "  |           ^",
+              "the \"#+height:\" of a figure has to be a number of pixels, such as 40, or a CSS length, such as 50% or 3em"
+            ]
+        )
+
   shouldParseWithState
     "0012-tables-and-prose"
     ( nilOrgDoc
