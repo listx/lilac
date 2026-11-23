@@ -500,7 +500,13 @@ docMetaEntryParser = do
     avoidParsingLilacExtensions = MP.notFollowedBy $ string "#+lilac_"
 
 keywordSeparatorParser :: String -> OrgParser ()
-keywordSeparatorParser label =
+keywordSeparatorParser label = do
+  hasNoValue <-
+    MP.option False . MP.try . MP.lookAhead $ do
+      _ <- char ':'
+      spacesToEndOfLine
+      True <$ char '\n'
+  when hasNoValue $ fail "a keyword needs a value after its \":\"" --
   MP.label label (() <$ string ": ") <|> tabSeparator
   where
     tabSeparator :: OrgParser ()
@@ -706,6 +712,11 @@ headingParser = do
       <> show opc.maxHeadingLevel
   failIfHeadingNestsWithoutDirectParent currentHeadingLevel lenStars
   _ <- char ' '
+  hasNoText <- --
+    MP.option False . MP.try . MP.lookAhead $ do
+      spacesToEndOfLine
+      True <$ char '\n'
+  when hasNoText $ fail "a heading needs text after its \"*\""
   modify (\s -> s {insideHeading = True})
   prose <- proseParser $ whitespaceCompressor spacesInsideHeading --
   spacesToEndOfLine

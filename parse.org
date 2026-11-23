@@ -1507,7 +1507,13 @@ because other parsers recognize some keyword lines by their exact start, such as
 #+name: f:keywordSeparatorParser
 #+begin_src haskell
 keywordSeparatorParser :: String -> OrgParser ()
-keywordSeparatorParser label =
+keywordSeparatorParser label = do
+  hasNoValue <-
+    MP.option False . MP.try . MP.lookAhead $ do
+      _ <- char ':'
+      spacesToEndOfLine
+      True <$ char '\n'
+  when hasNoValue $ fail "a keyword needs a value after its \":\"" -- (ref:f:keywordSeparatorParser-no-value)
   MP.label label (() <$ string ": ") <|> tabSeparator
   where
     tabSeparator :: OrgParser ()
@@ -1526,6 +1532,30 @@ it "0002-doc-metadata-tab" $ do
           $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", line, "", "text"]
   forM_ ["#+title:\tHello", "#+name:\tfoo"] $ \line ->
     doc line `shouldSatisfy` either (T.isInfixOf "cannot have a tab after its \":\"") (const False)
+#+end_src
+
+A keyword with nothing after its ~:~ (or only spaces) fails with an error that
+says that it needs a value [[(f:keywordSeparatorParser-no-value)]]. Otherwise it
+would fail with ~unexpected ":<newline>"~ and ~expecting (doc meta) keyword
+letter or (doc meta) separator~, as though the name of the keyword were not
+finished. See
+[[ti:0002-doc-metadata-missing-value]] and [[t:0002-doc-metadata-no-value]].
+
+#+name: t:0002-doc-metadata-no-value
+#+begin_src haskell
+it "0002-doc-metadata-no-value" $ do
+  let doc ls =
+        L.parseOrgDoc
+          . T.unlines
+          $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:"]
+          <> ls
+  forM_
+    [ ["#+title:", "", "text"],
+      ["#+language:  ", "", "text"],
+      ["text", "", "#+name:", "#+begin_src sh", "x", "#+end_src"]
+    ]
+    $ \ls ->
+      doc ls `shouldSatisfy` either (T.isInfixOf "a keyword needs a value after its \":\"") (const False)
 #+end_src
 
 We have to tiptoe around blocks by checking that it is not looking at
@@ -2459,12 +2489,9 @@ Metadata values are required (there must be some non-whitespace text for it).
 
 #+name: t:0002-doc-metadata-missing-value
 #+begin_src haskell
-shouldFailWithError
+shouldFailWithMessage
   "0002-doc-metadata-missing-value"
-  ( utoks ":\n"
-      <> elabel "(doc meta) separator"
-      <> elabel "(doc meta) keyword letter"
-  )
+  "a keyword needs a value after its \":\""
   7
 #+end_src
 
@@ -9536,6 +9563,11 @@ headingParser = do
       <> show opc.maxHeadingLevel
   failIfHeadingNestsWithoutDirectParent currentHeadingLevel lenStars
   _ <- char ' '
+  hasNoText <- -- (ref:f:headingParser-no-text)
+    MP.option False . MP.try . MP.lookAhead $ do
+      spacesToEndOfLine
+      True <$ char '\n'
+  when hasNoText $ fail "a heading needs text after its \"*\""
   modify (\s -> s {insideHeading = True})
   prose <- proseParser $ whitespaceCompressor spacesInsideHeading -- (ref:f:headingParser-spacesInsideHeading)
   spacesToEndOfLine
@@ -9611,6 +9643,20 @@ We also fail if we try to nest the heading too much in
 for an example.
 
 A heading's ~:ID:~ must be a UUID, which [[f:propertiesEntryParser]] checks.
+
+A heading without text, as in ~* ~ alone on a line, fails with an error that says
+so [[(f:headingParser-no-text)]]. Otherwise it would fail with a list of everything
+that prose can start with. See [[t:0004-headings-no-text]].
+
+#+name: t:0004-headings-no-text
+#+begin_src haskell
+it "0004-headings-no-text" $ do
+  let doc heading =
+        L.parseOrgDoc
+          $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", "* A heading", "", heading]
+  forM_ ["* ", "** \t"] $ \heading ->
+    doc heading `shouldSatisfy` either (T.isInfixOf "a heading needs text after its \"*\"") (const False)
+#+end_src
 
 #+name: f:failIfHeadingNestsWithoutDirectParent
 #+begin_src haskell
@@ -18322,6 +18368,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-header-args>>
 <<t:0002-doc-metadata-repeated-title>>
 <<t:0002-doc-metadata-tab>>
+<<t:0002-doc-metadata-no-value>>
 <<t:0002-doc-metadata-title-markup>>
 <<t:0002-doc-metadata-title-link>>
 <<t:0002-doc-metadata-title-open-style>>
@@ -18395,6 +18442,7 @@ Below are all of the individual test cases.
 <<t:0007-block-src-tabs>>
 <<t:0007-blocks-spaces-at-end-of-line>>
 <<t:0004-headings-spaces-at-end>>
+<<t:0004-headings-no-text>>
 <<t:0007-blocks-inside-list-item>>
 <<t:0007-blocks-inside-list-item-named>>
 <<t:0007-block-src-lang-names>>

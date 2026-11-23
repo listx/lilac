@@ -184,12 +184,9 @@ spec = do
     (L.defaultOrgDoc nilOid [])
     defaultOrgParserState
 
-  shouldFailWithError
+  shouldFailWithMessage
     "0002-doc-metadata-missing-value"
-    ( utoks ":\n"
-        <> elabel "(doc meta) separator"
-        <> elabel "(doc meta) keyword letter"
-    )
+    "a keyword needs a value after its \":\""
     7
 
   shouldParseWith
@@ -318,6 +315,20 @@ spec = do
             $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", line, "", "text"]
     forM_ ["#+title:\tHello", "#+name:\tfoo"] $ \line ->
       doc line `shouldSatisfy` either (T.isInfixOf "cannot have a tab after its \":\"") (const False)
+
+  it "0002-doc-metadata-no-value" $ do
+    let doc ls =
+          L.parseOrgDoc
+            . T.unlines
+            $ [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:"]
+            <> ls
+    forM_
+      [ ["#+title:", "", "text"],
+        ["#+language:  ", "", "text"],
+        ["text", "", "#+name:", "#+begin_src sh", "x", "#+end_src"]
+      ]
+      $ \ls ->
+        doc ls `shouldSatisfy` either (T.isInfixOf "a keyword needs a value after its \":\"") (const False)
 
   it "0002-doc-metadata-title-markup" $ do
     input <- LU.readFrom "test/Lilac/ParseSpec/" "0002-doc-metadata-title-markup"
@@ -1733,6 +1744,13 @@ spec = do
             $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", heading]
     doc "* Foo  bar \t " `shouldBe` doc "* Foo bar"
     doc "* Foo bar" `shouldSatisfy` isRight
+
+  it "0004-headings-no-text" $ do
+    let doc heading =
+          L.parseOrgDoc
+            $ T.unlines [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-000000000000", ":END:", "", "* A heading", "", heading]
+    forM_ ["* ", "** \t"] $ \heading ->
+      doc heading `shouldSatisfy` either (T.isInfixOf "a heading needs text after its \"*\"") (const False)
 
   shouldFailWithMessage
     "0007-blocks-inside-list-item"
