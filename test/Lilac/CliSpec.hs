@@ -129,6 +129,11 @@ spec = around withProject $ do
       (exitCode, output) <- runIn dir "lilac" ["compile", "nope.org"]
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "could not read \"nope.org\""
+    it "says that an object is not an Org file" $ \dir -> do
+      (exitCode, output) <- runIn dir "lilac" ["compile", "index.lobj"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output
+        `shouldContain` "\"index.lobj\" is an object (from \"lilac compile\"), not an Org file"
     it "compiles a file that is given twice only once" $ \dir -> do
       writeFooOrg dir helloBlock
       runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
@@ -173,6 +178,12 @@ spec = around withProject $ do
         runIn dir "lilac" ["archive", "project.larc", "--out-file", "other.larc"]
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "\"project.larc\" is an archive (from \"lilac archive\"), not an object"
+    it "says what to do with an Org file" $ \dir -> do
+      (exitCode, output) <- runIn dir "lilac" ["archive", "index.org", "--out-file", "other.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output
+        `shouldContain` "\"index.org\" is not an object, nor JSON at all; if it is an Org file, compile it with \"lilac compile\""
+      toString output `shouldNotContain` "another version of Lilac"
     it "doesn't read the project configuration, or the files that links lead to" $ \dir -> do
       writeFileText (dir </> "Lilac.toml") "not TOML"
       writeFooOrg dir "See [cite:@a] and [[file:nowhere.txt]].\n\n#+print_bibliography:\n"

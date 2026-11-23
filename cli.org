@@ -28,7 +28,7 @@ import Control.Concurrent.STM
     newTVarIO,
   )
 import Control.Exception (SomeException, catch, evaluate, finally, throwIO)
-import Data.Aeson (FromJSON, ToJSON, eitherDecodeStrictText, encode)
+import Data.Aeson (FromJSON, ToJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict qualified as M
@@ -278,6 +278,7 @@ import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
 <<f:decodeArchiveOrDie>>
 <<f:decodeObjectOrDie>>
 <<f:whenDecodesAs>>
+<<f:orWhenNotJson>>
 <<f:lilacTangle>>
 <<f:dieUnlessDirectory>>
 <<f:dieForTanglePathsOfSeveralDocuments>>
@@ -919,6 +920,16 @@ lilacCompile _globalOpts compileOpts = do
     genObject inputPath = do
       input <- LU.readFileOrDie inputPath
       sourceName <- P.decodeUtf inputPath
+      let wrongKind kind =
+            show sourceName
+              <> " is "
+              <> kind
+              <> ", not an Org file; \"lilac compile\" makes an object out of each Org file that it is given"
+      case whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input of -- (ref:lilacCompile-wrong-kind)
+        Just kind -> die $ wrongKind kind
+        Nothing -> case whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input of
+          Just kind -> die $ wrongKind kind
+          Nothing -> pure ()
       let parseResult =
             MP.runParser
               (runStateT LP.orgDocParser defaultOrgParserState) -- (ref:run-orgDocParser)
@@ -1099,6 +1110,10 @@ for each kind, with [[f:whenDecodesAs]].
 decodeArchiveOrDie :: OsPath -> IO Archive
 decodeArchiveOrDie =
   decodeFileOrDie
+    . orWhenNotJson
+      ( "not an archive, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
+          <> " and make an archive out of its object with \"lilac archive\""
+      )
     . whenDecodesAs (Proxy @Object)
     $ "an object (from \"lilac compile\"), not an archive;"
     <> " make an archive out of objects with \"lilac archive\""
@@ -1109,6 +1124,10 @@ decodeArchiveOrDie =
 decodeObjectOrDie :: OsPath -> IO Object
 decodeObjectOrDie =
   decodeFileOrDie
+    . orWhenNotJson
+      ( "not an object, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
+          <> " and give its object to \"lilac archive\" instead"
+      )
     . whenDecodesAs (Proxy @Archive)
     $ "an archive (from \"lilac archive\"), not an object;"
     <> " give \"lilac archive\" the objects (from \"lilac compile\") instead"
@@ -1122,6 +1141,29 @@ whenDecodesAs _ explanation text =
     Right _ -> Just explanation
     Left _ -> Nothing
 #+end_src
+
+A file that isn't JSON at all is usually an Org file, as in ~lilac archive
+foo.org~. Aeson's error for it, such as ~Unexpected ":PROPERTIES:\n:ID:"~, and the
+advice to make the file again with this version of Lilac, would send the user
+the wrong way. So [[f:orWhenNotJson]] says what to do with an Org file instead, when
+the file is not the other kind either.
+
+#+name: f:orWhenNotJson
+#+begin_src haskell
+orWhenNotJson :: String -> (Text -> Maybe String) -> Text -> Maybe String
+orWhenNotJson explanation explainOtherKind text =
+  case explainOtherKind text of
+    Just otherKind -> Just otherKind
+    Nothing -> case eitherDecodeStrictText text :: Either String Value of
+      Left _ -> Just explanation
+      Right _ -> Nothing
+#+end_src
+
+[[f:lilacCompile]] has the opposite problem. Given an object or an archive, as in
+~lilac compile foo.lobj~, it would parse the JSON as an Org document, and fail
+with ~required document ID property not found~ under a line of JSON. So it checks for
+both kinds first [[(lilacCompile-wrong-kind)]], with [[f:whenDecodesAs]]. An Org file
+can't be either of them, because it starts with a properties drawer.
 
 * Tangling
 :PROPERTIES:
@@ -3585,6 +3627,11 @@ describe "lilac compile" $ do
     (exitCode, output) <- runIn dir "lilac" ["compile", "nope.org"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "could not read \"nope.org\""
+  it "says that an object is not an Org file" $ \dir -> do
+    (exitCode, output) <- runIn dir "lilac" ["compile", "index.lobj"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output
+      `shouldContain` "\"index.lobj\" is an object (from \"lilac compile\"), not an Org file"
   it "compiles a file that is given twice only once" $ \dir -> do
     writeFooOrg dir helloBlock
     runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
@@ -3637,6 +3684,12 @@ describe "lilac archive" $ do
       runIn dir "lilac" ["archive", "project.larc", "--out-file", "other.larc"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "\"project.larc\" is an archive (from \"lilac archive\"), not an object"
+  it "says what to do with an Org file" $ \dir -> do
+    (exitCode, output) <- runIn dir "lilac" ["archive", "index.org", "--out-file", "other.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output
+      `shouldContain` "\"index.org\" is not an object, nor JSON at all; if it is an Org file, compile it with \"lilac compile\""
+    toString output `shouldNotContain` "another version of Lilac"
   it "doesn't read the project configuration, or the files that links lead to" $ \dir -> do
     writeFileText (dir </> "Lilac.toml") "not TOML"
     writeFooOrg dir "See [cite:@a] and [[file:nowhere.txt]].\n\n#+print_bibliography:\n"

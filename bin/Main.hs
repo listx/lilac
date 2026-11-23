@@ -8,7 +8,7 @@ import Control.Concurrent.STM
     newTVarIO,
   )
 import Control.Exception (SomeException, catch, evaluate, finally, throwIO)
-import Data.Aeson (FromJSON, ToJSON, eitherDecodeStrictText, encode)
+import Data.Aeson (FromJSON, ToJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict qualified as M
@@ -637,6 +637,16 @@ lilacCompile _globalOpts compileOpts = do
     genObject inputPath = do
       input <- LU.readFileOrDie inputPath
       sourceName <- P.decodeUtf inputPath
+      let wrongKind kind =
+            show sourceName
+              <> " is "
+              <> kind
+              <> ", not an Org file; \"lilac compile\" makes an object out of each Org file that it is given"
+      case whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input of --
+        Just kind -> die $ wrongKind kind
+        Nothing -> case whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input of
+          Just kind -> die $ wrongKind kind
+          Nothing -> pure ()
       let parseResult =
             MP.runParser
               (runStateT LP.orgDocParser defaultOrgParserState) --
@@ -701,6 +711,10 @@ decodeFileOrDie explainWrongKind path = do
 decodeArchiveOrDie :: OsPath -> IO Archive
 decodeArchiveOrDie =
   decodeFileOrDie
+    . orWhenNotJson
+      ( "not an archive, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
+          <> " and make an archive out of its object with \"lilac archive\""
+      )
     . whenDecodesAs (Proxy @Object)
     $ "an object (from \"lilac compile\"), not an archive;"
     <> " make an archive out of objects with \"lilac archive\""
@@ -708,6 +722,10 @@ decodeArchiveOrDie =
 decodeObjectOrDie :: OsPath -> IO Object
 decodeObjectOrDie =
   decodeFileOrDie
+    . orWhenNotJson
+      ( "not an object, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
+          <> " and give its object to \"lilac archive\" instead"
+      )
     . whenDecodesAs (Proxy @Archive)
     $ "an archive (from \"lilac archive\"), not an object;"
     <> " give \"lilac archive\" the objects (from \"lilac compile\") instead"
@@ -717,6 +735,14 @@ whenDecodesAs _ explanation text =
   case eitherDecodeStrictText text :: Either String b of
     Right _ -> Just explanation
     Left _ -> Nothing
+
+orWhenNotJson :: String -> (Text -> Maybe String) -> Text -> Maybe String
+orWhenNotJson explanation explainOtherKind text =
+  case explainOtherKind text of
+    Just otherKind -> Just otherKind
+    Nothing -> case eitherDecodeStrictText text :: Either String Value of
+      Left _ -> Just explanation
+      Right _ -> Nothing
 
 lilacTangle :: GlobalOpts -> TangleOpts -> IO ()
 lilacTangle globalOpts tangleOpts = do
