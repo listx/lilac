@@ -381,9 +381,11 @@ changes left untrue, came next. Its findings are under
 [[id:c949f41c-e791-4209-9295-6a2bcf6e3d0b][Audit of what later changes left untrue]]. A sixty-fourth audit, of the order of
 lists and of repeated names, came next. Its findings are under
 [[id:7f5502a1-7f23-4a55-9ff7-2e50a3ea223d][Audit of the order of lists and of repeated names]]. A sixty-fifth audit, of the
-starter project again and of the names of languages, came last. Its findings
-are under [[id:800f9921-207f-42dc-969c-485ecfb75695][Audit of the starter project again, and of the names of languages]],
-at the end of this section.
+starter project again and of the names of languages, came next. Its findings
+are under [[id:800f9921-207f-42dc-969c-485ecfb75695][Audit of the starter project again, and of the names of languages]].
+A sixty-sixth audit, of the fix for the names of languages, came last. Its
+findings are under [[id:9a70619e-afeb-4cad-8a58-b527bfdf72b5][Audit of the fix for the names of languages]], at the end
+of this section.
 
 ** Wrong output
 
@@ -3763,3 +3765,27 @@ three as plain text.
 Orgmode reads ~#+begin_src~ without a language as a source block, and exports it.
 Lilac fails for it with ~block type src requires a language specifier~, but the
 [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't list this among the differences from Orgmode.
+
+** Audit of the fix for the names of languages
+:PROPERTIES:
+:ID:       9a70619e-afeb-4cad-8a58-b527bfdf72b5
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (528 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It wove a block in each language that ~org-src-lang-modes~ of Orgmode 9.7 gives a
+mode for. Much of it already holds. We highlight ~C~, ~C++~, ~cpp~, ~ocaml~,
+~toml~, ~zsh~, ~csh~, and ~tcsh~, and also ~shell~, ~screen~, and ~sqlite~ since
+the last audit. We reproduced every item below with a ~lilac~ built from the
+commit that fixed the last of the items above.
+
+*** TODO weave: highlight the rest of the languages that Orgmode maps to a mode
+
+After the last audit, we highlight ~shell~, ~screen~, and ~sqlite~ blocks, because
+~org-src-lang-modes~ maps them to modes for shell scripts and SQL. But it maps
+many other names to the mode for shell scripts too, such as ~ash~, ~dash~, ~ksh~,
+~mksh~, and ~posix~. It also maps ~beamer~ to the mode for LaTeX, and ~desktop~
+to one for configuration files. We still weave blocks in these as plain text.
