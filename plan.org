@@ -349,8 +349,10 @@ and of tangling against Orgmode, came next. Its findings are under
 [[id:c9ee35ef-c779-4d90-b470-b56198fe87f5][Audit of headings and of Noweb expansion]]. A forty-ninth audit, of the column
 groups of tables and of the start lines of rich blocks, came next. Its findings
 are under [[id:07f6f9a9-6798-4ced-834b-51b803c1a8ca][Audit of column groups and of rich blocks]]. A fiftieth audit, of what can
-come between the keywords of a cell and the cell, came last. Its findings are
-under [[id:e8b1f8cd-bce5-4bd1-9c54-9c1e69164deb][Audit of the lines below keywords]], at the end of this section.
+come between the keywords of a cell and the cell, came next. Its findings are
+under [[id:e8b1f8cd-bce5-4bd1-9c54-9c1e69164deb][Audit of the lines below keywords]]. A fifty-first audit, of the lines of
+paragraphs and lists, came last. Its findings are under
+[[id:61d3d830-1f5e-4b41-9a29-cef63ae73921][Audit of the lines of paragraphs and lists]], at the end of this section.
 
 ** Wrong output
 
@@ -3117,3 +3119,41 @@ tangles a block with ~#+header: :tangle q.txt~ and an empty line above it, which
 Orgmode doesn't. It also names a table that Orgmode doesn't name. A test of the
 parser, [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::ti:0012-tables-inside-lists][ti:0012-tables-inside-lists]], even had a comment between ~#+name:~ and its
 table.
+
+** Audit of the lines of paragraphs and lists
+:PROPERTIES:
+:ID:       61d3d830-1f5e-4b41-9a29-cef63ae73921
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (507 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It wrote styles over several lines, lines of paragraphs with more or less
+indentation than the lines above them, and lists with two empty lines in a row,
+and compared them with Orgmode 9.7. Much of it already holds. A block, a table,
+a keyword, or a heading right after a line of a list item fails with an error
+that says that it needs an empty line before it. We reproduced every item below
+with a ~lilac~ built from the commit that fixed the last of the items above.
+
+*** TODO parse: say where a line of a paragraph must start
+
+A line of a paragraph with other indentation than the lines above it fails with
+Megaparsec's own error, such as ~unexpected space~, or ~unexpected 'w'~ and
+~expecting space~, which doesn't say where the line must start. A paragraph line
+right after a list item, as in ~text~ below ~  - item~, fails with only
+~unexpected 't'~.
+
+*** TODO parse: fail for two empty lines in a row in a list
+
+In Orgmode, two empty lines in a row end a list. So ~  1) a~ and ~  2) b~ with two
+empty lines between them are two lists. An indented paragraph after two empty
+lines is not in the list item above it either. Lilac takes two empty lines as
+one, and weaves one list, without a word.
+
+*** TODO doc: say that a style can go on over any number of lines
+
+Orgmode only styles text that goes over at most two lines, so it exports ~*b~,
+~c~, and ~d*~ on three lines of a paragraph with the stars as text. Lilac makes
+all of it bold, and the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so.
