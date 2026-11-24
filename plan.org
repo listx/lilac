@@ -359,8 +359,11 @@ print the bibliography, of the settings of ~Lilac.toml~, and of line labels, cam
 next. Its findings are under [[id:834e0445-57d9-417e-91bc-5243ae96d4b1][Audit of line labels]]. A fifty-fourth audit, of
 where footnote definitions end, came next. Its findings are under
 [[id:e59ce42e-bf88-4329-a790-307da1c06490][Audit of where footnote definitions end]]. A fifty-fifth audit, of comment lines
-after footnote definitions and lists, came last. Its findings are under
-[[id:7c5acf55-6a1a-42d1-928d-d0894564a972][Audit of comment lines after footnotes and lists]], at the end of this section.
+after footnote definitions and lists, came next. Its findings are under
+[[id:7c5acf55-6a1a-42d1-928d-d0894564a972][Audit of comment lines after footnotes and lists]]. A fifty-sixth audit, of what
+comes right after headings, in rich blocks, and in drawers, came last. Its
+findings are under [[id:b24f87bc-a3aa-4518-96a9-94d0d19845e4][Audit of what comes after headings]], at the end of this
+section.
 
 ** Wrong output
 
@@ -3280,3 +3283,41 @@ footnote.
 in a row in a list, which end the list in Orgmode. But with an unindented
 comment line after the two empty lines, Lilac still weaves a list item after the
 comment as part of the list above, while Orgmode starts a new list there.
+
+** Audit of what comes after headings
+:PROPERTIES:
+:ID:       b24f87bc-a3aa-4518-96a9-94d0d19845e4
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (511 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It tried these:
+
+  - each kind of cell on the line right after a heading,
+
+  - lists, tables, and footnote references at the end of rich blocks,
+
+  - properties given twice in a drawer,
+
+  - tangle paths with spaces and quotes,
+
+  - the ~#+print_glossary:~ and ~#+print_bibliography:~ lines without anything to
+    print, and given twice, and
+
+  - the starter project of ~lilac init~, built with the fixes of the audits above.
+
+Much of it already holds. We weave each of these as Orgmode does, or fail with
+an error that says why, and the starter project still builds. We reproduced
+every item below with a ~lilac~ built from the commit that fixed the last of the
+items above.
+
+*** TODO doc: say that a list item needs an empty line before it after a paragraph
+
+Lilac fails for a list item on the line right after a paragraph, with
+~a list item needs an empty line before it~, while Orgmode ends the paragraph
+there. The
+[[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] lists what needs an empty line after a paragraph, but not a list
+item.
