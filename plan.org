@@ -383,8 +383,10 @@ lists and of repeated names, came next. Its findings are under
 [[id:7f5502a1-7f23-4a55-9ff7-2e50a3ea223d][Audit of the order of lists and of repeated names]]. A sixty-fifth audit, of the
 starter project again and of the names of languages, came next. Its findings
 are under [[id:800f9921-207f-42dc-969c-485ecfb75695][Audit of the starter project again, and of the names of languages]].
-A sixty-sixth audit, of the fix for the names of languages, came last. Its
-findings are under [[id:9a70619e-afeb-4cad-8a58-b527bfdf72b5][Audit of the fix for the names of languages]], at the end
+A sixty-sixth audit, of the fix for the names of languages, came next. Its
+findings are under [[id:9a70619e-afeb-4cad-8a58-b527bfdf72b5][Audit of the fix for the names of languages]]. A
+sixty-seventh audit, of what is in the way of the output, came last. Its
+findings are under [[id:e136004d-61fc-4e4b-8011-49a69413d0a1][Audit of what is in the way of the output]], at the end
 of this section.
 
 ** Wrong output
@@ -3789,3 +3791,32 @@ After the last audit, we highlight ~shell~, ~screen~, and ~sqlite~ blocks, becau
 many other names to the mode for shell scripts too, such as ~ash~, ~dash~, ~ksh~,
 ~mksh~, and ~posix~. It also maps ~beamer~ to the mode for LaTeX, and ~desktop~
 to one for configuration files. We still weave blocks in these as plain text.
+
+** Audit of what is in the way of the output
+:PROPERTIES:
+:ID:       e136004d-61fc-4e4b-8011-49a69413d0a1
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (528 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It looked for notes in the prose about what is not done yet, wove citations in
+the IEEE style that change the case of their terms, served a site that was
+woven with ~--root-relative-prefix~, and tangled and wove into directories where
+something was already at the path of an output file. Much of it already holds.
+We capitalize the terms of the IEEE style, and superscripts reach the page. We
+also serve a site woven into a subdirectory with a prefix from its parent. We
+reproduced every item below with a ~lilac~ built from the commit that fixed the
+last of the items above.
+
+*** TODO tangle, weave: check the paths of the output before writing any of it
+
+~lilac tangle~ expands every root block before it writes any file, so that it
+never writes only some of them (see [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]]). ~lilac weave~ checks every
+page before it writes any (see [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]]). But something can be in the
+way of a tangled file or a page. It can be a directory at its path, or a file
+where it needs a directory. We only find it when we write that file. By then
+we have written the files before it, and ~lilac tangle~ never prints the list of
+the files that it wrote.
