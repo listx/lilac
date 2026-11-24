@@ -238,9 +238,9 @@ Changes:
     (neither from its own ~#+cite_export~ nor from ~citationStyle~ in
     ~Lilac.toml~) lost every citation from its woven page. Now ~lilac weave~
     prints the warnings from Citeproc to standard error with the path of the
-    document. ~lilac archive~ fails for a document with citations but no style,
-    and for a citation key that is in none of the bibliographies that the
-    document can use.
+    document, and fails for a document with citations but no style, and for a
+    citation key that is in none of the bibliographies that the document can
+    use.
 
       - 7eb96ffc (weave: print citation warnings, 2026-11-14)
 
@@ -248,6 +248,8 @@ Changes:
 
       - f734ec2b (archive: fail for citation keys that are in no bibliography,
         2026-11-16)
+
+      - 93ac154a (archive: read nothing but the objects, 2026-11-23)
 
   - Make ~lilac init~ refuse to run when any of the files that it would generate
     already exists, and list the ones that do. It printed "already exists,
@@ -448,16 +450,10 @@ Fixes:
 
   - Fix the order of the rules in the ~Makefile~ that ~lilac init~ generates.
     ~weave~ and ~lint~ didn't depend on ~tangle~, so ~make weave~ alone used the
-    old ~Lilac.toml~, and ~make -j~ could read it while it was being written. The
-    archive didn't depend on ~Lilac.toml~, so a change to it alone left the site
-    as it was. A ~Makefile~ made by an older ~lilac init~ keeps these problems
-    until you change it in the same way.
-
-      - 2e710506 (build: rebuild the archive when its other inputs change,
-        2026-11-16)
-
-      - f8bfc2a3 (init: make weave and lint depend on tangle in the generated
-        Makefile, 2026-11-16)
+    old ~Lilac.toml~, and ~make -j~ could read it while it was being written. A
+    ~Makefile~ made by an older ~lilac init~ keeps these problems until you
+    change it in the same way. f8bfc2a3 (init: make weave and lint depend on
+    tangle in the generated Makefile, 2026-11-16)
 
   - Check the files that the scripts from ~lilac init --only-local-imports~
     download against known hashes, and fail on HTTP errors, which were saved
@@ -485,8 +481,8 @@ Documentation:
         project root. e4bc8bdf (index: say that resources/public points to
         site, 2026-11-13)
 
-      - The project configuration is read by ~lilac archive~, ~lilac weave~, and
-        ~lilac lint~, not only during weaving. 4022d905 (cli: say which
+      - The project configuration is read by ~lilac lint~ too, not only during
+        weaving. 4022d905 (cli: say which
         subcommands read the project config, 2026-11-14)
 
       - The table of list markers now gives the HTML that glossary items really
@@ -531,10 +527,13 @@ Development:
     new module that doesn't compile). 8d5a18ee (build: reset untracked tangled
     files in tangle-loop.sh, 2026-11-14)
 
-  - Rebuild the archive when ~Lilac.toml~, the bibliography, or the CSL style
-    changes. After an edit to ~bib.json~ alone, ~make weave~ had nothing to do.
-    2e710506 (build: rebuild the archive when its other inputs change,
-    2026-11-16)
+  - Weave again when the bibliography or the CSL style changes. After an edit
+    to ~bib.json~ alone, ~make weave~ had nothing to do.
+
+      - 2e710506 (build: rebuild the archive when its other inputs change,
+        2026-11-16)
+
+      - 93ac154a (archive: read nothing but the objects, 2026-11-23)
 
   - Make ~make publish~ fail unless ~site~ is a Git repository of its own, and
     unless ~site/js/lilac.js~ is the production build. Otherwise its ~git add
