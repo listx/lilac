@@ -363,6 +363,7 @@ skipNewlinesAndComments =
     whiteSpaceParser :: OrgParser ()
     whiteSpaceParser = do
       newlines <- MP.takeWhile1P (Just "newline") (== '\n') --
+      failIfLineOfSpaces --
       pState <- get
       when (not (null pState.listLevels) && T.length newlines > 2) $ do
         listGoesOn <- MP.option False . MP.lookAhead $ True <$ char ' ' --
@@ -385,6 +386,15 @@ skipNewlinesAndComments =
       void
         $ endLineParser "#+begin_comment"
         >> MP.manyTill MP.anySingle (endLineParser "#+end_comment") --
+
+failIfLineOfSpaces :: OrgParser ()
+failIfLineOfSpaces = do
+  isLineOfSpaces <- MP.option False . MP.try . MP.lookAhead $ do
+    _ <- MP.takeWhile1P Nothing (\c -> c == ' ' || c == '\t')
+    True <$ (void (char '\n') <|> MP.eof)
+  when isLineOfSpaces $ do
+    _ <- MP.takeWhile1P Nothing (\c -> c == ' ' || c == '\t') --
+    fail "this line has only spaces or tabs in it; make it empty, as Orgmode reads it as an empty line"
 
 commentLineStart :: OrgParser ()
 commentLineStart =
@@ -729,7 +739,8 @@ cellParser = do
   cell <-
     lexeme
       $ MP.choice
-        [ toggle False True False $ listItemStartParser,
+        [ failIfLineOfSpaces >> MP.empty, --
+          toggle False True False $ listItemStartParser,
           toggle False False False $ listItemsEndParser,
           failIfBlockInsideListItem,
           toggle False False True $ resetIndent headingParser,
@@ -1973,6 +1984,7 @@ newlineAndIndentParser expectedIndentLen = do
   MP.notFollowedBy $ string "\n" >> MP.optional onlySpaces >> commentLineStart --
   MP.notFollowedBy $ string "\n" >> footnoteReferenceParser --
   _ <- string "\n"
+  failIfLineOfSpaces --
   failForListItemWithoutEmptyLine --
   failForCellWithoutEmptyLine --
   maybeIndent --

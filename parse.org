@@ -1096,6 +1096,7 @@ import Text.Megaparsec.Char (char, string, string')
 import Text.Megaparsec.Char.Lexer qualified as L
 
 <<f:skipNewlinesAndComments>>
+<<f:failIfLineOfSpaces>>
 <<f:commentLineStart>>
 <<f:lexeme>>
 <<f:parseOrgDoc>>
@@ -1393,6 +1394,7 @@ skipNewlinesAndComments =
     whiteSpaceParser :: OrgParser ()
     whiteSpaceParser = do
       newlines <- MP.takeWhile1P (Just "newline") (== '\n') -- (ref:whiteSpaceParser-newline-only)
+      failIfLineOfSpaces -- (ref:whiteSpaceParser-line-of-spaces)
       pState <- get
       when (not (null pState.listLevels) && T.length newlines > 2) $ do
         listGoesOn <- MP.option False . MP.lookAhead $ True <$ char ' ' -- (ref:whiteSpaceParser-two-empty-lines)
@@ -1446,6 +1448,52 @@ it "0009-list-two-empty-lines" $ do
       ["  - a", "", "", "Not in the list."]
     ]
     $ \ls -> parse ls `shouldSatisfy` isRight
+#+end_src
+
+Orgmode reads a line with only spaces or tabs in it as an empty line. Without a
+check, such a line after a cell or in the middle of a paragraph would fail with
+an error about something else. Examples are ~invalid indentation~,
+~unexpected space~, and ~prose cannot have a tab in it~. None of these say what
+is wrong with the line.
+
+So [[f:failIfLineOfSpaces]] fails for it with an error that says so, both here,
+between cells [[(whiteSpaceParser-line-of-spaces)]], and in a paragraph
+[[(newlineAndIndentParser-line-of-spaces)]]. A cell such as a table or a block
+reads the newline at its end itself. So we don't read the line after it here.
+Instead, [[f:cellParser]] reads it as the start of a cell. So we fail for it there
+too [[(f:cellParser-line-of-spaces)]], before any parser of a cell tries to read
+it. [[f:failIfLineOfSpaces]] reads the spaces and tabs before it fails
+[[(f:failIfLineOfSpaces-consume)]]. This way, its error is the one that we report,
+and not one from a parser that we try after it. Inside a block, such a line is
+part of the block, and we keep it as it is. See [[t:0001-line-of-spaces]].
+
+#+name: f:failIfLineOfSpaces
+#+begin_src haskell
+failIfLineOfSpaces :: OrgParser ()
+failIfLineOfSpaces = do
+  isLineOfSpaces <- MP.option False . MP.try . MP.lookAhead $ do
+    _ <- MP.takeWhile1P Nothing (\c -> c == ' ' || c == '\t')
+    True <$ (void (char '\n') <|> MP.eof)
+  when isLineOfSpaces $ do
+    _ <- MP.takeWhile1P Nothing (\c -> c == ' ' || c == '\t') -- (ref:f:failIfLineOfSpaces-consume)
+    fail "this line has only spaces or tabs in it; make it empty, as Orgmode reads it as an empty line"
+#+end_src
+
+#+name: t:0001-line-of-spaces
+#+begin_src haskell
+it "0001-line-of-spaces" $ do
+  let parse = L.parseOrgDoc . (nilOidOrgDocPrefix <>) . T.unlines
+      message :: Text
+      message = "this line has only spaces or tabs in it"
+  forM_
+    [ ["| a |", "  ", "Para."],
+      ["Para.", "", "  ", "Para."],
+      ["Para.", "  ", "more"],
+      ["  - a", "  ", "  - b"],
+      ["#+begin_src txt", "x", "#+end_src", "\t", "Para."]
+    ]
+    $ \ls -> parse ls `shouldSatisfy` either (T.isInfixOf message) (const False)
+  parse ["#+begin_src txt", "a", "  ", "b", "#+end_src"] `shouldSatisfy` isRight
 #+end_src
 
 The three arguments to ~L.space~ [[(L.space-arguments)]] (where ~L~ stands for
@@ -2484,7 +2532,8 @@ cellParser = do
   cell <-
     lexeme
       $ MP.choice
-        [ toggle False True False $ listItemStartParser,
+        [ failIfLineOfSpaces >> MP.empty, -- (ref:f:cellParser-line-of-spaces)
+          toggle False True False $ listItemStartParser,
           toggle False False False $ listItemsEndParser,
           failIfBlockInsideListItem,
           toggle False False True $ resetIndent headingParser,
@@ -10108,6 +10157,7 @@ newlineAndIndentParser expectedIndentLen = do
   MP.notFollowedBy $ string "\n" >> MP.optional onlySpaces >> commentLineStart -- (ref:newlineAndIndentParser-comment)
   MP.notFollowedBy $ string "\n" >> footnoteReferenceParser -- (ref:newlineAndIndentParser-footnote)
   _ <- string "\n"
+  failIfLineOfSpaces -- (ref:newlineAndIndentParser-line-of-spaces)
   failForListItemWithoutEmptyLine -- (ref:newlineAndIndentParser-list-item)
   failForCellWithoutEmptyLine -- (ref:newlineAndIndentParser-cell)
   maybeIndent -- (ref:newlineAndIndentParser-maybeIndent)
@@ -20513,6 +20563,7 @@ Below are all of the individual test cases.
 <<t:empty-input>>
 <<t:self-parse>>
 <<t:0001-blankline>>
+<<t:0001-line-of-spaces>>
 <<t:0001-comments-only>>
 <<t:0001-comments-in-list-item>>
 <<t:0002-doc-metadata-properties-drawer-empty>>

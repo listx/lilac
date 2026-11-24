@@ -175,6 +175,20 @@ spec = do
     "0001-blankline"
     (L.defaultOrgDoc nilOid [])
 
+  it "0001-line-of-spaces" $ do
+    let parse = L.parseOrgDoc . (nilOidOrgDocPrefix <>) . T.unlines
+        message :: Text
+        message = "this line has only spaces or tabs in it"
+    forM_
+      [ ["| a |", "  ", "Para."],
+        ["Para.", "", "  ", "Para."],
+        ["Para.", "  ", "more"],
+        ["  - a", "  ", "  - b"],
+        ["#+begin_src txt", "x", "#+end_src", "\t", "Para."]
+      ]
+      $ \ls -> parse ls `shouldSatisfy` either (T.isInfixOf message) (const False)
+    parse ["#+begin_src txt", "a", "  ", "b", "#+end_src"] `shouldSatisfy` isRight
+
   shouldParseWith
     "0001-comments-only"
     (L.defaultOrgDoc nilOid [])
