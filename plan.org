@@ -3540,3 +3540,63 @@ anchors on each page. So we highlight that element, which shows when you open
 the link in a new tab.
 
 This needs ~make prod-cljs~, to build ~lilac.js.injectme~ again.
+
+** Audit of the hints of broken links
+:PROPERTIES:
+:ID:       97677397-1c5a-4bc7-a4dd-e5d2af91313e
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (522 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It checked the change that makes ~lilac tangle~, ~lilac weave~, and ~lilac lint~
+take one archive against the prose and the help text, built Lilac's own
+documents twice to see that the objects, the archive, and the pages come out
+the same, wove a project in two directories with ~--root-relative-prefix~,
+linked to blocks, tables, and line labels by the IDs of documents and of
+headings, and gave glossary terms that only differ in markup or in case. Much
+of it already holds:
+
+  - Each subcommand takes only one archive, and two fail with
+    ~Invalid argument~.
+
+  - The build is the same each time.
+
+  - Every link of a page has the prefix.
+
+  - We sort the glossary as the prose says.
+
+We reproduced every item below with a ~lilac~ built from the commit that fixed
+the last of the items above.
+
+*** TODO archive: say where the cell of a broken link is, as for a Noweb reference
+
+A Noweb reference such as ~<<b>>~ to a block in another document fails with a
+line that says which document has a block named ~b~, and how to refer to it (see
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBlocksNamedElsewhere][f:findBlocksNamedElsewhere]]). But a link such as ~[[b]]~, ~[[tbl:t]]~, or
+~[[(x)]]~ to a cell or a line label of another document only fails with
+~id:<this document>::b~, as if nothing had that name.
+
+*** TODO doc: say that a Noweb reference without an ID looks in the whole document
+
+The prose of [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBlocksNamedElsewhere][f:findBlocksNamedElsewhere]] says that ~<<foo>>~ only looks for ~foo~
+"in its own document (or under its own heading)". But a reference without an ID
+under a heading with an ID looks in the whole document, and its error names the
+ID of the document, not that of the heading.
+
+*** TODO doc: say where ~file:~ links go when ~repoFilePrefix~ is set
+
+The list of the kinds of [[id:f8254d58-7a3d-4595-a265-e0d6255e6ab5][Links]] says that a ~file:~ link goes to the path as it
+is, so it only works if that path is served too. But ~repoFilePrefix~ sends such
+a link to the repository.
+
+Also, the prose of ~repoFilePrefix~ in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:ProjectConf][data:ProjectConf]] says that ~file:~ links
+"in prose and in blocks" go there. But a source block has no ~file:~ links.
+~[[file:x]]~ in one is code.
+
+*** TODO plan: list the last audits in the introduction of this section
+
+The introduction of [[id:a78b03ba-2cf7-43eb-b7e0-00b2c3fafe80][Audit]] lists each audit, but stops at the fifty-seventh,
+and says that it is described "at the end of this section". Four audits came
+after it.
