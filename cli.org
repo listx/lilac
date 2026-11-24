@@ -180,6 +180,7 @@ import Relude
     String,
     Text,
     Type,
+    catMaybes,
     concatMap,
     decodeUtf8,
     either,
@@ -281,6 +282,7 @@ import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
 <<f:orWhenNotJson>>
 <<f:lilacTangle>>
 <<f:dieUnlessDirectory>>
+<<f:dieForOutputPathsInTheWay>>
 <<f:tangle>>
 <<f:makeExecutable>>
 <<f:lilacWeave>>
@@ -1259,6 +1261,7 @@ lilacTangle globalOpts tangleOpts = do
   blocks <-
     either die (pure . sort) -- (ref:f:lilacTangle-expansion-error)
       $ LT.expandRootBlocks archive tangleOpts.outDir -- (ref:f:lilacTangle-expand-all)
+  dieForOutputPathsInTheWay [path | (path, _) <- blocks] -- (ref:f:lilacTangle-in-the-way)
   when (globalOpts.verbose) $ do
     putStrLn' $ "Tangling " <> fp
   tangle globalOpts tangleOpts archive blocks
@@ -1288,6 +1291,50 @@ dieUnlessDirectory subcommand dir = do
   when (exists && not isDir) $ do
     fp <- P.decodeUtf dir
     die $ "lilac " <> subcommand <> ": cannot write into " <> show fp <> ": not a directory"
+#+end_src
+
+Something can also be in the way of a file under the ~--out-dir~. It can be a
+directory at its path, or a file where it needs a directory, as ~sub~ is for
+~sub/x.txt~. If the write of that file were the first to find it, we would have
+written the files before it by then. And ~lilac tangle~ would never print the
+list of the files that it wrote.
+
+So [[f:lilacTangle]] looks for such things with [[f:dieForOutputPathsInTheWay]] as
+soon as it knows every path that it will write [[(f:lilacTangle-in-the-way)]].
+[[f:lilacWeave]] does the same once it has checked its pages
+[[(f:lilacWeave-in-the-way)]]. Both fail for all of them before writing anything.
+We list the parents of a path from the nearest one up, so we name the nearest
+file among them. A write can still fail for other reasons, such as a full disk.
+But those are not about the project, and we can't check them beforehand. See
+the CLI tests "fails for a directory at a tangle path before writing anything"
+and "fails for a directory at the path of a page before writing anything".
+
+#+name: f:dieForOutputPathsInTheWay
+#+begin_src haskell
+dieForOutputPathsInTheWay :: [OsPath] -> IO ()
+dieForOutputPathsInTheWay paths = do
+  problems <- catMaybes <$> mapM inTheWay paths
+  unless (null problems)
+    . die
+    . intercalate "\n"
+    $ "Found output files that something on disk is in the way of:"
+    : problems
+  where
+    inTheWay :: OsPath -> IO (Maybe String)
+    inTheWay path = do
+      fp <- P.decodeUtf path
+      isDir <- D.doesDirectoryExist path
+      filesAbove <- filterM D.doesFileExist $ parents path
+      case filesAbove of
+        _ | isDir -> pure . Just $ "  " <> fp <> ": is a directory"
+        file : _ -> do
+          fileFp <- P.decodeUtf file
+          pure . Just $ "  " <> fp <> ": " <> fileFp <> " is a file, not a directory"
+        [] -> pure Nothing
+    parents :: OsPath -> [OsPath]
+    parents path =
+      let parent = P.takeDirectory path
+       in if parent == path then [] else parent : parents parent
 #+end_src
 
 In [[f:tangle]] we naively tangle each file, one at a time, in serial fashion. It
@@ -1849,6 +1896,7 @@ lilacWeave globalOpts weaveOpts = do
         . intercalate "\n"
         $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
         : duplicates
+      dieForOutputPathsInTheWay [outPath | (_, outPath, _) <- pages] -- (ref:f:lilacWeave-in-the-way)
       forM_ pages $ \(_, outPath, html) ->
         writeIfChanged outPath html -- (ref:f:lilacWeave-write-if-changed)
       copyFigureImages outDir archive -- (ref:f:lilacWeave-copyFigureImages)
@@ -3398,6 +3446,7 @@ import System.Directory
     doesFileExist,
     executable,
     getPermissions,
+    removeDirectoryRecursive,
     setOwnerExecutable,
     setOwnerWritable,
     setPermissions,
@@ -3729,6 +3778,19 @@ describe "lilac tangle" $ do
     runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
     readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
     doesFileExist (dir </> "hello.txt") `shouldReturn` False
+  it "fails for a directory at a tangle path before writing anything" $ \dir -> do
+    writeFooOrg dir $ helloBlock <> "\n#+header: :tangle sub/x.txt\n#+begin_src txt\nx\n#+end_src\n"
+    buildFoo dir
+    createDirectoryIfMissing True (dir </> "out" </> "sub" </> "x.txt")
+    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "Found output files that something on disk is in the way of:\n  out/sub/x.txt: is a directory\n"
+    doesFileExist (dir </> "out" </> "hello.txt") `shouldReturn` False
+    removeDirectoryRecursive (dir </> "out" </> "sub")
+    writeFileText (dir </> "out" </> "sub") ""
+    (_, output') <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
+    toString output' `shouldContain` "  out/sub/x.txt: out/sub is a file, not a directory"
+    doesFileExist (dir </> "out" </> "hello.txt") `shouldReturn` False
   it "writes into the current directory without --out-dir" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir
@@ -3859,6 +3921,14 @@ describe "lilac weave" $ do
     runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "repo"]
     repo <- readFileBS (dir </> "repo" </> "foo.html")
     (decodeUtf8 repo :: String) `shouldContain` "href=\"https://example.com/repo/Makefile\""
+  it "fails for a directory at the path of a page before writing anything" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    createDirectoryIfMissing True (dir </> "out" </> "index.html")
+    (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "Found output files that something on disk is in the way of:\n  out/index.html: is a directory\n"
+    doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
   it "copies the images of figures into --out-dir" $ \dir -> do
     createDirectory (dir </> "img")
     writeFileText (dir </> "img" </> "a.svg") "<svg/>"

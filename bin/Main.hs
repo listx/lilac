@@ -160,6 +160,7 @@ import Relude
     String,
     Text,
     Type,
+    catMaybes,
     concatMap,
     decodeUtf8,
     either,
@@ -748,6 +749,7 @@ lilacTangle globalOpts tangleOpts = do
   blocks <-
     either die (pure . sort) --
       $ LT.expandRootBlocks archive tangleOpts.outDir --
+  dieForOutputPathsInTheWay [path | (path, _) <- blocks] --
   when (globalOpts.verbose) $ do
     putStrLn' $ "Tangling " <> fp
   tangle globalOpts tangleOpts archive blocks
@@ -766,6 +768,31 @@ dieUnlessDirectory subcommand dir = do
   when (exists && not isDir) $ do
     fp <- P.decodeUtf dir
     die $ "lilac " <> subcommand <> ": cannot write into " <> show fp <> ": not a directory"
+
+dieForOutputPathsInTheWay :: [OsPath] -> IO ()
+dieForOutputPathsInTheWay paths = do
+  problems <- catMaybes <$> mapM inTheWay paths
+  unless (null problems)
+    . die
+    . intercalate "\n"
+    $ "Found output files that something on disk is in the way of:"
+    : problems
+  where
+    inTheWay :: OsPath -> IO (Maybe String)
+    inTheWay path = do
+      fp <- P.decodeUtf path
+      isDir <- D.doesDirectoryExist path
+      filesAbove <- filterM D.doesFileExist $ parents path
+      case filesAbove of
+        _ | isDir -> pure . Just $ "  " <> fp <> ": is a directory"
+        file : _ -> do
+          fileFp <- P.decodeUtf file
+          pure . Just $ "  " <> fp <> ": " <> fileFp <> " is a file, not a directory"
+        [] -> pure Nothing
+    parents :: OsPath -> [OsPath]
+    parents path =
+      let parent = P.takeDirectory path
+       in if parent == path then [] else parent : parents parent
 
 tangle :: GlobalOpts -> TangleOpts -> Archive -> [(OsPath, Text)] -> IO ()
 tangle globalOpts tangleOpts archive blocks = do
@@ -864,6 +891,7 @@ lilacWeave globalOpts weaveOpts = do
         . intercalate "\n"
         $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
         : duplicates
+      dieForOutputPathsInTheWay [outPath | (_, outPath, _) <- pages] --
       forM_ pages $ \(_, outPath, html) ->
         writeIfChanged outPath html --
       copyFigureImages outDir archive --

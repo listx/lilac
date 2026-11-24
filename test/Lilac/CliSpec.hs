@@ -35,6 +35,7 @@ import System.Directory
     doesFileExist,
     executable,
     getPermissions,
+    removeDirectoryRecursive,
     setOwnerExecutable,
     setOwnerWritable,
     setPermissions,
@@ -214,6 +215,19 @@ spec = around withProject $ do
       runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
       readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
       doesFileExist (dir </> "hello.txt") `shouldReturn` False
+    it "fails for a directory at a tangle path before writing anything" $ \dir -> do
+      writeFooOrg dir $ helloBlock <> "\n#+header: :tangle sub/x.txt\n#+begin_src txt\nx\n#+end_src\n"
+      buildFoo dir
+      createDirectoryIfMissing True (dir </> "out" </> "sub" </> "x.txt")
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "Found output files that something on disk is in the way of:\n  out/sub/x.txt: is a directory\n"
+      doesFileExist (dir </> "out" </> "hello.txt") `shouldReturn` False
+      removeDirectoryRecursive (dir </> "out" </> "sub")
+      writeFileText (dir </> "out" </> "sub") ""
+      (_, output') <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
+      toString output' `shouldContain` "  out/sub/x.txt: out/sub is a file, not a directory"
+      doesFileExist (dir </> "out" </> "hello.txt") `shouldReturn` False
     it "writes into the current directory without --out-dir" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
@@ -339,6 +353,14 @@ spec = around withProject $ do
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "repo"]
       repo <- readFileBS (dir </> "repo" </> "foo.html")
       (decodeUtf8 repo :: String) `shouldContain` "href=\"https://example.com/repo/Makefile\""
+    it "fails for a directory at the path of a page before writing anything" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      createDirectoryIfMissing True (dir </> "out" </> "index.html")
+      (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "Found output files that something on disk is in the way of:\n  out/index.html: is a directory\n"
+      doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
     it "copies the images of figures into --out-dir" $ \dir -> do
       createDirectory (dir </> "img")
       writeFileText (dir </> "img" </> "a.svg") "<svg/>"
