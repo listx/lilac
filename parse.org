@@ -1631,7 +1631,7 @@ docMetaEntryParser = do
     T.dropWhileEnd (\c -> c == ' ' || c == '\t') -- (ref:f:docMetaEntryParser-trailing-spaces)
       <$> MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
   when (key == "property") $ failIfHeaderArgs valueOffset value -- (ref:f:docMetaEntryParser-header-args)
-  when (key `elem` ["title", "author", "date"]) $ case parseTitle value of -- (ref:f:docMetaEntryParser-title)
+  when (key `elem` ["title", "subtitle", "author", "date"]) $ case parseTitle value of -- (ref:f:docMetaEntryParser-title)
     Left (titleOffset, err) -> MP.setOffset (valueOffset + titleOffset) >> fail err
     Right _ -> pure ()
   when (key == "language" && not (isLanguageTag value)) $ do
@@ -1931,8 +1931,8 @@ in the [[id:01da95fe-ba23-4481-9833-428423392f5f::data:Object][data:Object]] for
 the ~<title>~ of the page, which can't have a link either. See
 [[ti:0002-doc-metadata-title-markup]] and [[ti:0002-doc-metadata-title-link]].
 
-Orgmode reads the ~#+author:~ and ~#+date:~ of a document as markup too, so we
-check them in the same way [[(f:docMetaEntryParser-title)]], and weave them with
+Orgmode reads the ~#+subtitle:~, ~#+author:~, and ~#+date:~ of a document as markup
+too, so we check them in the same way [[(f:docMetaEntryParser-title)]], and weave them with
 [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:titleProse][f:titleProse]] (see [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveDocMeta][f:weaveDocMeta]]). If we wove them as plain
 text, ~#+author: *A.* Thor~ would show its ~*~ signs, while the same markup in the
 title is bold. See [[t:0002-doc-metadata-author-markup]].
@@ -1946,8 +1946,9 @@ it "0002-doc-metadata-author-markup" $ do
   parse "#+date: <2026-11-24 Tue>" `shouldSatisfy` isRight
   parse "#+author: A /b c"
     `shouldSatisfy` either (T.isInfixOf "this \"/\" turns on a style that is not turned off again") (const False)
+  parse "#+subtitle: A ~b~ c" `shouldSatisfy` isRight
   parse "#+date: [[https://x.y][today]]"
-    `shouldSatisfy` either (T.isInfixOf "a title, an author, or a date can only have text and style markers") (const False)
+    `shouldSatisfy` either (T.isInfixOf "a title, a subtitle, an author, or a date can only have text and style markers") (const False)
 #+end_src
 
 The ~lang~ of the page comes from ~#+language:~ (see
@@ -1988,7 +1989,7 @@ parseTitle title =
       MP.eof
       when (any (not . isStyledText) prose.unProse) $ do
         MP.setOffset 0
-        fail "a title, an author, or a date can only have text and style markers, not links, citations, or math" -- (ref:f:parseTitle-styled-text)
+        fail "a title, a subtitle, an author, or a date can only have text and style markers, not links, citations, or math" -- (ref:f:parseTitle-styled-text)
       pure $ compressProse prose
     isStyledText = \case
       PTokenStyledText _ -> True
@@ -2032,7 +2033,7 @@ Hello.
 #+begin_src haskell
 shouldFailWithMessage
   "0002-doc-metadata-title-link"
-  "a title, an author, or a date can only have text and style markers, not links, citations, or math"
+  "a title, a subtitle, an author, or a date can only have text and style markers, not links, citations, or math"
   9
 #+end_src
 
@@ -2173,7 +2174,7 @@ docMetaParser = do
               ]
         )
   failIfRepeatedKey (\key -> "#+" <> key <> ":") -- (ref:f:docMetaParser-repeated)
-    $ filter ((`elem` ["title", "language", "cite_export", "author", "date"]) . fst . snd) metaKVsList
+    $ filter ((`elem` ["title", "subtitle", "language", "cite_export", "author", "date"]) . fst . snd) metaKVsList
   let (bibPathsText, remainingKVs) = collectValsFor "bibliography" $ map snd metaKVsList
       metaKVs = fromList remainingKVs
       bibPaths = map T.unpack bibPathsText
@@ -2220,14 +2221,15 @@ than once, for each file of works that the document cites. We leave the other
 keywords alone, because Lilac doesn't read them, and Orgmode adds up the lines
 of some of them, such as ~#+options:~. See [[ti:0002-doc-metadata-repeated-title]].
 
-The same goes for ~#+author:~ and ~#+date:~, which [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveDocMeta][f:weaveDocMeta]] weaves under the
-title. Otherwise a second one would replace the first without a word, while
-Orgmode joins them. See [[t:0002-doc-metadata-repeated-author]].
+The same goes for ~#+subtitle:~, ~#+author:~, and ~#+date:~, which
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveDocMeta][f:weaveDocMeta]] weaves under the title. Otherwise a second one would replace the
+first without a word, while Orgmode joins them. See
+[[t:0002-doc-metadata-repeated-author]].
 
 #+name: t:0002-doc-metadata-repeated-author
 #+begin_src haskell
 it "0002-doc-metadata-repeated-author" $ do
-  forM_ ["author", "date"] $ \key ->
+  forM_ ["subtitle", "author", "date"] $ \key ->
     L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+" <> key <> ": A", "#+" <> key <> ": B", "", "hello"])
       `shouldSatisfy` either (T.isInfixOf $ "#+" <> key <> ": is given more than once") (const False)
 #+end_src

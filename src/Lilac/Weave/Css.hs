@@ -855,6 +855,9 @@ defaultCss = do
   span # ".glossary-external-source" ? do
     fontSans
 
+  ".doc-meta-subtitle" & do
+    fontSize (em 1.25)
+    ev margin (rem 0.125)
   ".doc-meta-author" & do
     fontStyle italic
     ev margin (rem 0.125)

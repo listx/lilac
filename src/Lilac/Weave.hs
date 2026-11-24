@@ -543,6 +543,7 @@ weaveDocMeta m = do
         fromMaybe (plainProse "") --
           $ getDocTitle weaveConf weaveConf.originObjectPath
   h1_ [id_ "top"] $ weaveProse title --
+  f "subtitle" $ p_ [class_ "doc-meta-subtitle"]
   hr_ [class_ "title-underline"]
   f "author" $ p_ [class_ "doc-meta-author"]
   f "date" $ p_ [class_ "doc-meta-date"]

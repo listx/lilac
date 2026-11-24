@@ -1195,10 +1195,12 @@ sortFootnoteCells object =
 
 ** Document metadata
 
-[[f:weaveDocMeta]] weaves document metadata such as the title, author, and date.
-We weave the title with its markup [[(f:weaveDocMeta-title)]] (see [[f:titleProse]]),
-and also the author and the date [[(f:weaveDocMeta-author-date)]], which
-[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]] checks in the same way.
+[[f:weaveDocMeta]] weaves document metadata such as the title, subtitle, author,
+and date. We weave the title with its markup [[(f:weaveDocMeta-title)]] (see
+[[f:titleProse]]), and so are the subtitle, the author, and the date
+[[(f:weaveDocMeta-author-date)]]. [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]] checks those in the same
+way. The subtitle goes right under the title, as in Orgmode, which exports it in
+the header of the page with the title. See [[t:0300-weave-subtitle]].
 
 #+name: f:weaveDocMeta
 #+begin_src haskell
@@ -1209,6 +1211,7 @@ weaveDocMeta m = do
         fromMaybe (plainProse "") -- (ref:f:weaveDocMeta-getDocTitle)
           $ getDocTitle weaveConf weaveConf.originObjectPath
   h1_ [id_ "top"] $ weaveProse title -- (ref:f:weaveDocMeta-title)
+  f "subtitle" $ p_ [class_ "doc-meta-subtitle"]
   hr_ [class_ "title-underline"]
   f "author" $ p_ [class_ "doc-meta-author"]
   f "date" $ p_ [class_ "doc-meta-date"]
@@ -1216,6 +1219,23 @@ weaveDocMeta m = do
     f k element = case lookup k m of
       Nothing -> pure ()
       Just x -> element . weaveProse $ titleProse x -- (ref:f:weaveDocMeta-author-date)
+#+end_src
+
+#+name: ti:0300-weave-subtitle
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-subtitle
+#+begin_src org
+,#+title: Title
+,#+subtitle: The ~x~ tool
+
+Text.
+#+end_src
+
+#+name: t:0300-weave-subtitle
+#+begin_src haskell
+weaveExpect
+  "0300-weave-subtitle"
+  [ "<h1 id=\"top\">Title</h1><p class=\"doc-meta-subtitle\">The <span class=\"code\">x</span> tool</p><hr class=\"title-underline\">"
+  ]
 #+end_src
 
 The title of a document can have markup, as in ~#+title: The \~lilac\~ tool~, as in
@@ -1276,11 +1296,14 @@ hr ? do
   borderBottom (px 1) solid colorCodeBorder
 #+end_src
 
-The document author and date also get some styling to set it apart from other
-text in [[css:Document metadata]].
+The document subtitle, author, and date also get some styling to set them apart
+from other text in [[css:Document metadata]].
 
 #+name: css:Document metadata
 #+begin_src haskell
+".doc-meta-subtitle" & do
+  fontSize (em 1.25)
+  ev margin (rem 0.125)
 ".doc-meta-author" & do
   fontStyle italic
   ev margin (rem 0.125)
@@ -9611,6 +9634,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-footnotes-in-names>>
 <<t:0300-weave-toc-ids>>
 <<t:0300-weave-heading-links>>
+<<t:0300-weave-subtitle>>
 <<t:0300-weave-tangled-hidden-index>>
 <<t:0305-gtoc-ancestor>>
 <<t:0305-gtoc-no-root-index>>

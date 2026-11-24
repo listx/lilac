@@ -362,6 +362,11 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-subtitle"
+    [ "<h1 id=\"top\">Title</h1><p class=\"doc-meta-subtitle\">The <span class=\"code\">x</span> tool</p><hr class=\"title-underline\">"
+    ]
+
+  weaveExpect
     "0300-weave-tangled-hidden-index"
     [ "<li><span class=\"verbatim\">files.txt</span></li><li><a href=\"#b-x\" class=\"verbatim\">x.txt</a></li>"
     ]

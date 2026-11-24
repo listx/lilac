@@ -506,7 +506,7 @@ docMetaEntryParser = do
     T.dropWhileEnd (\c -> c == ' ' || c == '\t') --
       <$> MP.takeWhile1P (Just "(doc meta) value letter") (\c -> c /= '\n')
   when (key == "property") $ failIfHeaderArgs valueOffset value --
-  when (key `elem` ["title", "author", "date"]) $ case parseTitle value of --
+  when (key `elem` ["title", "subtitle", "author", "date"]) $ case parseTitle value of --
     Left (titleOffset, err) -> MP.setOffset (valueOffset + titleOffset) >> fail err
     Right _ -> pure ()
   when (key == "language" && not (isLanguageTag value)) $ do
@@ -579,7 +579,7 @@ parseTitle title =
       MP.eof
       when (any (not . isStyledText) prose.unProse) $ do
         MP.setOffset 0
-        fail "a title, an author, or a date can only have text and style markers, not links, citations, or math" --
+        fail "a title, a subtitle, an author, or a date can only have text and style markers, not links, citations, or math" --
       pure $ compressProse prose
     isStyledText = \case
       PTokenStyledText _ -> True
@@ -652,7 +652,7 @@ docMetaParser = do
               ]
         )
   failIfRepeatedKey (\key -> "#+" <> key <> ":") --
-    $ filter ((`elem` ["title", "language", "cite_export", "author", "date"]) . fst . snd) metaKVsList
+    $ filter ((`elem` ["title", "subtitle", "language", "cite_export", "author", "date"]) . fst . snd) metaKVsList
   let (bibPathsText, remainingKVs) = collectValsFor "bibliography" $ map snd metaKVsList
       metaKVs = fromList remainingKVs
       bibPaths = map T.unpack bibPathsText

@@ -339,7 +339,7 @@ spec = do
     37
 
   it "0002-doc-metadata-repeated-author" $ do
-    forM_ ["author", "date"] $ \key ->
+    forM_ ["subtitle", "author", "date"] $ \key ->
       L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+" <> key <> ": A", "#+" <> key <> ": B", "", "hello"])
         `shouldSatisfy` either (T.isInfixOf $ "#+" <> key <> ": is given more than once") (const False)
 
@@ -385,7 +385,7 @@ spec = do
 
   shouldFailWithMessage
     "0002-doc-metadata-title-link"
-    "a title, an author, or a date can only have text and style markers, not links, citations, or math"
+    "a title, a subtitle, an author, or a date can only have text and style markers, not links, citations, or math"
     9
 
   shouldFailWithMessage
@@ -400,8 +400,9 @@ spec = do
     parse "#+date: <2026-11-24 Tue>" `shouldSatisfy` isRight
     parse "#+author: A /b c"
       `shouldSatisfy` either (T.isInfixOf "this \"/\" turns on a style that is not turned off again") (const False)
+    parse "#+subtitle: A ~b~ c" `shouldSatisfy` isRight
     parse "#+date: [[https://x.y][today]]"
-      `shouldSatisfy` either (T.isInfixOf "a title, an author, or a date can only have text and style markers") (const False)
+      `shouldSatisfy` either (T.isInfixOf "a title, a subtitle, an author, or a date can only have text and style markers") (const False)
 
   it "0002-doc-metadata-language" $ do
     let parse :: Text -> Either Text OrgDoc
