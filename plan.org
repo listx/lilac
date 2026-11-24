@@ -379,9 +379,11 @@ sixty-second audit, of the hints of broken links, came next. Its findings are
 under [[id:97677397-1c5a-4bc7-a4dd-e5d2af91313e][Audit of the hints of broken links]]. A sixty-third audit, of what later
 changes left untrue, came next. Its findings are under
 [[id:c949f41c-e791-4209-9295-6a2bcf6e3d0b][Audit of what later changes left untrue]]. A sixty-fourth audit, of the order of
-lists and of repeated names, came last. Its findings are under
-[[id:7f5502a1-7f23-4a55-9ff7-2e50a3ea223d][Audit of the order of lists and of repeated names]], at the end of this
-section.
+lists and of repeated names, came next. Its findings are under
+[[id:7f5502a1-7f23-4a55-9ff7-2e50a3ea223d][Audit of the order of lists and of repeated names]]. A sixty-fifth audit, of the
+starter project again and of the names of languages, came last. Its findings
+are under [[id:800f9921-207f-42dc-969c-485ecfb75695][Audit of the starter project again, and of the names of languages]],
+at the end of this section.
 
 ** Wrong output
 
@@ -3718,3 +3720,46 @@ document, compiles. Only ~lilac archive~ fails for it, with
 ~Found duplicate OIDs:~ and the path of the object twice, but no line. A name, a line label, a
 tangle path, or a footnote that a document gives twice fails to compile, and the
 error points at it.
+
+** Audit of the starter project again, and of the names of languages
+:PROPERTIES:
+:ID:       800f9921-207f-42dc-969c-485ecfb75695
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (526 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It ran ~lilac init~ in a new Git repository and followed the prose of the
+~index.org~ that it writes to add documents and a directory, gave ~Lilac.toml~
+values of the wrong kind, checked every link with an anchor in Lilac's own site,
+gave a document a glossary term and a line label twice, and wove blocks in the
+languages that Orgmode knows. Much of it already holds:
+
+  - The starter builds and lints, and the added documents are in the site
+    contents.
+
+  - The error for each wrong setting names it.
+
+  - The only links that lead nowhere are on the pages of renamed documents (see
+    the [[id:b27d3e53-ada2-4f9e-9f38-18e9252b8229][Backlog]]).
+
+  - We leave the escaping commas of an Org block out of the page.
+
+We reproduced every item below with a ~lilac~ built from the commit that fixed
+the last of the items above.
+
+*** TODO weave: highlight blocks in Orgmode's ~shell~, ~sqlite~, and ~screen~
+
+Orgmode edits a ~shell~ block as a shell script, a ~sqlite~ block as SQL, and a
+~screen~ block as a shell script (see ~org-src-lang-modes~). Lilac highlights
+~sh~, ~bash~, and ~sql~ blocks. It also maps Orgmode's ~emacs-lisp~ and ~elisp~ to
+a syntax that Skylighting knows (see [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:colorizeText][f:colorizeText]]). But it weaves these
+three as plain text.
+
+*** TODO doc: say that a source block needs a language
+
+Orgmode reads ~#+begin_src~ without a language as a source block, and exports it.
+Lilac fails for it with ~block type src requires a language specifier~, but the
+[[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't list this among the differences from Orgmode.
