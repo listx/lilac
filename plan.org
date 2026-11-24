@@ -3462,3 +3462,43 @@ extension of an image as an image, and exports any other as a link.
 We drop the description of the link of a figure, as in
 ~[[file:x.svg][An image]]~, without a word. Orgmode doesn't show a link with a
 description as an image, but as a link with the description as its text.
+
+** Audit of the kinds of links and of the woven site
+:PROPERTIES:
+:ID:       5f1ad605-7ae7-4208-b26d-53f2b895a2ff
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (523 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It tried each type of link that Orgmode knows, in brackets, in angle brackets,
+and as plain text, put lines in paragraphs that Orgmode reads as the start of
+something else, listed documents in ~index~ blocks in odd ways, wove figures of
+documents in subdirectories, and checked the pages of Lilac's own site for
+markup left as text, for links to anchors that are not there, and for repeated
+~id~ values. Much of it already holds:
+
+  - A link type that Lilac doesn't support fails with an error that names it.
+
+  - Each odd ~index~ entry fails with an error that says why.
+
+  - We copy the images of figures next to their pages.
+
+  - The site has no leftover markup and no repeated ~id~ values.
+
+The only links that lead nowhere are on the pages of documents that we renamed,
+which the [[id:b27d3e53-ada2-4f9e-9f38-18e9252b8229][Backlog]] already has. We reproduced every item below with a ~lilac~
+built from the commit that fixed the last of the items above.
+
+*** TODO parse: read a raw ~mailto:~ link
+
+Orgmode reads ~mailto:a@b.c~ in prose as a link, and so does Lilac in brackets
+and in angle brackets. But a raw link needs a ~://~, so Lilac weaves this one as
+text.
+
+*** TODO doc: say that raw ~file:~ and ~id:~ links are woven as text
+
+Orgmode also reads ~file:notes.txt~ and ~id:UUID~ in prose as links. Lilac weaves
+them as text, and the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so.
