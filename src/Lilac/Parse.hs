@@ -2504,6 +2504,9 @@ lineLabelParser :: OrgParser LinkTarget
 lineLabelParser = do
   _ <- string "(ref:"
   o <- MP.getOffset
+  _ <-
+    MP.notFollowedBy (char ')') --
+      <|> fail "a line label needs a name, as in \"(ref:name)\"; for a block with \"(ref:)\" in its text, turn off its line labels with \"#+header: :line-label off\""
   lineLabel <- do
     let disallowedChars = "()[]<>" :: [Char]
         ending = ">>" :: [Char]

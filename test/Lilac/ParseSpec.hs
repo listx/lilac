@@ -1284,6 +1284,10 @@ spec = do
       ]
       []
 
+  it "0006-line-label-empty" $ do
+    L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+begin_src txt", "a (ref:)", "#+end_src"])
+      `shouldSatisfy` either (T.isInfixOf "a line label needs a name") (const False)
+
   it "0006-links-file-absolute" $ do
     forM_ ["[[file:/etc/hostname]]", "[[file:~/notes.txt][notes]]"] $ \link ->
       L.parseOrgDoc (nilOidOrgDocPrefix <> "See " <> link <> ".\n")

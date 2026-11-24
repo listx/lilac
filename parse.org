@@ -6769,6 +6769,9 @@ lineLabelParser :: OrgParser LinkTarget
 lineLabelParser = do
   _ <- string "(ref:"
   o <- MP.getOffset
+  _ <-
+    MP.notFollowedBy (char ')') -- (ref:f:lineLabelParser-empty)
+      <|> fail "a line label needs a name, as in \"(ref:name)\"; for a block with \"(ref:)\" in its text, turn off its line labels with \"#+header: :line-label off\""
   lineLabel <- do
     let disallowedChars = "()[]<>" :: [Char]
         ending = ">>" :: [Char]
@@ -6787,6 +6790,22 @@ lineLabelParser = do
 
 This uses [[f:compressedTextParser]] to let the user refer to line labels more
 freely, without having to be exact about whitespace.
+
+Lilac reads line labels in more places than Orgmode does. Orgmode only reads a
+label at the end of a line, and only with letters, digits, ~-~, ~_~, and spaces in
+its name. Lilac's own documents use labels such as ~(ref:f:foo)~ everywhere, and
+the ~:~ in it makes it text in Orgmode. Lilac reads a label anywhere in a line,
+with any characters in its name but those of ~disallowedChars~. A label without a
+name, ~(ref:)~, would fail with ~unexpected ')'~, so we say what is wrong
+[[(f:lineLabelParser-empty)]]. See [[t:0006-line-label-empty]].
+
+#+name: t:0006-line-label-empty
+#+header: :line-label off
+#+begin_src haskell
+it "0006-line-label-empty" $ do
+  L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+begin_src txt", "a (ref:)", "#+end_src"])
+    `shouldSatisfy` either (T.isInfixOf "a line label needs a name") (const False)
+#+end_src
 
 The line labels must be unique inside a document; otherwise you'll run into a
 parse error, per [[f:assertUniqueLineLabel]]. [[f:assertUniqueLineLabel]] is virtually
@@ -20651,6 +20670,7 @@ Below are all of the individual test cases.
 <<t:0005-styled-strings-code-heading>>
 <<t:0005-styled-strings-code-lines>>
 <<t:0006-links-inside-parentheses>>
+<<t:0006-line-label-empty>>
 <<t:0006-links-file-absolute>>
 <<t:0006-links-file-search-option>>
 <<t:0006-links-nonlink>>
