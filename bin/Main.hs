@@ -835,24 +835,36 @@ lilacWeave globalOpts weaveOpts = do
   when (isNothing weaveOpts.input && not (weaveOpts.writeCss || weaveOpts.writeJs)) --
     $ die "Nothing to do: give an archive, --write-css, or --write-js."
   dieUnlessDirectory "weave" weaveOpts.outDir --
-  when weaveOpts.writeCss writeCssFile
-  when weaveOpts.writeJs writeJsFile
-  forM_ weaveOpts.input $ \inputPath -> do
-    projectConf <- readProjectConf globalOpts.projectConf --
-    weaveArchiveFile projectConf weaveOpts.outDir inputPath
+  cssPath <- do
+    cssDir <- P.encodeUtf "css"
+    css <- P.encodeUtf "default.css" --
+    pure $ P.joinPath [weaveOpts.outDir, cssDir, css]
+  jsPath <- do
+    jsDir <- P.encodeUtf "js"
+    js <- P.encodeUtf "lilac.js"
+    pure $ P.joinPath [weaveOpts.outDir, jsDir, js]
+  let assets =
+        [(cssPath, LWC.genCss) | weaveOpts.writeCss]
+          <> [(jsPath, lilacJs) | weaveOpts.writeJs]
+  (pages, images) <-
+    fromMaybe ([], [])
+      <$> mapM
+        ( \inputPath -> do
+            projectConf <- readProjectConf globalOpts.projectConf --
+            weaveArchiveFile projectConf weaveOpts.outDir inputPath
+        )
+        weaveOpts.input
+  dieForOutputPathsInTheWay --
+    $ [path | (path, _) <- assets]
+    <> [outPath | (_, outPath, _) <- pages]
+    <> [destPath | (_, destPath) <- images]
+  mapM_ (uncurry writeIfChanged) assets --
+  forM_ pages $ \(_, outPath, html) ->
+    writeIfChanged outPath html --
+  copyFigureImages images --
+  when (globalOpts.verbose && not (isNothing weaveOpts.input))
+    $ putStrLn "Finished weaving."
   where
-    writeCssFile = do
-      cssPath <- do
-        cssDir <- P.encodeUtf "css"
-        css <- P.encodeUtf "default.css" --
-        pure $ P.joinPath [weaveOpts.outDir, cssDir, css]
-      writeIfChanged cssPath LWC.genCss --
-    writeJsFile = do
-      jsPath <- do
-        jsDir <- P.encodeUtf "js"
-        js <- P.encodeUtf "lilac.js"
-        pure $ P.joinPath [weaveOpts.outDir, jsDir, js]
-      writeIfChanged jsPath lilacJs
     writeIfChanged path content = do
       existing <- LU.readFileRobustly path
       when (existing /= content) $ LU.writeFileRobustly path content
@@ -891,18 +903,23 @@ lilacWeave globalOpts weaveOpts = do
         . intercalate "\n"
         $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
         : duplicates
-      dieForOutputPathsInTheWay [outPath | (_, outPath, _) <- pages] --
-      forM_ pages $ \(_, outPath, html) ->
-        writeIfChanged outPath html --
-      copyFigureImages outDir archive --
-      when globalOpts.verbose $ putStrLn "Finished weaving."
+      images <- figureImageCopies outDir archive
+      pure (pages, images)
 
-copyFigureImages :: OsPath -> Archive -> IO ()
-copyFigureImages outDir archive =
-  forM_ (M.toList archive.objects) $ \(objPath, obj) ->
-    forM_ (LW.figureImages objPath obj) $ \(source, sitePath) ->
-      if isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."]
-        then
+figureImageCopies :: OsPath -> Archive -> IO [(OsPath, OsPath)]
+figureImageCopies outDir archive =
+  ordNub
+    . catMaybes
+    <$> mapM
+      copyOf
+      [ (objPath, image)
+      | (objPath, obj) <- M.toList archive.objects,
+        image <- LW.figureImages objPath obj
+      ]
+  where
+    copyOf :: (GPath, (FilePath, FilePath)) -> IO (Maybe (OsPath, OsPath))
+    copyOf (objPath, (source, sitePath))
+      | isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."] = do
           T.hPutStrLn stderr --
             . T.pack
             $ "warning: "
@@ -910,12 +927,18 @@ copyFigureImages outDir archive =
             <> ": the image "
             <> show source
             <> " of a figure is outside of the current directory, so it can't be copied into --out-dir"
-        else do
+          pure Nothing
+      | otherwise = do
           sourcePath <- P.encodeUtf source
           destPath <- P.combine outDir <$> P.encodeUtf sitePath
-          same <-
-            (==) <$> D.canonicalizePath sourcePath <*> D.canonicalizePath destPath
-          unless same $ LU.copyFileIfChanged sourcePath destPath --
+          pure $ Just (sourcePath, destPath)
+
+copyFigureImages :: [(OsPath, OsPath)] -> IO ()
+copyFigureImages images =
+  forM_ images $ \(sourcePath, destPath) -> do
+    same <-
+      (==) <$> D.canonicalizePath sourcePath <*> D.canonicalizePath destPath
+    unless same $ LU.copyFileIfChanged sourcePath destPath --
 
 weavePage ::
   ProjectConf ->

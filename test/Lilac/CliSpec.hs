@@ -361,6 +361,17 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "Found output files that something on disk is in the way of:\n  out/index.html: is a directory\n"
       doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
+    it "fails for a directory at the path of an image before writing anything" $ \dir -> do
+      createDirectory (dir </> "img")
+      writeFileText (dir </> "img" </> "a.svg") "<svg/>"
+      writeFooOrg dir "#+caption: A.\n#+type: figure\n[[file:img/a.svg]]\n"
+      buildFoo dir
+      createDirectoryIfMissing True (dir </> "out" </> "img" </> "a.svg")
+      (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "  out/img/a.svg: is a directory\n"
+      doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
+      doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
     it "copies the images of figures into --out-dir" $ \dir -> do
       createDirectory (dir </> "img")
       writeFileText (dir </> "img" </> "a.svg") "<svg/>"

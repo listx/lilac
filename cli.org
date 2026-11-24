@@ -286,6 +286,7 @@ import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
 <<f:tangle>>
 <<f:makeExecutable>>
 <<f:lilacWeave>>
+<<f:figureImageCopies>>
 <<f:copyFigureImages>>
 <<f:weavePage>>
 <<f:lilacJs>>
@@ -1301,8 +1302,14 @@ list of the files that it wrote.
 
 So [[f:lilacTangle]] looks for such things with [[f:dieForOutputPathsInTheWay]] as
 soon as it knows every path that it will write [[(f:lilacTangle-in-the-way)]].
-[[f:lilacWeave]] does the same once it has checked its pages
-[[(f:lilacWeave-in-the-way)]]. Both fail for all of them before writing anything.
+[[f:lilacWeave]] does the same once it knows the paths of its CSS and JavaScript
+files, its pages, and the images of its figures [[(f:lilacWeave-in-the-way)]].
+Both fail for all of them before writing anything. This is why [[f:lilacWeave]]
+works out all of these paths before it writes any file. If it wrote the CSS and
+JavaScript files before it wove the pages, a page that can't be written would
+still leave them behind. If it only checked the pages, we would only find a
+directory at the path of an image after we wrote every page.
+
 We list the parents of a path from the nearest one up, so we name the nearest
 file among them. A write can still fail for other reasons, such as a full disk.
 But those are not about the project, and we can't check them beforehand. See
@@ -1840,24 +1847,36 @@ lilacWeave globalOpts weaveOpts = do
   when (isNothing weaveOpts.input && not (weaveOpts.writeCss || weaveOpts.writeJs)) -- (ref:f:lilacWeave-nothing-to-do)
     $ die "Nothing to do: give an archive, --write-css, or --write-js."
   dieUnlessDirectory "weave" weaveOpts.outDir -- (ref:f:lilacWeave-dieUnlessDirectory)
-  when weaveOpts.writeCss writeCssFile
-  when weaveOpts.writeJs writeJsFile
-  forM_ weaveOpts.input $ \inputPath -> do
-    projectConf <- readProjectConf globalOpts.projectConf -- (ref:f:lilacWeave-read-conf)
-    weaveArchiveFile projectConf weaveOpts.outDir inputPath
+  cssPath <- do
+    cssDir <- P.encodeUtf "css"
+    css <- P.encodeUtf "default.css" -- (ref:f:lilacWeave-write-css)
+    pure $ P.joinPath [weaveOpts.outDir, cssDir, css]
+  jsPath <- do
+    jsDir <- P.encodeUtf "js"
+    js <- P.encodeUtf "lilac.js"
+    pure $ P.joinPath [weaveOpts.outDir, jsDir, js]
+  let assets =
+        [(cssPath, LWC.genCss) | weaveOpts.writeCss]
+          <> [(jsPath, lilacJs) | weaveOpts.writeJs]
+  (pages, images) <-
+    fromMaybe ([], [])
+      <$> mapM
+        ( \inputPath -> do
+            projectConf <- readProjectConf globalOpts.projectConf -- (ref:f:lilacWeave-read-conf)
+            weaveArchiveFile projectConf weaveOpts.outDir inputPath
+        )
+        weaveOpts.input
+  dieForOutputPathsInTheWay -- (ref:f:lilacWeave-in-the-way)
+    $ [path | (path, _) <- assets]
+    <> [outPath | (_, outPath, _) <- pages]
+    <> [destPath | (_, destPath) <- images]
+  mapM_ (uncurry writeIfChanged) assets -- (ref:f:lilacWeave-write-css-if-changed)
+  forM_ pages $ \(_, outPath, html) ->
+    writeIfChanged outPath html -- (ref:f:lilacWeave-write-if-changed)
+  copyFigureImages images -- (ref:f:lilacWeave-copyFigureImages)
+  when (globalOpts.verbose && not (isNothing weaveOpts.input))
+    $ putStrLn "Finished weaving."
   where
-    writeCssFile = do
-      cssPath <- do
-        cssDir <- P.encodeUtf "css"
-        css <- P.encodeUtf "default.css" -- (ref:f:lilacWeave-write-css)
-        pure $ P.joinPath [weaveOpts.outDir, cssDir, css]
-      writeIfChanged cssPath LWC.genCss -- (ref:f:lilacWeave-write-css-if-changed)
-    writeJsFile = do
-      jsPath <- do
-        jsDir <- P.encodeUtf "js"
-        js <- P.encodeUtf "lilac.js"
-        pure $ P.joinPath [weaveOpts.outDir, jsDir, js]
-      writeIfChanged jsPath lilacJs
     writeIfChanged path content = do
       existing <- LU.readFileRobustly path
       when (existing /= content) $ LU.writeFileRobustly path content
@@ -1896,11 +1915,8 @@ lilacWeave globalOpts weaveOpts = do
         . intercalate "\n"
         $ "Found HTML ids used by more than one element (this is a bug in Lilac):"
         : duplicates
-      dieForOutputPathsInTheWay [outPath | (_, outPath, _) <- pages] -- (ref:f:lilacWeave-in-the-way)
-      forM_ pages $ \(_, outPath, html) ->
-        writeIfChanged outPath html -- (ref:f:lilacWeave-write-if-changed)
-      copyFigureImages outDir archive -- (ref:f:lilacWeave-copyFigureImages)
-      when globalOpts.verbose $ putStrLn "Finished weaving."
+      images <- figureImageCopies outDir archive
+      pure (pages, images)
 #+end_src
 
 [[f:weavePage]] weaves one object into the HTML of its page, and returns the page
@@ -1921,23 +1937,35 @@ they hadn't.
 
 After the pages, [[f:lilacWeave]] copies the images of figures into ~--out-dir~
 [[(f:lilacWeave-copyFigureImages)]], because a page only shows an image that is
-next to it in the site. [[f:copyFigureImages]] gets the images of each page from
-[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:figureImages][f:figureImages]], which says where the browser looks for them. Sometimes the
-browser would look for an image above ~--out-dir~, because the figure points
-above the directory where ~lilac archive~ ran. We can't put the image there, so
-we only warn about it [[(f:copyFigureImages-outside)]]. If ~--out-dir~ is the
-project itself, the image is already in its place, and we leave it alone
-[[(f:copyFigureImages-same)]]. As with pages, we only write an image if it changed
-(see [[f:copyFileIfChanged]]).
+next to it in the site. [[f:figureImageCopies]] works out where each image goes
+before we write anything, so that [[f:dieForOutputPathsInTheWay]] can check those
+paths too. [[f:copyFigureImages]] then copies them. [[f:figureImageCopies]] gets
+the images of each page from
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:figureImages][f:figureImages]], which says where the browser looks for them.
 
-#+name: f:copyFigureImages
+We copy an image that two figures show once. The browser may look for an image
+above ~--out-dir~, because the figure points above the directory where
+~lilac archive~ ran. We can't put the image there, so we only warn about it
+[[(f:copyFigureImages-outside)]]. If ~--out-dir~ is the project itself, the image is
+already in its place, and we leave it alone [[(f:copyFigureImages-same)]]. As for
+pages, we only write an image if it changed (see [[f:copyFileIfChanged]]).
+
+#+name: f:figureImageCopies
 #+begin_src haskell
-copyFigureImages :: OsPath -> Archive -> IO ()
-copyFigureImages outDir archive =
-  forM_ (M.toList archive.objects) $ \(objPath, obj) ->
-    forM_ (LW.figureImages objPath obj) $ \(source, sitePath) ->
-      if isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."]
-        then
+figureImageCopies :: OsPath -> Archive -> IO [(OsPath, OsPath)]
+figureImageCopies outDir archive =
+  ordNub
+    . catMaybes
+    <$> mapM
+      copyOf
+      [ (objPath, image)
+      | (objPath, obj) <- M.toList archive.objects,
+        image <- LW.figureImages objPath obj
+      ]
+  where
+    copyOf :: (GPath, (FilePath, FilePath)) -> IO (Maybe (OsPath, OsPath))
+    copyOf (objPath, (source, sitePath))
+      | isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."] = do
           T.hPutStrLn stderr -- (ref:f:copyFigureImages-outside)
             . T.pack
             $ "warning: "
@@ -1945,12 +1973,21 @@ copyFigureImages outDir archive =
             <> ": the image "
             <> show source
             <> " of a figure is outside of the current directory, so it can't be copied into --out-dir"
-        else do
+          pure Nothing
+      | otherwise = do
           sourcePath <- P.encodeUtf source
           destPath <- P.combine outDir <$> P.encodeUtf sitePath
-          same <-
-            (==) <$> D.canonicalizePath sourcePath <*> D.canonicalizePath destPath
-          unless same $ LU.copyFileIfChanged sourcePath destPath -- (ref:f:copyFigureImages-same)
+          pure $ Just (sourcePath, destPath)
+#+end_src
+
+#+name: f:copyFigureImages
+#+begin_src haskell
+copyFigureImages :: [(OsPath, OsPath)] -> IO ()
+copyFigureImages images =
+  forM_ images $ \(sourcePath, destPath) -> do
+    same <-
+      (==) <$> D.canonicalizePath sourcePath <*> D.canonicalizePath destPath
+    unless same $ LU.copyFileIfChanged sourcePath destPath -- (ref:f:copyFigureImages-same)
 #+end_src
 
 [[f:lilacWeave]] also checks whether there is a ~favicon.png~ in ~--out-dir~
@@ -3929,6 +3966,17 @@ describe "lilac weave" $ do
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "Found output files that something on disk is in the way of:\n  out/index.html: is a directory\n"
     doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
+  it "fails for a directory at the path of an image before writing anything" $ \dir -> do
+    createDirectory (dir </> "img")
+    writeFileText (dir </> "img" </> "a.svg") "<svg/>"
+    writeFooOrg dir "#+caption: A.\n#+type: figure\n[[file:img/a.svg]]\n"
+    buildFoo dir
+    createDirectoryIfMissing True (dir </> "out" </> "img" </> "a.svg")
+    (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "  out/img/a.svg: is a directory\n"
+    doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
+    doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
   it "copies the images of figures into --out-dir" $ \dir -> do
     createDirectory (dir </> "img")
     writeFileText (dir </> "img" </> "a.svg") "<svg/>"
