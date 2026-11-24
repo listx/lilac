@@ -375,8 +375,10 @@ findings are under [[id:5f1ad605-7ae7-4208-b26d-53f2b895a2ff][Audit of the kinds
 sixty-first audit, of raw links in other places, of citation files, and of the
 frontend, came next. Its findings are under
 [[id:5f318c6b-d3e2-4a3a-a52b-01f23bc5aa9c][Audit of raw links in other places, of citation files, and of the frontend]]. A
-sixty-second audit, of the hints of broken links, came last. Its findings are
-under [[id:97677397-1c5a-4bc7-a4dd-e5d2af91313e][Audit of the hints of broken links]], at the end of this section.
+sixty-second audit, of the hints of broken links, came next. Its findings are
+under [[id:97677397-1c5a-4bc7-a4dd-e5d2af91313e][Audit of the hints of broken links]]. A sixty-third audit, of what later
+changes left untrue, came last. Its findings are under
+[[id:c949f41c-e791-4209-9295-6a2bcf6e3d0b][Audit of what later changes left untrue]], at the end of this section.
 
 ** Wrong output
 
@@ -3611,3 +3613,54 @@ Also, the prose of ~repoFilePrefix~ in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8
 The introduction of [[id:a78b03ba-2cf7-43eb-b7e0-00b2c3fafe80][Audit]] lists each audit, but stops at the fifty-seventh,
 and says that it is described "at the end of this section". Four audits came
 after it.
+
+** Audit of what later changes left untrue
+:PROPERTIES:
+:ID:       c949f41c-e791-4209-9295-6a2bcf6e3d0b
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (523 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It checked the prose, the manual, and the draft notes of v0.4.0.0 against two
+recent changes that undid earlier ones. The first made ~lilac archive~ read
+nothing but the objects, and the second made ~lilac tangle~, ~lilac weave~, and
+~lilac lint~ take only one archive. The audit also gave ~lilac archive~ the same
+object under two spellings, looked up names with spaces in a row in other
+documents, and wove links to the line labels of other documents. Much of it
+already holds. We read the object once, find the names, and link to the lines,
+which get their backlinks. We reproduced every item below with a ~lilac~ built
+from the commit that fixed the last of the items above.
+
+*** TODO release notes: correct the entries about what ~lilac archive~ reads
+
+The notes of v0.4.0.0 are not released yet, and some of their entries describe
+what the change that makes ~lilac archive~ read nothing but the objects undid.
+They say three things that are no longer true:
+
+  - ~lilac archive~ fails for citations without a style or with an unknown key.
+
+  - It reads the project configuration.
+
+  - We rebuild the archive when ~Lilac.toml~, the bibliography, or the CSL style
+    changes.
+
+But ~lilac archive~ reads nothing but the objects, ~lilac weave~ makes those
+checks, and ~weave~ depends on the files of citations.
+
+*** TODO doc: give the reason why the project configuration is not in the archive
+
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:ProjectConf][data:ProjectConf]] says that the project configuration isn't part of the archive
+because "a single project could be used for multiple archive files" in the
+future. But a project has one archive, which ~lilac tangle~, ~lilac weave~, and
+~lilac lint~ each take. We leave the configuration out so that the archive only
+depends on its objects, as [[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside the documents]] says.
+
+*** TODO doc: say what else ~--root-relative-prefix~ goes in front of
+
+The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] says that ~--root-relative-prefix~ is for pulling CSS and JS
+from a subdirectory. But it also goes in front of the links between pages and
+of the favicon, as its help text says. It also doesn't go into the ~injection~
+of ~htmlHead~, whose paths need it too. An example is the ~/vendor/~ of
+~lilac init --only-local-imports~.
