@@ -353,8 +353,10 @@ come between the keywords of a cell and the cell, came next. Its findings are
 under [[id:e8b1f8cd-bce5-4bd1-9c54-9c1e69164deb][Audit of the lines below keywords]]. A fifty-first audit, of the lines of
 paragraphs and lists, came next. Its findings are under
 [[id:61d3d830-1f5e-4b41-9a29-cef63ae73921][Audit of the lines of paragraphs and lists]]. A fifty-second audit, of the fixes of
-the audit above and of lines with only spaces in them, came last. Its findings
-are under [[id:e10a4828-a655-4a34-b4a0-01f63bb62011][Audit of lines with only spaces]], at the end of this section.
+the audit above and of lines with only spaces in them, came next. Its findings
+are under [[id:e10a4828-a655-4a34-b4a0-01f63bb62011][Audit of lines with only spaces]]. A fifty-third audit, of the lines that
+print the bibliography, of the settings of ~Lilac.toml~, and of line labels, came
+last. Its findings are under [[id:834e0445-57d9-417e-91bc-5243ae96d4b1][Audit of line labels]], at the end of this section.
 
 ** Wrong output
 
@@ -3184,13 +3186,34 @@ commit that fixed the last of the items above.
 Orgmode reads a line with only spaces or tabs in it as an empty line. In Lilac,
 such a line fails in several ways:
 
-  - After a table or a heading, it fails with ~invalid indentation~.
+** Audit of line labels
+:PROPERTIES:
+:ID:       834e0445-57d9-417e-91bc-5243ae96d4b1
+:END:
 
-  - In a paragraph, it fails with ~unexpected space~.
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (509 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
 
-  - In a list item, it fails with ~unexpected newline~.
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It gave ~#+print_bibliography:~ options, a name, and a twin, linked with
+descriptions that have links and footnotes in them, wove with the settings of
+~Lilac.toml~ that can be empty, highlighted blocks with the names of their
+languages in other cases, and put line labels in the middle of a line, with
+other characters, and without a name. Much of it already holds. Each of these
+lines of the bibliography fails with an error that says why. A link in the
+description of a link ends that description at its ~]]~, as in Orgmode. We read
+the names of languages in any case. We reproduced every item below with a
+~lilac~ built from the commit that fixed the last of the items above.
 
-  - After a block, with a tab in it, it fails with
-    ~prose cannot have a tab in it~.
+*** TODO parse: say that a line label needs a name
 
-None of these say what is wrong with the line.
+~(ref:)~ in a block fails with ~unexpected ')'~ and ~expecting line label~, which
+doesn't say what is wrong, or how to keep it as text.
+
+*** TODO doc: say where Lilac reads line labels
+
+Orgmode only reads a line label at the end of a line, with letters, digits, ~-~,
+~_~, and spaces in its name. Lilac reads one anywhere in a line, with any
+characters but ~()[]<>~ in its name. An example is the ~:~ in ~(ref:f:foo)~, which
+Lilac's own documents use everywhere. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so.
