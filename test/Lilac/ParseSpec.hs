@@ -447,6 +447,9 @@ spec = do
   it "0002-doc-metadata-link" $ do
     L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+LINK: gh https://github.com/%s", "", "text"])
       `shouldSatisfy` either (T.isInfixOf "#+link is not supported, because Lilac doesn't expand link abbreviations; write the whole link instead") (const False)
+    forM_ ["#+HTML_HEAD: <style>p { color: red; }</style>", "#+html_head_extra: <meta name=\"x\">"] $ \line ->
+      L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines [line, "", "text"])
+        `shouldSatisfy` either (T.isInfixOf "is not supported, because Lilac doesn't put it into the <head> of the page") (const False)
 
   shouldFailWithMessage
     "0004-headings"
