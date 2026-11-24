@@ -3352,3 +3352,58 @@ language with a ~+~ in its name. Each of these does what the prose says:
   - We weave the block as code.
 
 It found nothing to fix.
+
+** Audit of what is next to Noweb references
+:PROPERTIES:
+:ID:       f24ffb50-ea5b-444c-b351-02569b70a35b
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (511 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It put line labels, special commas, and other Noweb references on the lines of
+Noweb references, expanded references with prefixes into blocks that have
+padding and empty lines, gave ~#+begin_src~ lines Orgmode's switches such as
+~-n~, tangled an ~index~ block, and checked where errors point to in lines with
+characters outside of ASCII. Much of it already holds. A reference that expands
+to nothing, ~@<<~ in a block with ~:noweb off~, a tangle path such as ~./sub//x.txt~
+in ~lilac lint~, and the switches all do what the prose says. We reproduced
+every item below with a ~lilac~ built from the commit that fixed the last of the
+items above.
+
+*** TODO parse: only drop a special comma at the start of a line
+
+Orgmode only drops the first comma of ~,*~ or ~,#+~ at the start of a line (after
+its indentation). Lilac looks at the start of each piece of text between Noweb
+references and line labels. So it also drops the comma of ~a <<b>>,* c~ and of
+~c (ref:x),#+d~. It tangles and weaves them as ~a B* c~ and ~c #+d~.
+
+*** TODO tangle: keep the text before a line label in the prefix of a Noweb reference
+
+The lines of a Noweb reference get the text before the reference as their
+prefix. But with a line label before the reference on the same line, as in
+~-- (ref:x) <<two>>~, the prefix is only the text after the label. So we tangle
+the second line of ~two~ with only a space before it, and not with the ~--~ of
+the first line.
+
+*** TODO tangle: give the prefix to the empty line between consecutive Noweb references
+
+Lilac puts an empty line between Noweb references on lines next to each other,
+as though an empty line were written between them. But in a block that is
+itself expanded with a prefix, as in ~-- <<both>>~, a written empty line gets the
+prefix (as ~--~). But the one that Lilac puts in gets nothing. So the comment
+that the prefix makes is broken in two.
+
+*** TODO tangle: keep a line label on the line of its Noweb reference
+
+Take a line label right after a Noweb reference, with another reference on the
+next line, as in ~<<a>>(ref:x)~ above ~<<b>>~. With ~:line-label tangle~, we
+tangle the label on a line of its own after the empty line between the two, and
+not after the text of ~a~.
+
+*** TODO weave: don't link to a tangled index block that is not woven
+
+We don't weave an ~index~ block unless it has ~#+header: :hidden false~, and
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findLinksToHiddenIndexBlocks][links to it]] fail. But one with a ~:tangle~ header is still in the list of tangled
+files of its page. That list links to its anchor, which is nowhere on the page.
