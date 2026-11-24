@@ -2582,7 +2582,7 @@ withoutFootnoteLinks = Prose . filter (not . isFootnoteLink) . (.unProse)
 
 ,#+type: figure
 ,#+caption: A caption[fn:c]
-[[file:0300-weave-footnotes-in-names]]
+[[file:image.svg]]
 
 [fn:g] On the term.
 
@@ -5007,13 +5007,24 @@ for a plain number. We give any other size, such as ~50%~ or ~3em~, as CSS in th
 ~width="50%"~ too, but it is not valid HTML. [[t:0300-weave-figure-size]] checks
 both kinds.
 
+The figures of [[t:0300-weave-figure-size]], [[t:0300-weave-figure-alt]], and
+[[t:0300-weave-footnotes-in-names]] show [[test-image.svg]], which is next to their
+inputs, because the file of a figure has to exist, and has to be an image (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:figureParser-isImagePath)]]).
+
+#+name: test-image.svg
+#+header: :tangle test/Lilac/WeaveSpec/image.svg
+#+begin_src xml
+<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>
+#+end_src
+
 #+name: ti:0300-weave-figure-size
 #+header: :tangle test/Lilac/WeaveSpec/0300-weave-figure-size
 #+begin_src org
 ,#+type: figure
 ,#+width: 50%
 ,#+height: 40
-[[file:bib.json]]
+[[file:image.svg]]
 #+end_src
 
 #+name: t:0300-weave-figure-size
@@ -5028,8 +5039,7 @@ caption, from [[f:getProseContents]]. We can't use the ~caption~ value from the
 figure's metadata, because that is the raw Org source of the caption. It has
 link brackets, URLs, and style markers in it, and screen readers would read all
 of that aloud.
-[[t:0300-weave-figure-alt]] checks this. Its figure points to the sample
-bibliography file, only because that file exists next to the test input.
+[[t:0300-weave-figure-alt]] checks this.
 
 #+name: ti:0300-weave-figure-alt
 #+header: :tangle test/Lilac/WeaveSpec/0300-weave-figure-alt
@@ -5038,7 +5048,7 @@ A figure:
 
 ,#+caption: A *bold* [[https://example.org][link]].
 ,#+type: figure
-[[file:bib.json]]
+[[file:image.svg]]
 #+end_src
 
 #+name: t:0300-weave-figure-alt

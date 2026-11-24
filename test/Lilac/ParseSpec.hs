@@ -3497,6 +3497,28 @@ spec = do
             ]
         )
 
+  it "0011-figures-image" $ do
+    let parse :: Text -> Either Text OrgDoc
+        parse line =
+          L.parseOrgDoc
+            . (nilOidOrgDocPrefix <>)
+            $ T.unlines ["#+type: figure", line]
+    forM_ ["[[file:a.png]]", "[[file:a.b/c.SVG]]", "[[file:a.jpeg]]", "[[file:a.webp]]"] $ \line ->
+      parse line `shouldSatisfy` isRight
+    forM_ ["[[file:a.pdf]]", "[[file:png]]", "[[file:a.png/b]]", "[[file:image.png.txt]]"] $ \line ->
+      parse line
+        `shouldSatisfy` either (T.isInfixOf "a figure needs an image that browsers can show") (const False)
+    parse "[[file:a.png][An image]]"
+      `shouldBe` Left
+        ( T.unlines
+            [ "6:1:",
+              "  |",
+              "6 | [[file:a.png][An image]]",
+              "  | ^",
+              "the link of a figure can't have a description, because Orgmode shows such a link as its description and not as an image; put the text in \"#+caption:\" instead"
+            ]
+        )
+
   shouldParseWithState
     "0012-tables-and-prose"
     ( nilOrgDoc

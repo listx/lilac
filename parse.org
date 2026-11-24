@@ -18244,12 +18244,27 @@ figureParser = do
     ((valueOffset, value) : _) -> parseCaption valueOffset value -- (ref:f:figureParser-caption)
     [] -> pure $ Prose []
   pStateNew <- get
+  linkOffset <- MP.getOffset
+  hasDescription <- -- (ref:f:figureParser-hasDescription)
+    MP.option False . MP.try . MP.lookAhead $ do
+      _ <- string "[[file:"
+      _ <- MP.takeWhileP Nothing (/= ']')
+      True <$ string "]["
   link <- fileLinkParser -- (ref:f:figureParser-link)
   spacesToEndOfLine
   let newFigureNumber = pStateNew.figureNumber + 1
       figureNumberMeta = ("__figure_number", T.show newFigureNumber)
   case link.target of
-    LinkTargetFilePath _ -> do
+    LinkTargetFilePath path -> do
+      when hasDescription
+        . registerAt linkOffset
+        $ "the link of a figure can't have a description, because Orgmode shows such a link as its description and not as an image;"
+        <> " put the text in \"#+caption:\" instead"
+      when (not $ isImagePath path) -- (ref:f:figureParser-isImagePath)
+        . registerAt (linkOffset + T.length "[[file:")
+        $ "a figure needs an image that browsers can show, with one of the extensions "
+        <> T.unpack (T.intercalate ", " imageExtensions)
+        <> "; link to any other file from a paragraph instead"
       modify
         ( \s ->
             s
@@ -18273,6 +18288,19 @@ figureParser = do
           }
     _ -> fail "'file:...' required for link to figures" -- (ref:f:figureParser-file-link-requirement)
   where
+    registerAt :: Int -> String -> OrgParser ()
+    registerAt o =
+      MP.registerParseError
+        . MP.FancyError o
+        . Set.singleton
+        . MP.ErrorFail
+    isImagePath :: FilePath -> Bool
+    isImagePath path =
+      case T.breakOnEnd "." . T.toLower $ T.pack path of
+        ("", _) -> False
+        (_, extension) -> extension `elem` imageExtensions
+    imageExtensions :: [Text]
+    imageExtensions = ["apng", "avif", "bmp", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp"]
     isCssSize :: Text -> Bool
     isCssSize value =
       let (number, unit) = T.span (\c -> isDigit c || c == '.') value
@@ -18298,6 +18326,42 @@ optional caption [[(f:figureParser-caption)]], and then the link to the image
 [[(f:figureParser-link)]]. For simplicity, we don't allow figures inside list items.
 For the link target itself, we check that it's pointing to a file (instead of
 accepting just any link) [[(f:figureParser-file-link-requirement)]].
+
+The file must be an image that browsers can show [[(f:figureParser-isImagePath)]],
+because we weave the figure as an ~<img>~. We tell one by the extension of its
+name, in any case, as Orgmode does when it decides whether to show a link to a
+file as an image. Otherwise we would weave a figure of a file such as ~x.pdf~ as
+an image that no browser can show, while Orgmode exports it as a link.
+
+The link also can't have a description [[(f:figureParser-hasDescription)]], as in
+~[[file:x.svg][An image]]~. This is because Orgmode only shows a link without
+one as an image. Otherwise we would drop the description without a word. As for
+the size, we register these errors instead of failing. See [[t:0011-figures-image]].
+
+#+name: t:0011-figures-image
+#+begin_src haskell
+it "0011-figures-image" $ do
+  let parse :: Text -> Either Text OrgDoc
+      parse line =
+        L.parseOrgDoc
+          . (nilOidOrgDocPrefix <>)
+          $ T.unlines ["#+type: figure", line]
+  forM_ ["[[file:a.png]]", "[[file:a.b/c.SVG]]", "[[file:a.jpeg]]", "[[file:a.webp]]"] $ \line ->
+    parse line `shouldSatisfy` isRight
+  forM_ ["[[file:a.pdf]]", "[[file:png]]", "[[file:a.png/b]]", "[[file:image.png.txt]]"] $ \line ->
+    parse line
+      `shouldSatisfy` either (T.isInfixOf "a figure needs an image that browsers can show") (const False)
+  parse "[[file:a.png][An image]]"
+    `shouldBe` Left
+      ( T.unlines
+          [ "6:1:",
+            "  |",
+            "6 | [[file:a.png][An image]]",
+            "  | ^",
+            "the link of a figure can't have a description, because Orgmode shows such a link as its description and not as an image; put the text in \"#+caption:\" instead"
+          ]
+      )
+#+end_src
 
 The metadata must have a ~#+type: figure~ line [[(f:figureParser-type)]], as
 described for the ~type~ key above. In Orgmode, an image with a ~#+caption:~
@@ -20939,6 +21003,7 @@ Below are all of the individual test cases.
 <<t:0011-figures-and-blocks>>
 <<t:0011-figures-no-type>>
 <<t:0011-figures-size>>
+<<t:0011-figures-image>>
 <<t:0012-tables-and-prose>>
 <<t:0012-table-on-list-head-line>>
 <<t:0012-tables-caption-error>>

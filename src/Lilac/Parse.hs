@@ -3256,12 +3256,27 @@ figureParser = do
     ((valueOffset, value) : _) -> parseCaption valueOffset value --
     [] -> pure $ Prose []
   pStateNew <- get
+  linkOffset <- MP.getOffset
+  hasDescription <- --
+    MP.option False . MP.try . MP.lookAhead $ do
+      _ <- string "[[file:"
+      _ <- MP.takeWhileP Nothing (/= ']')
+      True <$ string "]["
   link <- fileLinkParser --
   spacesToEndOfLine
   let newFigureNumber = pStateNew.figureNumber + 1
       figureNumberMeta = ("__figure_number", T.show newFigureNumber)
   case link.target of
-    LinkTargetFilePath _ -> do
+    LinkTargetFilePath path -> do
+      when hasDescription
+        . registerAt linkOffset
+        $ "the link of a figure can't have a description, because Orgmode shows such a link as its description and not as an image;"
+        <> " put the text in \"#+caption:\" instead"
+      when (not $ isImagePath path) --
+        . registerAt (linkOffset + T.length "[[file:")
+        $ "a figure needs an image that browsers can show, with one of the extensions "
+        <> T.unpack (T.intercalate ", " imageExtensions)
+        <> "; link to any other file from a paragraph instead"
       modify
         ( \s ->
             s
@@ -3285,6 +3300,19 @@ figureParser = do
           }
     _ -> fail "'file:...' required for link to figures" --
   where
+    registerAt :: Int -> String -> OrgParser ()
+    registerAt o =
+      MP.registerParseError
+        . MP.FancyError o
+        . Set.singleton
+        . MP.ErrorFail
+    isImagePath :: FilePath -> Bool
+    isImagePath path =
+      case T.breakOnEnd "." . T.toLower $ T.pack path of
+        ("", _) -> False
+        (_, extension) -> extension `elem` imageExtensions
+    imageExtensions :: [Text]
+    imageExtensions = ["apng", "avif", "bmp", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp"]
     isCssSize :: Text -> Bool
     isCssSize value =
       let (number, unit) = T.span (\c -> isDigit c || c == '.') value
