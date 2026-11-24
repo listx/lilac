@@ -2721,19 +2721,22 @@ compressBTokens = reverse . foldl' f []
 padConsecutiveNowebLinks :: [BToken] -> [BToken]
 padConsecutiveNowebLinks blockBody =
   reverse
-    . fst
-    $ foldl' f ([], getLinkPaddingBools blockBody) blockBody
+    . (\(acc, _, padNext) -> addPadding padNext acc)
+    $ foldl' f ([], getLinkPaddingBools blockBody, False) blockBody
   where
-    f (acc, bools) text@(BTokenString _) = (text : acc, bools)
-    f (acc, bools) BTokenPadding = (acc, bools)
-    f (acc, bools) link@(BTokenLinkTarget (LinkTargetLineLabel _)) =
-      (link : acc, bools)
-    f (acc, bools) linkTarget@(BTokenLinkTarget _) =
+    f (acc, bools, padNext) text@(BTokenString _) =
+      (text : addPadding padNext acc, bools, False) --
+    f (acc, bools, padNext) BTokenPadding = (acc, bools, padNext)
+    f (acc, bools, padNext) link@(BTokenLinkTarget (LinkTargetLineLabel _)) =
+      (link : acc, bools, padNext)
+    f (acc, bools, padNext) linkTarget@(BTokenLinkTarget _) =
       case bools of
-        (padLink : rest)
-          | padLink -> (BTokenPadding : linkTarget : acc, rest)
-          | otherwise -> (linkTarget : acc, rest)
-        [] -> (linkTarget : acc, [])
+        (padLink : rest) -> (linkTarget : addPadding padNext acc, rest, padLink)
+        [] -> (linkTarget : addPadding padNext acc, [], False)
+    addPadding :: Bool -> [BToken] -> [BToken]
+    addPadding padNext acc
+      | padNext = BTokenPadding : acc
+      | otherwise = acc
 
 getLinkPaddingBools :: [BToken] -> [Bool]
 getLinkPaddingBools blockBody =

@@ -270,6 +270,34 @@ spec = do
       )
     ]
 
+  checkExpansionOfText
+    ( T.unlines
+        [ ":PROPERTIES:",
+          ":ID:       00000000-0000-0000-0000-00000000e018",
+          ":END:",
+          "",
+          "#+header: :tangle a.txt",
+          "#+header: :line-label tangle",
+          "#+begin_src text",
+          "<<b>>(ref:x)",
+          "<<b>>",
+          "#+end_src",
+          "",
+          "#+name: b",
+          "#+begin_src text",
+          "b",
+          "#+end_src"
+        ]
+    )
+    [ ( "a.txt",
+        T.unlines
+          [ "b(ref:x)",
+            "",
+            "b"
+          ]
+      )
+    ]
+
   checkExpansionFails
     ["0101-block-expansion-multi-line-not-first"]
     "equations.txt: the Noweb reference \"c\" in block \"a\" (test/Lilac/TangleSpec/0101-block-expansion-multi-line-not-first) expands to more than one line, but only the first Noweb reference on a line may do that"

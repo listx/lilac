@@ -936,6 +936,43 @@ checkExpansionOfText
   ]
 #+end_src
 
+A line label that we keep stays on the line of the Noweb reference before it,
+and the padding comes after it (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:padConsecutiveNowebLinks-before-text)]]).
+
+#+name: t:0101-block-expansion-padding-line-label
+#+header: :noweb off
+#+header: :line-label off
+#+begin_src haskell
+checkExpansionOfText
+  ( T.unlines
+      [ ":PROPERTIES:",
+        ":ID:       00000000-0000-0000-0000-00000000e018",
+        ":END:",
+        "",
+        "#+header: :tangle a.txt",
+        "#+header: :line-label tangle",
+        "#+begin_src text",
+        "<<b>>(ref:x)",
+        "<<b>>",
+        "#+end_src",
+        "",
+        "#+name: b",
+        "#+begin_src text",
+        "b",
+        "#+end_src"
+      ]
+  )
+  [ ( "a.txt",
+      T.unlines
+        [ "b(ref:x)",
+          "",
+          "b"
+        ]
+    )
+  ]
+#+end_src
+
 Only the first Noweb reference on a line may expand to more than one line. Here
 the second reference on the line of ~a~ fails, even though the first one is a
 single line.
@@ -1575,6 +1612,7 @@ Below are all of the individual test cases.
 <<t:0101-block-expansion-special-commas>>
 <<t:0101-block-expansion-prefix-line-label>>
 <<t:0101-block-expansion-prefix-padding>>
+<<t:0101-block-expansion-padding-line-label>>
 <<t:0101-block-expansion-multi-line-not-first>>
 <<t:0101-block-expansion-complex>>
 <<t:0101-block-expansion-external>>
