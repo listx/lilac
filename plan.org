@@ -361,9 +361,11 @@ where footnote definitions end, came next. Its findings are under
 [[id:e59ce42e-bf88-4329-a790-307da1c06490][Audit of where footnote definitions end]]. A fifty-fifth audit, of comment lines
 after footnote definitions and lists, came next. Its findings are under
 [[id:7c5acf55-6a1a-42d1-928d-d0894564a972][Audit of comment lines after footnotes and lists]]. A fifty-sixth audit, of what
-comes right after headings, in rich blocks, and in drawers, came last. Its
-findings are under [[id:b24f87bc-a3aa-4518-96a9-94d0d19845e4][Audit of what comes after headings]], at the end of this
-section.
+comes right after headings, in rich blocks, and in drawers, came next. Its
+findings are under [[id:b24f87bc-a3aa-4518-96a9-94d0d19845e4][Audit of what comes after headings]]. A fifty-seventh audit, of
+footnotes and citations in other cells and of headers of example blocks, came
+last, and found nothing. It is described under
+[[id:95f8cec0-268b-42a5-b86c-db9730d946f8][Audit of footnotes in other cells]], at the end of this section.
 
 ** Wrong output
 
@@ -3321,3 +3323,32 @@ Lilac fails for a list item on the line right after a paragraph, with
 there. The
 [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] lists what needs an empty line after a paragraph, but not a list
 item.
+
+** Audit of footnotes in other cells
+:PROPERTIES:
+:ID:       95f8cec0-268b-42a5-b86c-db9730d946f8
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (511 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It put a citation in a footnote definition, footnote references in a table cell
+and in a list item, ~:line-label tangle~ on an example block, a ~#+caption:~ above
+standalone math, a link to a line label that no block has, and a block in a
+language with a ~+~ in its name. Each of these does what the prose says:
+
+  - We weave the citation and the footnotes with their links back to where they
+    are used.
+
+  - The header of the example block keeps its line labels.
+
+  - The caption fails with an error that says that only a table or a figure
+    uses it.
+
+  - The link fails with ~Found broken links~.
+
+  - We weave the block as code.
+
+It found nothing to fix.
