@@ -356,7 +356,9 @@ paragraphs and lists, came next. Its findings are under
 the audit above and of lines with only spaces in them, came next. Its findings
 are under [[id:e10a4828-a655-4a34-b4a0-01f63bb62011][Audit of lines with only spaces]]. A fifty-third audit, of the lines that
 print the bibliography, of the settings of ~Lilac.toml~, and of line labels, came
-last. Its findings are under [[id:834e0445-57d9-417e-91bc-5243ae96d4b1][Audit of line labels]], at the end of this section.
+next. Its findings are under [[id:834e0445-57d9-417e-91bc-5243ae96d4b1][Audit of line labels]]. A fifty-fourth audit, of
+where footnote definitions end, came last. Its findings are under
+[[id:e59ce42e-bf88-4329-a790-307da1c06490][Audit of where footnote definitions end]], at the end of this section.
 
 ** Wrong output
 
@@ -3217,3 +3219,31 @@ Orgmode only reads a line label at the end of a line, with letters, digits, ~-~,
 ~_~, and spaces in its name. Lilac reads one anywhere in a line, with any
 characters but ~()[]<>~ in its name. An example is the ~:~ in ~(ref:f:foo)~, which
 Lilac's own documents use everywhere. The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so.
+
+** Audit of where footnote definitions end
+:PROPERTIES:
+:ID:       e59ce42e-bf88-4329-a790-307da1c06490
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (510 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It put paragraphs, tables, and keywords after footnote definitions, with one and
+with two empty lines between them, and compared them with Orgmode 9.7. Much of
+it already holds. None of Lilac's own documents has anything but another
+footnote definition or a heading right after a footnote definition. We
+reproduced every item below with a ~lilac~ built from the commit that fixed the
+last of the items above.
+
+*** TODO parse: fail for a cell that Orgmode takes as part of a footnote
+
+In Orgmode, a footnote definition goes on until the next footnote definition,
+the next heading, or two empty lines in a row. So a paragraph after a footnote
+definition, with one empty line between them, is part of the footnote. Orgmode
+exports it at the bottom of the page with the footnote. Lilac's footnote
+definitions have only one paragraph, and it weaves such a paragraph where it is,
+without a word.
+A test of the weaver, [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::ti:0400-citeproc-multiline-complex-list-item][ti:0400-citeproc-multiline-complex-list-item]], even had its
+~#+print_bibliography:~ line right after a footnote definition.
