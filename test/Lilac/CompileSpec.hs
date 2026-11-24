@@ -239,6 +239,22 @@ spec = do
           ]
     )
 
+  expectArchiveError
+    ["0407-broken-links-elsewhere-a", "0407-broken-links-elsewhere-b"]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found broken links:",
+            "  id:00000000-0000-0000-0000-00000000d072::(x) (test/Lilac/CompileSpec/0407-broken-links-elsewhere-a)",
+            "    a line label of that name is in test/Lilac/CompileSpec/0407-broken-links-elsewhere-b; link to it as [[id:00000000-0000-0000-0000-00000000d073::(x)]]",
+            "  id:00000000-0000-0000-0000-00000000d072::b (test/Lilac/CompileSpec/0407-broken-links-elsewhere-a)",
+            "    a cell of that name is in test/Lilac/CompileSpec/0407-broken-links-elsewhere-b; link to it as [[id:00000000-0000-0000-0000-00000000d073::b]]",
+            "  id:00000000-0000-0000-0000-00000000d072::nope (test/Lilac/CompileSpec/0407-broken-links-elsewhere-a)",
+            "  id:00000000-0000-0000-0000-00000000d072::tbl:t (test/Lilac/CompileSpec/0407-broken-links-elsewhere-a)",
+            "    a cell of that name is in test/Lilac/CompileSpec/0407-broken-links-elsewhere-b; link to it as [[id:00000000-0000-0000-0000-00000000d073::tbl:t]]"
+          ]
+    )
+
   checkDocSymbols
     [ "0402-doc-symbols-empty-object-a",
       "0402-doc-symbols-empty-object-b"

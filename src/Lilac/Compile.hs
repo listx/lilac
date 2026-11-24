@@ -318,7 +318,7 @@ mkArchive pathObjs = do
           $ "Found broken links:\n"
           <> intercalate
             "\n"
-            (map (showBrokenLink symbols) brokenLinks)
+            (map (showBrokenLinkElsewhere symbols) brokenLinks) --
           <> if any (hasUnknownId symbols . snd) brokenLinks --
             then
               "\nNo document or heading in the archive has the ID of a link marked above."
@@ -447,6 +447,19 @@ mkArchive pathObjs = do
     showBrokenNowebLink brokenLink@(_, _, link) =
       showNowebLink brokenLink
         <> concatMap showBlockElsewhere (findBlocksNamedElsewhere pathObjs link)
+    showBrokenLinkElsewhere :: Map LinkOid GCI -> (GPath, LinkOid) -> String
+    showBrokenLinkElsewhere symbols brokenLink@(_, link) =
+      showBrokenLink symbols brokenLink
+        <> concatMap showCellElsewhere (findCellsNamedElsewhere pathObjs symbols link)
+    showCellElsewhere :: (GPath, LinkOid) -> String
+    showCellElsewhere (gPath, link) =
+      "\n    "
+        <> (if T.isPrefixOf "(" link.name then "a line label" else "a cell")
+        <> " of that name is in "
+        <> decodeGPath gPath
+        <> "; link to it as [["
+        <> T.unpack (show link)
+        <> "]]"
     showBlockElsewhere :: (GPath, LinkOid) -> String
     showBlockElsewhere (gPath, link) =
       "\n    a block of that name is in "
@@ -666,6 +679,16 @@ findBlocksNamedElsewhere pathObjs link =
     isBlockWithLinkName = \case
       CBlock block -> lookup "name" block.meta == Just link.name
       _ -> False
+
+findCellsNamedElsewhere :: [(GPath, Object)] -> Map LinkOid GCI -> LinkOid -> [(GPath, LinkOid)]
+findCellsNamedElsewhere pathObjs symbols link =
+  [ (gPath, elsewhere)
+  | not $ T.null link.name, --
+    (gPath, obj) <- pathObjs,
+    obj.orgDoc.oid /= link.oid,
+    let elsewhere = LinkOid {oid = obj.orgDoc.oid, name = link.name},
+    member elsewhere symbols
+  ]
 
 findDuplicateTanglePaths :: [(GPath, Object)] -> [(Text, [GPath])]
 findDuplicateTanglePaths pathObjs =

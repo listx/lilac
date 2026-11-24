@@ -217,6 +217,7 @@ import System.OsPath qualified as P
 <<f:findBrokenNowebLinks>>
 <<f:describeBlock>>
 <<f:findBlocksNamedElsewhere>>
+<<f:findCellsNamedElsewhere>>
 <<f:findDuplicateTanglePaths>>
 <<f:findTanglePathsAsDirectories>>
 <<f:findDuplicateOids>>
@@ -916,7 +917,7 @@ mkArchive pathObjs = do
           $ "Found broken links:\n"
           <> intercalate
             "\n"
-            (map (showBrokenLink symbols) brokenLinks)
+            (map (showBrokenLinkElsewhere symbols) brokenLinks) -- (ref:f:mkArchive-showBrokenLinkElsewhere)
           <> if any (hasUnknownId symbols . snd) brokenLinks -- (ref:f:mkArchive-unknown-id-hint)
             then
               "\nNo document or heading in the archive has the ID of a link marked above."
@@ -1045,6 +1046,19 @@ mkArchive pathObjs = do
     showBrokenNowebLink brokenLink@(_, _, link) =
       showNowebLink brokenLink
         <> concatMap showBlockElsewhere (findBlocksNamedElsewhere pathObjs link)
+    showBrokenLinkElsewhere :: Map LinkOid GCI -> (GPath, LinkOid) -> String
+    showBrokenLinkElsewhere symbols brokenLink@(_, link) =
+      showBrokenLink symbols brokenLink
+        <> concatMap showCellElsewhere (findCellsNamedElsewhere pathObjs symbols link)
+    showCellElsewhere :: (GPath, LinkOid) -> String
+    showCellElsewhere (gPath, link) =
+      "\n    "
+        <> (if T.isPrefixOf "(" link.name then "a line label" else "a cell")
+        <> " of that name is in "
+        <> decodeGPath gPath
+        <> "; link to it as [["
+        <> T.unpack (show link)
+        <> "]]"
     showBlockElsewhere :: (GPath, LinkOid) -> String
     showBlockElsewhere (gPath, link) =
       "\n    a block of that name is in "
@@ -2132,6 +2146,42 @@ findBlocksNamedElsewhere pathObjs link =
       _ -> False
 #+end_src
 
+A link in prose, such as ~[[foo]]~, ~[[tbl:foo]]~, or ~[[(foo)]]~, has the same
+problem. It only looks in its own document. Without a hint, the error would list
+it as ~id:<this document>::foo~, even when another document has a cell or a line
+label of that name. So the broken links of [[f:mkArchive]] get the same kind of
+line [[(f:mkArchive-showBrokenLinkElsewhere)]], from [[f:findCellsNamedElsewhere]].
+
+A link can go to any named cell, and to a line label. So here we look in the
+symbols, and not for blocks in the documents. Each named cell and line label of
+a document has a symbol with the ID of its document. Those under a heading with
+an ID have another one with the ID of the heading. We only look for the first
+kind, so that we list each document once.
+
+A link to a document or a heading itself, as in ~[[id:UUID]]~, has no name
+[[(f:findCellsNamedElsewhere-no-name)]]. Every document has a symbol without a
+name, for itself, so we leave such links out. Their ID is what is wrong, and
+[[f:mkArchive]] already says what to do about that (see
+[[t:0401-broken-links-unknown-id]]).
+
+We only do this for the broken links. We don't do it for
+[[f:findLinksToHiddenIndexBlocks]], which shows its links in the same way, because
+a link to an ~index~ block is not broken, and most documents named ~index.org~
+have such a block. See [[t:0407-broken-links-elsewhere]].
+
+#+name: f:findCellsNamedElsewhere
+#+begin_src haskell
+findCellsNamedElsewhere :: [(GPath, Object)] -> Map LinkOid GCI -> LinkOid -> [(GPath, LinkOid)]
+findCellsNamedElsewhere pathObjs symbols link =
+  [ (gPath, elsewhere)
+  | not $ T.null link.name, -- (ref:f:findCellsNamedElsewhere-no-name)
+    (gPath, obj) <- pathObjs,
+    obj.orgDoc.oid /= link.oid,
+    let elsewhere = LinkOid {oid = obj.orgDoc.oid, name = link.name},
+    member elsewhere symbols
+  ]
+#+end_src
+
 *** Tests
 
 The root block of the first document refers to ~b~ without an ID, but ~b~ is in
@@ -2176,6 +2226,55 @@ expectArchiveError
           "    a block of that name is in test/Lilac/CompileSpec/0407-broken-noweb-links-elsewhere-b; refer to it as <<"
             <> "id:00000000-0000-0000-0000-00000000d071::b>>",
           "If one of them is code that only looks like a Noweb reference, write \"@@<<\" for its \"<<\", or turn off the Noweb references of its block with \"#+header: :noweb off\"."
+        ]
+  )
+#+end_src
+
+The first document links to a block, a table, and a line label of the second
+document without its ID, and to ~nope~, which no document has.
+
+#+name: ti:0407-broken-links-elsewhere-a
+#+header: :tangle test/Lilac/CompileSpec/0407-broken-links-elsewhere-a
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d072
+:END:
+
+See [[b]], [[tbl:t]], [[(x)]], and [[nope]].
+#+end_src
+
+#+name: ti:0407-broken-links-elsewhere-b
+#+header: :tangle test/Lilac/CompileSpec/0407-broken-links-elsewhere-b
+#+header: :line-label off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d073
+:END:
+
+,#+name: b
+,#+begin_src txt
+b (ref:x)
+,#+end_src
+
+,#+name: tbl:t
+| t |
+#+end_src
+
+#+name: t:0407-broken-links-elsewhere
+#+begin_src haskell
+expectArchiveError
+  ["0407-broken-links-elsewhere-a", "0407-broken-links-elsewhere-b"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found broken links:",
+          "  id:00000000-0000-0000-0000-00000000d072::(x) (test/Lilac/CompileSpec/0407-broken-links-elsewhere-a)",
+          "    a line label of that name is in test/Lilac/CompileSpec/0407-broken-links-elsewhere-b; link to it as [[id:00000000-0000-0000-0000-00000000d073::(x)]]",
+          "  id:00000000-0000-0000-0000-00000000d072::b (test/Lilac/CompileSpec/0407-broken-links-elsewhere-a)",
+          "    a cell of that name is in test/Lilac/CompileSpec/0407-broken-links-elsewhere-b; link to it as [[id:00000000-0000-0000-0000-00000000d073::b]]",
+          "  id:00000000-0000-0000-0000-00000000d072::nope (test/Lilac/CompileSpec/0407-broken-links-elsewhere-a)",
+          "  id:00000000-0000-0000-0000-00000000d072::tbl:t (test/Lilac/CompileSpec/0407-broken-links-elsewhere-a)",
+          "    a cell of that name is in test/Lilac/CompileSpec/0407-broken-links-elsewhere-b; link to it as [[id:00000000-0000-0000-0000-00000000d073::tbl:t]]"
         ]
   )
 #+end_src
@@ -5124,6 +5223,7 @@ Below are all of the individual test cases.
 <<t:0409-file-links-to-documents>>
 <<t:0406-broken-noweb-links>>
 <<t:0407-broken-noweb-links-elsewhere>>
+<<t:0407-broken-links-elsewhere>>
 <<t:0402-doc-symbols-empty-object>>
 <<t:0403-backlinks-empty-object>>
 <<t:0007-blocks-duplicate-tangle-paths-across-objs>>
