@@ -1529,14 +1529,15 @@ compressStyledText = reverse . dropUnnecessary . foldl' f []
     dropUnnecessary ((StyledText "" _) : rest) = rest
     dropUnnecessary styledTexts = styledTexts
 
-assertUniqueCellName :: Text -> OrgParser ()
-assertUniqueCellName cellName = do
+assertUniqueCellName :: Int -> Text -> OrgParser ()
+assertUniqueCellName offset cellName = do
   pState <- get
-  when (Set.member cellName pState.cellNames)
-    . fail
-    $ "cell name "
-    <> show cellName
-    <> " is not unique"
+  when (Set.member cellName pState.cellNames) $ do
+    MP.setOffset offset --
+    fail
+      $ "cell name "
+      <> show cellName
+      <> " is not unique"
   put
     pState
       { cellNames = Set.insert cellName pState.cellNames
@@ -3354,9 +3355,8 @@ metaEntriesParser = do
   failIfRepeatedKey
     (\key -> "#+" <> key <> ":") --
     [(o, keyAndValue) | (o, _, keyAndValue) <- metaEntries]
-  case lookup "name" . fromList @(Map Text Text) $ map (\(_, _, keyAndValue) -> keyAndValue) metaEntries of
-    Just cellName -> assertUniqueCellName cellName
-    Nothing -> pure ()
+  forM_ [(valueOffset, value) | (_, valueOffset, ("name", value)) <- metaEntries] --
+    $ \(valueOffset, cellName) -> assertUniqueCellName valueOffset cellName
   pure metaEntries
 
 keywordLineEndParser :: Int -> OrgParser ()

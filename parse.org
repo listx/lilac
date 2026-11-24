@@ -12151,9 +12151,8 @@ metaEntriesParser = do
   failIfRepeatedKey
     (\key -> "#+" <> key <> ":") -- (ref:f:metaParser-repeated)
     [(o, keyAndValue) | (o, _, keyAndValue) <- metaEntries]
-  case lookup "name" . fromList @(Map Text Text) $ map (\(_, _, keyAndValue) -> keyAndValue) metaEntries of
-    Just cellName -> assertUniqueCellName cellName
-    Nothing -> pure ()
+  forM_ [(valueOffset, value) | (_, valueOffset, ("name", value)) <- metaEntries] -- (ref:f:metaEntriesParser-name)
+    $ \(valueOffset, cellName) -> assertUniqueCellName valueOffset cellName
   pure metaEntries
 #+end_src
 
@@ -12315,18 +12314,24 @@ failIfRepeatedKey showKey = go Set.empty
 
 The [[f:assertUniqueCellName]] function keeps track of all the named cells we've
 seen so far. This is used to detect whether we've seen a cell name more than
-once, which is not allowed.
+once, which is not allowed. The error points at the name that is given again
+[[(f:assertUniqueCellName-offset)]], which [[f:metaEntriesParser]] passes along
+[[(f:metaEntriesParser-name)]], as the errors for a line label (see
+[[f:assertUniqueLineLabel]]) and a tangle path (see [[f:assertUniqueTanglePath]]) do.
+If it pointed at the cell below the name, such as the first line of a table,
+you would have to look for the name yourself.
 
 #+name: f:assertUniqueCellName
 #+begin_src haskell
-assertUniqueCellName :: Text -> OrgParser ()
-assertUniqueCellName cellName = do
+assertUniqueCellName :: Int -> Text -> OrgParser ()
+assertUniqueCellName offset cellName = do
   pState <- get
-  when (Set.member cellName pState.cellNames)
-    . fail
-    $ "cell name "
-    <> show cellName
-    <> " is not unique"
+  when (Set.member cellName pState.cellNames) $ do
+    MP.setOffset offset -- (ref:f:assertUniqueCellName-offset)
+    fail
+      $ "cell name "
+      <> show cellName
+      <> " is not unique"
   put
     pState
       { cellNames = Set.insert cellName pState.cellNames
@@ -12353,7 +12358,7 @@ b
 shouldFailWithMessage
   "0007-blocks-duplicate-names"
   "cell name \"foo\" is not unique"
-  52
+  48
 #+end_src
 
 A cell can't have two names. If we dropped the first name of the first block

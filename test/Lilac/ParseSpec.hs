@@ -2542,7 +2542,7 @@ spec = do
   shouldFailWithMessage
     "0007-blocks-duplicate-names"
     "cell name \"foo\" is not unique"
-    52
+    48
 
   shouldFailWithMessage
     "0007-blocks-repeated-name"
