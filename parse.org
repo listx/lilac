@@ -1398,7 +1398,10 @@ skipNewlinesAndComments =
       failIfLineOfSpaces -- (ref:whiteSpaceParser-line-of-spaces)
       pState <- get
       when (not (null pState.listLevels) && T.length newlines > 2) $ do
-        listGoesOn <- MP.option False . MP.lookAhead $ True <$ char ' ' -- (ref:whiteSpaceParser-two-empty-lines)
+        listGoesOn <- -- (ref:whiteSpaceParser-two-empty-lines)
+          MP.option False . MP.lookAhead $ do
+            MP.skipMany $ void (char '\n') <|> commentLine -- (ref:whiteSpaceParser-skip-comments)
+            True <$ char ' '
         when listGoesOn
           . fail
           $ "two empty lines in a row end a list in Orgmode, so what comes after them is not in the list above;"
@@ -1409,6 +1412,11 @@ skipNewlinesAndComments =
           . MP.label "indentation for next thing"
           $ MP.count pState.continuationIndent (char ' ')
       pure ()
+    commentLine :: OrgParser ()
+    commentLine = do
+      commentLineStart
+      _ <- MP.takeWhileP Nothing (/= '\n')
+      void (char '\n')
     singleLineCommentParser :: OrgParser ()
     singleLineCommentParser = do
       commentLineStart -- (ref:singleLineCommentParser)
@@ -1426,8 +1434,12 @@ item, and a list item after them starts a new list. If Lilac took them like one
 empty line, we would weave such a paragraph in the list item above it, and two
 such lists as one, without a word. So ~whiteSpaceParser~ fails inside a list if
 two empty lines come before an indented line. That makes three newlines, with
-the one that ends the line before them
-[[(whiteSpaceParser-two-empty-lines)]]. Lilac's lists can't end at an indented line
+the one that ends the line before them [[(whiteSpaceParser-two-empty-lines)]].
+
+We fail even with comment lines and more empty lines before the indented line
+[[(whiteSpaceParser-skip-comments)]]. [[f:skipNewlinesAndComments]] skips those too,
+so the indented line after them would still be read as part of the list.
+Lilac's lists can't end at an indented line
 (see [[id:58f69993-599d-4389-ba47-3056b1bb2350][List items]]), so the only way to write this is with one empty line, or with
 something that is not indented between the two lists. See
 [[t:0009-list-two-empty-lines]].
@@ -1441,7 +1453,9 @@ it "0009-list-two-empty-lines" $ do
   forM_
     [ ["  1) a", "", "", "  2) b"],
       ["  - a", "", "    more", "", "", "    more"],
-      ["  - a", "", "    # A comment.", "", "", "  - b"]
+      ["  - a", "", "    # A comment.", "", "", "  - b"],
+      ["  - a", "", "", "# A comment.", "  - b"],
+      ["  - a", "", "", "# A comment.", "", "  - b"]
     ]
     $ \ls -> parse ls `shouldSatisfy` either (T.isInfixOf message) (const False)
   forM_
@@ -7151,38 +7165,50 @@ where it is, as a cell of its own, without a word. So
 [[f:failIfCellAfterFootnoteDefinition]] fails for it
 [[(f:footnoteDefinitionParser-cell-after)]].
 
-[[f:paragraphParser]] stops before the newline at the end of the definition. So
-one newline is the end of its line, two are one empty line, and three are two
-empty lines. Orgmode leaves out a comment line, so we don't fail for it either. See
-[[t:0013-footnotes-cell-after-definition]].
+[[f:failIfCellAfterFootnoteDefinition]] goes through the lines after the
+definition until two empty lines in a row
+[[(f:failIfCellAfterFootnoteDefinition-empty)]], another footnote definition, or
+a heading. Orgmode leaves a comment line out of what it exports, but it is not
+an empty line. So a comment line doesn't count towards the two
+[[(f:failIfCellAfterFootnoteDefinition-comment)]]. If we only looked at the line
+after one empty line, we would weave a paragraph after a comment line as a cell
+of its own. See [[t:0013-footnotes-cell-after-definition]].
 
 #+name: f:failIfCellAfterFootnoteDefinition
 #+begin_src haskell
 failIfCellAfterFootnoteDefinition :: Text -> OrgParser ()
 failIfCellAfterFootnoteDefinition name = do
   o <- MP.getOffset
-  newlines <- MP.lookAhead $ MP.takeWhileP Nothing (== '\n')
-  nextLine <-
-    MP.lookAhead
-      $ MP.takeP Nothing (T.length newlines)
-      >> MP.takeWhileP Nothing (/= '\n')
-  let stars = T.takeWhile (== '*') nextLine
-      isHeading = not (T.null stars) && T.isPrefixOf " " (T.drop (T.length stars) nextLine)
-      isComment = nextLine == "#" || T.isPrefixOf "# " nextLine
-      oneEmptyLine = T.length newlines == 2
-      endsFootnote =
-        not oneEmptyLine
-          || T.isPrefixOf "[fn:" nextLine
-          || isHeading
-          || isComment
-  when (not endsFootnote) $ do
-    MP.setOffset $ o + 2
+  rest <- MP.getInput
+  let lineEnd = T.length $ T.takeWhile (/= '\n') rest
+      linesAfter = drop 1 . T.splitOn "\n" $ T.drop lineEnd rest
+  forM_ (findCell False (o + lineEnd + 1) linesAfter) $ \cellOffset -> do
+    MP.setOffset cellOffset
     fail
       $ "in Orgmode, this would be part of the footnote "
       <> show name
       <> " above it, which goes on until the next footnote definition, heading, or two empty lines;"
       <> " a footnote definition in Lilac has only one paragraph, so put two empty lines before this,"
       <> " or the footnote definitions after it"
+  where
+    findCell :: Bool -> Int -> [Text] -> Maybe Int
+    findCell afterEmptyLine offset = \case
+      [] -> Nothing
+      (line : ls)
+        | T.null line -> if afterEmptyLine then Nothing else findCell True next ls -- (ref:f:failIfCellAfterFootnoteDefinition-empty)
+        | isComment line -> findCell False next ls -- (ref:f:failIfCellAfterFootnoteDefinition-comment)
+        | T.isPrefixOf "[fn:" line || isHeading line -> Nothing
+        | otherwise -> Just offset
+        where
+          next = offset + T.length line + 1
+    isComment :: Text -> Bool
+    isComment line = case T.stripStart line of
+      "#" -> True
+      stripped -> T.isPrefixOf "# " stripped
+    isHeading :: Text -> Bool
+    isHeading line =
+      let stars = T.takeWhile (== '*') line
+       in not (T.null stars) && T.isPrefixOf " " (T.drop (T.length stars) line)
 #+end_src
 
 #+name: t:0013-footnotes-cell-after-definition
@@ -7193,7 +7219,9 @@ it "0013-footnotes-cell-after-definition" $ do
       message = "in Orgmode, this would be part of the footnote \"1\" above it"
   forM_
     [ ["Text[fn:1].", "", "[fn:1] A note.", "", "More text."],
-      ["Text[fn:1].", "", "[fn:1] A note.", "", "| a |"]
+      ["Text[fn:1].", "", "[fn:1] A note.", "", "| a |"],
+      ["Text[fn:1].", "", "[fn:1] A note.", "", "# A comment.", "More text."],
+      ["Text[fn:1].", "", "[fn:1] A note.", "", "# A comment.", "", "More text."]
     ]
     $ \ls -> parse ls `shouldSatisfy` either (T.isInfixOf message) (const False)
   forM_

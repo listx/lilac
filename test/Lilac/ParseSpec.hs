@@ -2872,7 +2872,9 @@ spec = do
     forM_
       [ ["  1) a", "", "", "  2) b"],
         ["  - a", "", "    more", "", "", "    more"],
-        ["  - a", "", "    # A comment.", "", "", "  - b"]
+        ["  - a", "", "    # A comment.", "", "", "  - b"],
+        ["  - a", "", "", "# A comment.", "  - b"],
+        ["  - a", "", "", "# A comment.", "", "  - b"]
       ]
       $ \ls -> parse ls `shouldSatisfy` either (T.isInfixOf message) (const False)
     forM_
@@ -3977,7 +3979,9 @@ spec = do
         message = "in Orgmode, this would be part of the footnote \"1\" above it"
     forM_
       [ ["Text[fn:1].", "", "[fn:1] A note.", "", "More text."],
-        ["Text[fn:1].", "", "[fn:1] A note.", "", "| a |"]
+        ["Text[fn:1].", "", "[fn:1] A note.", "", "| a |"],
+        ["Text[fn:1].", "", "[fn:1] A note.", "", "# A comment.", "More text."],
+        ["Text[fn:1].", "", "[fn:1] A note.", "", "# A comment.", "", "More text."]
       ]
       $ \ls -> parse ls `shouldSatisfy` either (T.isInfixOf message) (const False)
     forM_

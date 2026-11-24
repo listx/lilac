@@ -366,7 +366,10 @@ skipNewlinesAndComments =
       failIfLineOfSpaces --
       pState <- get
       when (not (null pState.listLevels) && T.length newlines > 2) $ do
-        listGoesOn <- MP.option False . MP.lookAhead $ True <$ char ' ' --
+        listGoesOn <- --
+          MP.option False . MP.lookAhead $ do
+            MP.skipMany $ void (char '\n') <|> commentLine --
+            True <$ char ' '
         when listGoesOn
           . fail
           $ "two empty lines in a row end a list in Orgmode, so what comes after them is not in the list above;"
@@ -377,6 +380,11 @@ skipNewlinesAndComments =
           . MP.label "indentation for next thing"
           $ MP.count pState.continuationIndent (char ' ')
       pure ()
+    commentLine :: OrgParser ()
+    commentLine = do
+      commentLineStart
+      _ <- MP.takeWhileP Nothing (/= '\n')
+      void (char '\n')
     singleLineCommentParser :: OrgParser ()
     singleLineCommentParser = do
       commentLineStart --
@@ -3690,28 +3698,36 @@ footnoteDefinitionParser = do
 failIfCellAfterFootnoteDefinition :: Text -> OrgParser ()
 failIfCellAfterFootnoteDefinition name = do
   o <- MP.getOffset
-  newlines <- MP.lookAhead $ MP.takeWhileP Nothing (== '\n')
-  nextLine <-
-    MP.lookAhead
-      $ MP.takeP Nothing (T.length newlines)
-      >> MP.takeWhileP Nothing (/= '\n')
-  let stars = T.takeWhile (== '*') nextLine
-      isHeading = not (T.null stars) && T.isPrefixOf " " (T.drop (T.length stars) nextLine)
-      isComment = nextLine == "#" || T.isPrefixOf "# " nextLine
-      oneEmptyLine = T.length newlines == 2
-      endsFootnote =
-        not oneEmptyLine
-          || T.isPrefixOf "[fn:" nextLine
-          || isHeading
-          || isComment
-  when (not endsFootnote) $ do
-    MP.setOffset $ o + 2
+  rest <- MP.getInput
+  let lineEnd = T.length $ T.takeWhile (/= '\n') rest
+      linesAfter = drop 1 . T.splitOn "\n" $ T.drop lineEnd rest
+  forM_ (findCell False (o + lineEnd + 1) linesAfter) $ \cellOffset -> do
+    MP.setOffset cellOffset
     fail
       $ "in Orgmode, this would be part of the footnote "
       <> show name
       <> " above it, which goes on until the next footnote definition, heading, or two empty lines;"
       <> " a footnote definition in Lilac has only one paragraph, so put two empty lines before this,"
       <> " or the footnote definitions after it"
+  where
+    findCell :: Bool -> Int -> [Text] -> Maybe Int
+    findCell afterEmptyLine offset = \case
+      [] -> Nothing
+      (line : ls)
+        | T.null line -> if afterEmptyLine then Nothing else findCell True next ls --
+        | isComment line -> findCell False next ls --
+        | T.isPrefixOf "[fn:" line || isHeading line -> Nothing
+        | otherwise -> Just offset
+        where
+          next = offset + T.length line + 1
+    isComment :: Text -> Bool
+    isComment line = case T.stripStart line of
+      "#" -> True
+      stripped -> T.isPrefixOf "# " stripped
+    isHeading :: Text -> Bool
+    isHeading line =
+      let stars = T.takeWhile (== '*') line
+       in not (T.null stars) && T.isPrefixOf " " (T.drop (T.length stars) line)
 
 reconcileFootnotes :: OrgParser (Map Text (Int, LCI))
 reconcileFootnotes = do
