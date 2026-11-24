@@ -351,8 +351,10 @@ groups of tables and of the start lines of rich blocks, came next. Its findings
 are under [[id:07f6f9a9-6798-4ced-834b-51b803c1a8ca][Audit of column groups and of rich blocks]]. A fiftieth audit, of what can
 come between the keywords of a cell and the cell, came next. Its findings are
 under [[id:e8b1f8cd-bce5-4bd1-9c54-9c1e69164deb][Audit of the lines below keywords]]. A fifty-first audit, of the lines of
-paragraphs and lists, came last. Its findings are under
-[[id:61d3d830-1f5e-4b41-9a29-cef63ae73921][Audit of the lines of paragraphs and lists]], at the end of this section.
+paragraphs and lists, came next. Its findings are under
+[[id:61d3d830-1f5e-4b41-9a29-cef63ae73921][Audit of the lines of paragraphs and lists]]. A fifty-second audit, of the fixes of
+the audit above and of lines with only spaces in them, came last. Its findings
+are under [[id:e10a4828-a655-4a34-b4a0-01f63bb62011][Audit of lines with only spaces]], at the end of this section.
 
 ** Wrong output
 
@@ -3157,3 +3159,38 @@ one, and weaves one list, without a word.
 Orgmode only styles text that goes over at most two lines, so it exports ~*b~,
 ~c~, and ~d*~ on three lines of a paragraph with the stars as text. Lilac makes
 all of it bold, and the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so.
+
+** Audit of lines with only spaces
+:PROPERTIES:
+:ID:       e10a4828-a655-4a34-b4a0-01f63bb62011
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (508 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It tried the fixes of [[id:61d3d830-1f5e-4b41-9a29-cef63ae73921][Audit of the lines of paragraphs and lists]] with the lines that
+go on a footnote definition, a glossary term, and a nested list item. It also
+put lines with only spaces or tabs in them, and lines that end with spaces,
+after each kind of cell and inside paragraphs and blocks. Much of it already
+holds. We read the lines that go on these cells as before, and keep a line with
+only spaces in a block as it is. The browser leaves spaces at the end of a line
+out of the page. We reproduced every item below with a ~lilac~ built from the
+commit that fixed the last of the items above.
+
+*** TODO parse: say that a line has only spaces in it
+
+Orgmode reads a line with only spaces or tabs in it as an empty line. In Lilac,
+such a line fails in several ways:
+
+  - After a table or a heading, it fails with ~invalid indentation~.
+
+  - In a paragraph, it fails with ~unexpected space~.
+
+  - In a list item, it fails with ~unexpected newline~.
+
+  - After a block, with a tab in it, it fails with
+    ~prose cannot have a tab in it~.
+
+None of these say what is wrong with the line.
