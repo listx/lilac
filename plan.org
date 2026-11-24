@@ -387,9 +387,12 @@ A sixty-sixth audit, of the fix for the names of languages, came next. Its
 findings are under [[id:9a70619e-afeb-4cad-8a58-b527bfdf72b5][Audit of the fix for the names of languages]]. A
 sixty-seventh audit, of what is in the way of the output, came next. Its
 findings are under [[id:e136004d-61fc-4e4b-8011-49a69413d0a1][Audit of what is in the way of the output]]. A
-sixty-eighth audit, of the fix for what is in the way of the output, came last.
-Its findings are under [[id:d29edef6-6384-4281-9df1-9713bbe6fe9b][Audit of the fix for what is in the way of the output]],
-at the end of this section.
+sixty-eighth audit, of the fix for what is in the way of the output, came next.
+Its findings are under [[id:d29edef6-6384-4281-9df1-9713bbe6fe9b][Audit of the fix for what is in the way of the output]].
+A sixty-ninth audit, of what the subcommands print and of the extensions of
+Lilac, came last, and found nothing. It is described under
+[[id:8788c131-e92f-4bf8-b756-634376a491bf][Audit of what the subcommands print, and of the extensions of Lilac]], at the
+end of this section.
 
 ** Wrong output
 
@@ -3847,3 +3850,30 @@ any of them, and its prose says that it fails "before writing anything". But
 write them even when we can't write a page. We also only copy the images of
 figures after we write every page, so we only find a directory at the path of
 one then.
+
+** Audit of what the subcommands print, and of the extensions of Lilac
+:PROPERTIES:
+:ID:       8788c131-e92f-4bf8-b756-634376a491bf
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (531 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It looked at what ~lilac weave~ prints while it weaves pages at the same time,
+wove citations in documents whose ~#+language:~ has no CSL locale, and gave
+~#+lilac_maxHeadingLevel:~ and ~#+lilac_maxListLevel:~ words, fractions, negative
+numbers, large numbers, and two numbers, and wove headings deeper than ~<h6>~.
+Each of these does what the prose says:
+
+  - The documents get no warnings from Citeproc.
+
+  - Each value that is not a whole number fails with an error that says so.
+
+  - A negative one fails at the first heading or list.
+
+  - We weave a heading with more than five asterisks as ~<h6>~ (see
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:headingParser][f:headingParser]]).
+
+It found nothing to fix.
