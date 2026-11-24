@@ -976,7 +976,7 @@ data CompileOpts = CompileOpts
 
 type LintOpts :: Type
 data LintOpts = LintOpts
-  { inputs :: [OsPath], --
+  { input :: OsPath, --
     outDir :: OsPath --
   }
 
@@ -989,13 +989,13 @@ data ServeOpts = ServeOpts
 
 type TangleOpts :: Type
 data TangleOpts = TangleOpts
-  { inputs :: [GPath],
+  { input :: GPath,
     outDir :: OsPath
   }
 
 type WeaveOpts :: Type
 data WeaveOpts = WeaveOpts
-  { inputs :: [OsPath],
+  { input :: Maybe OsPath,
     outDir :: OsPath,
     rootRelativePrefix :: OsPath,
     writeCss :: Bool,

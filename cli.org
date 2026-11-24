@@ -60,7 +60,7 @@ import Lilac.Types
       ),
     InitOpts (InitOpts, onlyLocalImports),
     LinkOid,
-    LintOpts (LintOpts, inputs, outDir),
+    LintOpts (LintOpts, input, outDir),
     Object (orgDoc),
     OrgDoc (cells),
     ProjectConf
@@ -97,7 +97,7 @@ import Lilac.Types
         ComTangle,
         ComWeave
       ),
-    TangleOpts (TangleOpts, inputs, outDir),
+    TangleOpts (TangleOpts, input, outDir),
     WeaveConf
       ( WeaveConf,
         archive,
@@ -110,7 +110,7 @@ import Lilac.Types
       ),
     WeaveOpts
       ( WeaveOpts,
-        inputs,
+        input,
         outDir,
         rootRelativePrefix,
         writeCss,
@@ -120,7 +120,6 @@ import Lilac.Types
     defaultOrgParserState,
     encodeGPath,
     gciToObjPath,
-    getTangledBlocks,
   )
 import Lilac.Util qualified as LU
 import Lilac.Version (lilacVersion)
@@ -151,7 +150,6 @@ import Options.Applicative
     info,
     infoOption,
     long,
-    many,
     metavar,
     option,
     prefs,
@@ -182,7 +180,6 @@ import Relude
     String,
     Text,
     Type,
-    concat,
     concatMap,
     decodeUtf8,
     either,
@@ -195,8 +192,8 @@ import Relude
     forM_,
     fromMaybe,
     fromString,
-    fst,
     intercalate,
+    isNothing,
     length,
     map,
     mapM,
@@ -209,6 +206,7 @@ import Relude
     newMVar,
     not,
     null,
+    optional,
     ordNub,
     otherwise,
     pure,
@@ -283,7 +281,6 @@ import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
 <<f:orWhenNotJson>>
 <<f:lilacTangle>>
 <<f:dieUnlessDirectory>>
-<<f:dieForTanglePathsOfSeveralDocuments>>
 <<f:tangle>>
 <<f:makeExecutable>>
 <<f:lilacWeave>>
@@ -820,13 +817,13 @@ subcommandHandler =
         "tangle"
         $ info
           (ComTangle <$> tangleOptsHandler)
-          (progDesc "Extract source code from archives.")
+          (progDesc "Extract source code from an archive.")
     cmdWeave =
       command
         "weave"
         $ info
           (ComWeave <$> weaveOptsHandler)
-          (progDesc "Generate HTML documentation from archives.")
+          (progDesc "Generate HTML documentation from an archive.")
     cmdServe =
       command
         "serve"
@@ -1185,18 +1182,24 @@ can't be either of them, because it starts with a properties drawer.
 :ID:       27b05a30-83ff-4c47-b320-f53747424a68
 :END:
 
-The ~tangle~ subcommand runs [[f:lilacTangle]]. It can tangle all blocks (which
-have been marked for tangling) found in all archives specified with the ~inputs~
-field.
+The ~tangle~ subcommand runs [[f:lilacTangle]]. It tangles all blocks (which
+have been marked for tangling) found in the archive given as the ~input~ field.
 
 #+name: data:TangleOpts
 #+begin_src haskell
 type TangleOpts :: Type
 data TangleOpts = TangleOpts
-  { inputs :: [GPath],
+  { input :: GPath,
     outDir :: OsPath
   }
 #+end_src
+
+~lilac tangle~, ~lilac weave~, and ~lilac lint~ each take one archive. An archive
+already holds all of the documents that link to each other. So a project only
+needs one, as the ~Makefile~ of ~lilac init~ makes. You may think that taking more
+than one archive would do no harm. However, it brings problems of its own. Two
+archives could tangle the same file, or name the same document, and each
+subcommand would need checks for that.
 
 The ~outDir~ field can "direct" the tangling to be done at any other arbitrary
 location. See the help text in [[f:tangleOptsHandler]] for details. It defaults to
@@ -1209,11 +1212,9 @@ directory, but with it as the default, ~--help~ would show the default as ~""~.
 tangleOptsHandler :: OptionHandler TangleOpts
 tangleOptsHandler =
   TangleOpts
-    <$> ( some
-            $ argument
-              readGPath
-              (metavar "ARCHIVES..." <> help "Archives to tangle.")
-        )
+    <$> argument
+      readGPath
+      (metavar "ARCHIVE" <> help "Archive to tangle.")
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -1239,42 +1240,29 @@ the repo root, regardless of where your Org files are authored
 and checked into version control.
 #+end_src
 
-The [[f:lilacTangle]] function calls [[f:tangle]] for each of the archive files in the
-given list of inputs. It first expands the root blocks of every archive
-[[(f:lilacTangle-expand-all)]], with
+The [[f:lilacTangle]] function calls [[f:tangle]] for the archive. It first expands
+all of the root blocks of the archive [[(f:lilacTangle-expand-all)]], with
 [[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:expandRootBlocks][f:expandRootBlocks]], and only writes files once all of them could be expanded.
 If any block cannot be expanded, we exit with the error
 [[(f:lilacTangle-expansion-error)]] before writing anything, so that we never
-write only some of the files. If we expanded and wrote one archive at a time, an
-error in the second archive would come after the files of the first one were
-written.
-
-We only tangle an archive once, even if it is named twice, as [[f:lilacArchive]]
-only reads an object once. Otherwise we would tangle it again, and report
-~Tangled:~ and the files a second time, with every file skipped.
-[[f:lilacWeave]] does the same [[(f:lilacWeave-ordNub)]].
+write only some of the files.
 
 #+name: f:lilacTangle
 #+begin_src haskell
 lilacTangle :: GlobalOpts -> TangleOpts -> IO ()
 lilacTangle globalOpts tangleOpts = do
   dieUnlessDirectory "tangle" tangleOpts.outDir -- (ref:f:lilacTangle-dieUnlessDirectory)
-  archives <- mapM expandArchiveFile $ ordNub tangleOpts.inputs -- (ref:f:lilacTangle-expand-all)
-  dieForTanglePathsOfSeveralDocuments archives -- (ref:f:lilacTangle-dieForTanglePathsOfSeveralDocuments)
-  mapM_ tangleArchiveFile archives
+  let fp = decodeGPath tangleOpts.input
+  archive <- decodeArchiveOrDie $ P.unsafeEncodeUtf fp
+  blocks <-
+    either die (pure . sort) -- (ref:f:lilacTangle-expansion-error)
+      $ LT.expandRootBlocks archive tangleOpts.outDir -- (ref:f:lilacTangle-expand-all)
+  when (globalOpts.verbose) $ do
+    putStrLn' $ "Tangling " <> fp
+  tangle globalOpts tangleOpts archive blocks
+  when (globalOpts.verbose)
+    $ putStrLn' "Finished tangling."
   where
-    expandArchiveFile gPath = do
-      let fp = decodeGPath gPath
-      archive <- decodeArchiveOrDie $ P.unsafeEncodeUtf fp
-      case LT.expandRootBlocks archive tangleOpts.outDir of
-        Left errMsg -> die errMsg -- (ref:f:lilacTangle-expansion-error)
-        Right blocks -> pure (fp, archive, sort blocks)
-    tangleArchiveFile (fp, archive, blocks) = do
-      when (globalOpts.verbose) $ do
-        putStrLn' $ "Tangling " <> fp
-      tangle globalOpts tangleOpts archive blocks
-      when (globalOpts.verbose)
-        $ putStrLn' "Finished tangling."
     putStrLn' =
       if globalOpts.color
         then putStrLnColor boldWhite
@@ -1298,84 +1286,6 @@ dieUnlessDirectory subcommand dir = do
   when (exists && not isDir) $ do
     fp <- P.decodeUtf dir
     die $ "lilac " <> subcommand <> ": cannot write into " <> show fp <> ": not a directory"
-#+end_src
-
-Two documents of one archive can't tangle the same path, because ~lilac archive~
-fails for it (see
-[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]]). But two archives are made on their own, so a
-document of each can tangle the same path. Without a check, we would write the
-file for each archive in turn, and the last one would win without a word. So
-once every archive is
-expanded, [[f:lilacTangle]] fails for a tangle path that documents in more than
-one archive have [[(f:lilacTangle-dieForTanglePathsOfSeveralDocuments)]], and names
-each document with its archive. The same document in two archives tangles the
-same blocks, so we only count different documents
-[[(f:dieForTanglePathsOfSeveralDocuments-ordNub)]], as [[f:lilacLint]] counts a tangle
-path that comes from two archives only once.
-
-In the same way, ~lilac archive~ fails for a tangle path that is the directory of
-another one, as ~x~ is of ~x/y~ (see
-[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findTanglePathsAsDirectories][f:findTanglePathsAsDirectories]]), but only within one archive. With ~x~ in
-one archive and ~x/y~ in another, ~lilac tangle~ would write the file ~x~ for the
-first archive. It would then fail for the second, because it couldn't make the
-directory ~x~. So we fail for these too
-[[(f:dieForTanglePathsOfSeveralDocuments-asDirectories)]], before writing anything. Such a pair of paths can only come from two archives,
-because ~lilac archive~ has already failed for a pair within one.
-
-#+name: f:dieForTanglePathsOfSeveralDocuments
-#+begin_src haskell
-dieForTanglePathsOfSeveralDocuments :: [(FilePath, Archive, a)] -> IO ()
-dieForTanglePathsOfSeveralDocuments archives = do
-  unless (null duplicates)
-    . die
-    . intercalate "\n"
-    $ "Found tangle paths that documents in more than one archive tangle to:"
-    : map showDuplicate duplicates
-  unless (null asDirectories) -- (ref:f:dieForTanglePathsOfSeveralDocuments-asDirectories)
-    . die
-    . intercalate "\n"
-    $ "Found tangle paths that other tangle paths need as a directory:"
-    : map showAsDirectory asDirectories
-  where
-    duplicates :: [(Text, [(GPath, FilePath)])]
-    duplicates =
-      [ (tanglePath, sources)
-      | (tanglePath, sources) <- M.toList sourcesByTanglePath,
-        length (ordNub $ map fst sources) > 1 -- (ref:f:dieForTanglePathsOfSeveralDocuments-ordNub)
-      ]
-    sourcesByTanglePath :: Map Text [(GPath, FilePath)]
-    sourcesByTanglePath =
-      M.fromListWith
-        (\new old -> old <> new)
-        [ (tanglePath, [(gPath, fp)])
-        | (fp, archive, _) <- archives,
-          (gPath, obj) <- M.toList archive.objects,
-          (tanglePath, _) <- getTangledBlocks obj.orgDoc.cells
-        ]
-    asDirectories :: [((Text, [(GPath, FilePath)]), (Text, [(GPath, FilePath)]))]
-    asDirectories =
-      [ (file, inside)
-      | file@(filePath, _) <- M.toList sourcesByTanglePath,
-        inside@(insidePath, _) <- M.toList sourcesByTanglePath,
-        (filePath <> "/") `T.isPrefixOf` insidePath
-      ]
-    showDuplicate :: (Text, [(GPath, FilePath)]) -> String
-    showDuplicate (tanglePath, sources) =
-      "  " <> T.unpack tanglePath <> " (" <> showSources sources <> ")"
-    showAsDirectory :: ((Text, [(GPath, FilePath)]), (Text, [(GPath, FilePath)])) -> String
-    showAsDirectory ((filePath, fileSources), (insidePath, insideSources)) =
-      "  "
-        <> T.unpack filePath
-        <> " ("
-        <> showSources fileSources
-        <> ") is the directory of "
-        <> T.unpack insidePath
-        <> " ("
-        <> showSources insideSources
-        <> ")"
-    showSources :: [(GPath, FilePath)] -> String
-    showSources sources =
-      intercalate ", " [decodeGPath gPath <> " in " <> fp | (gPath, fp) <- ordNub sources]
 #+end_src
 
 In [[f:tangle]] we naively tangle each file, one at a time, in serial fashion. It
@@ -1474,14 +1384,14 @@ to see how these excluded pathspecs are defined).
 #+begin_src haskell
 type LintOpts :: Type
 data LintOpts = LintOpts
-  { inputs :: [OsPath], -- (ref:data:LintOpts-inputs)
+  { input :: OsPath, -- (ref:data:LintOpts-input)
     outDir :: OsPath -- (ref:data:LintOpts-outDir)
   }
 #+end_src
 
-The ~inputs~ [[(data:LintOpts-inputs)]] are paths to archive files.
+The ~input~ [[(data:LintOpts-input)]] is the path to the archive file.
 
-The tangle paths in the archives are relative to the ~--out-dir~ of ~lilac tangle~
+The tangle paths in the archive are relative to the ~--out-dir~ of ~lilac tangle~
 (see [[f:tangleOptsHandler]]), but Git lists the files that it tracks relative to
 the directory that it runs in. The two only line up if ~lilac lint~ looks at the
 same directory that ~lilac tangle~ wrote to. Suppose that a project keeps its Org
@@ -1495,11 +1405,9 @@ below, it would have to run ~lilac lint~ from the parent directory. From ~doc~,
 lintOptsHandler :: OptionHandler LintOpts
 lintOptsHandler =
   LintOpts
-    <$> ( some
-            $ argument
-              readOsPath
-              (metavar "ARCHIVES..." <> help "Archives to check.")
-        )
+    <$> argument
+      readOsPath
+      (metavar "ARCHIVE" <> help "Archive to check.")
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -1513,7 +1421,10 @@ lintOptsHandler =
 #+end_src
 
 [[f:lilacLint]] just reads all tangled paths in blocks across all cells in all
-objects in all archives, as ~tangledFiles~ [[(f:lilacLint-tangledFiles)]].
+objects of the archive, as ~tangledFiles~ [[(f:lilacLint-tangledFiles)]]. Each of
+them comes only once, because ~lilac archive~ fails for a tangle path that two
+blocks have (see
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]]).
 
 The ~nonTangledPathspecs~ leave out the files that are not tangled, so that they
 are not reported as tracked but not tangled. They can also leave out a file
@@ -1530,12 +1441,6 @@ error [[(f:lilacLint-stderr)]], as the errors of the other subcommands are. If i
 went to standard output, ~lilac lint a.larc >/dev/null~ would fail without saying
 why.
 
-We only count each tangle path once [[(f:lilacLint-ordNub)]]. Otherwise, an archive
-that is named twice, as in ~lilac lint a.larc ./a.larc~, would give each of its
-tangle paths twice. [[f:diffSorted]] would match only one of the two with the file
-that Git tracks, so ~lilac lint~ would report every tangled file as not tracked. We compare
-sets of paths, so a path that comes from two archives is fine too.
-
 #+name: f:lilacLint
 #+begin_src haskell
 lilacLint :: GlobalOpts -> LintOpts -> IO ()
@@ -1544,7 +1449,7 @@ lilacLint globalOpts lintOpts = do
   failIfNotExcluding globalOpts.projectConf projectConf.nonTangledPathspecs -- (ref:f:lilacLint-failIfNotExcluding)
   trackedFiles <- listTracked projectConf.nonTangledPathspecs
   allTrackedFiles <- listTracked [] -- (ref:f:lilacLint-allTrackedFiles)
-  lintArchives lintOpts.inputs trackedFiles allTrackedFiles
+  lintArchive trackedFiles allTrackedFiles
   where
     listTracked :: [Text] -> IO [Text]
     listTracked pathspecs = do
@@ -1554,11 +1459,9 @@ lilacLint globalOpts lintOpts = do
         . map (TE.decodeUtf8Lenient . LBS.toStrict)
         . filter (not . LBS.null)
         $ LBS.split '\0' rawOutput -- (ref:f:lilacLint-split-nul)
-    lintArchives :: [OsPath] -> [Text] -> [Text] -> IO ()
-    lintArchives inputPaths trackedFiles allTrackedFiles = do
-      -- (ref:f:lilacLint-tangledFiles)
-      tangledFiles <-
-        sort . ordNub . concat <$> mapM getTangledPathsFromArchive inputPaths -- (ref:f:lilacLint-ordNub)
+    lintArchive :: [Text] -> [Text] -> IO ()
+    lintArchive trackedFiles allTrackedFiles = do
+      tangledFiles <- sort <$> getTangledPathsFromArchive lintOpts.input -- (ref:f:lilacLint-tangledFiles)
       let allTracked = Set.fromList allTrackedFiles
           diff =
             filter
@@ -1740,7 +1643,7 @@ diffSorted (x : xs) (y : ys)
 :ID:       21ccfaf6-cd49-46b6-9075-4952f3eea207
 :END:
 
-The ~weave~ subcommand is similar to ~tangle~ in that it takes a list of archives to
+The ~weave~ subcommand is similar to ~tangle~ in that it takes an archive to
 process. There are a few more options here though, because weaving is a more
 complex process than tangling.
 
@@ -1748,7 +1651,7 @@ complex process than tangling.
 #+begin_src haskell
 type WeaveOpts :: Type
 data WeaveOpts = WeaveOpts
-  { inputs :: [OsPath],
+  { input :: Maybe OsPath,
     outDir :: OsPath,
     rootRelativePrefix :: OsPath,
     writeCss :: Bool,
@@ -1762,7 +1665,7 @@ production), because this option makes Lilac just write the hardcoded JavaScript
 it has embedded inside itself (see [[id:e31aed94-98f5-4c47-b9ab-e82a529e5be7][JavaScript injection]] and [[id:6edfd979-a0d1-4f87-bfa7-129db7a3025b][Weave Lilac with
 Lilac]]).
 
-The archives are optional [[(f:weaveOptsHandler-many)]], so that ~lilac weave
+The archive is optional [[(f:weaveOptsHandler-optional)]], so that ~lilac weave
 --write-css~ (or ~--write-js~) can write the CSS or JavaScript on its own, as the
 help texts of the two flags promise.
 
@@ -1771,10 +1674,10 @@ help texts of the two flags promise.
 weaveOptsHandler :: OptionHandler WeaveOpts
 weaveOptsHandler =
   WeaveOpts
-    <$> ( many -- (ref:f:weaveOptsHandler-many)
+    <$> ( optional -- (ref:f:weaveOptsHandler-optional)
             $ argument
               readOsPath
-              (metavar "ARCHIVES..." <> help "Archives to weave.")
+              (metavar "ARCHIVE" <> help "Archive to weave.")
         )
     <*> ( option
             readOsPath
@@ -1863,9 +1766,9 @@ archive to HTML.
 Like [[f:lilacTangle]], [[f:lilacWeave]] fails right away for an ~--out-dir~ that is
 a file [[(f:lilacWeave-dieUnlessDirectory)]] (see [[f:dieUnlessDirectory]]).
 
-Because the archives are optional, a bare ~lilac weave~ would silently do
-nothing. So we fail in that case instead [[(f:lilacWeave-nothing-to-do)]]. We also only
-read the project configuration when there are archives to weave
+Because the archive is optional, a bare ~lilac weave~ would silently do nothing,
+so we fail in that case instead [[(f:lilacWeave-nothing-to-do)]]. We also only
+read the project configuration when there is an archive to weave
 [[(f:lilacWeave-read-conf)]], because the CSS and JavaScript do not depend on it.
 This way ~--write-css~ and ~--write-js~ also work in a directory without a
 ~Lilac.toml~.
@@ -1885,14 +1788,14 @@ they are only a few hundred kilobytes each.
 #+begin_src haskell
 lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
 lilacWeave globalOpts weaveOpts = do
-  when (null weaveOpts.inputs && not (weaveOpts.writeCss || weaveOpts.writeJs)) -- (ref:f:lilacWeave-nothing-to-do)
-    $ die "Nothing to do: give at least one archive, --write-css, or --write-js."
+  when (isNothing weaveOpts.input && not (weaveOpts.writeCss || weaveOpts.writeJs)) -- (ref:f:lilacWeave-nothing-to-do)
+    $ die "Nothing to do: give an archive, --write-css, or --write-js."
   dieUnlessDirectory "weave" weaveOpts.outDir -- (ref:f:lilacWeave-dieUnlessDirectory)
   when weaveOpts.writeCss writeCssFile
   when weaveOpts.writeJs writeJsFile
-  unless (null weaveOpts.inputs) $ do
+  forM_ weaveOpts.input $ \inputPath -> do
     projectConf <- readProjectConf globalOpts.projectConf -- (ref:f:lilacWeave-read-conf)
-    mapM_ (weaveArchiveFile projectConf weaveOpts.outDir) $ ordNub weaveOpts.inputs -- (ref:f:lilacWeave-ordNub)
+    weaveArchiveFile projectConf weaveOpts.outDir inputPath
   where
     writeCssFile = do
       cssPath <- do
@@ -3829,12 +3732,13 @@ describe "lilac tangle" $ do
     buildFoo dir
     runInOk dir "lilac" ["tangle", "project.larc"]
     readFileBS (dir </> "hello.txt") `shouldReturn` "hello\n"
-  it "tangles an archive that is given twice only once" $ \dir -> do
+  it "takes only one archive, as weave and lint do" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir
-    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc", "./project.larc"]
-    exitCode `shouldBe` ExitSuccess
-    T.count "Tangled:" output `shouldBe` 1
+    for_ ["tangle", "weave", "lint"] $ \subcommand -> do
+      (exitCode, output) <- runIn dir "lilac" [subcommand, "project.larc", "project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "Invalid argument `project.larc'"
   it "shows the current directory as the default --out-dir" $ \dir -> do
     for_ ["tangle", "weave", "lint"] $ \subcommand -> do
       (exitCode, output) <- runIn dir "lilac" [subcommand, "--help"]
@@ -3867,34 +3771,6 @@ describe "lilac tangle" $ do
     setPermissions (dir </> "hello.sh") $ setOwnerExecutable False permissions
     runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
     isExecutable (dir </> "hello.sh") `shouldReturn` True
-  it "fails for a path that documents in two archives tangle to" $ \dir -> do
-    writeFooOrg dir helloBlock
-    buildFoo dir
-    writeFileText (dir </> "bar.org")
-      $ ":PROPERTIES:\n:ID:       0d6a1f3e-2b4c-4e8a-9f7d-1c2b3a4d5e6f\n:END:\n#+title: Bar\n\n"
-      <> helloBlock
-    runInOk dir "lilac" ["compile", "bar.org"]
-    runInOk dir "lilac" ["archive", "bar.lobj", "--out-file", "bar.larc"]
-    (exitCode, output) <-
-      runIn dir "lilac" ["tangle", "project.larc", "bar.larc", "--out-dir", "out"]
-    exitCode `shouldBe` ExitFailure 1
-    toString output `shouldContain` "  hello.txt (foo.lobj in project.larc, bar.lobj in bar.larc)"
-    doesDirectoryExist (dir </> "out") `shouldReturn` False
-    runInOk dir "lilac" ["tangle", "project.larc", "project.larc", "--out-dir", "out"]
-  it "fails for a path that a document in another archive needs as a directory" $ \dir -> do
-    writeFooOrg dir helloBlock
-    buildFoo dir
-    writeFileText (dir </> "bar.org")
-      $ ":PROPERTIES:\n:ID:       0d6a1f3e-2b4c-4e8a-9f7d-1c2b3a4d5e6f\n:END:\n#+title: Bar\n\n"
-      <> "#+header: :tangle hello.txt/inner.txt\n#+begin_src txt\ninner\n#+end_src\n"
-    runInOk dir "lilac" ["compile", "bar.org"]
-    runInOk dir "lilac" ["archive", "bar.lobj", "--out-file", "bar.larc"]
-    (exitCode, output) <-
-      runIn dir "lilac" ["tangle", "project.larc", "bar.larc", "--out-dir", "out"]
-    exitCode `shouldBe` ExitFailure 1
-    toString output
-      `shouldContain` "  hello.txt (foo.lobj in project.larc) is the directory of hello.txt/inner.txt (bar.lobj in bar.larc)"
-    doesDirectoryExist (dir </> "out") `shouldReturn` False
 #+end_src
 
 ** ~lilac weave~
@@ -4053,7 +3929,6 @@ describe "lilac lint" $ do
       "git"
       ["add", "Lilac.toml", "Makefile", ".gitignore", ".gitattributes", ".git-orderfile"]
     runInOk dir "lilac" ["lint", "hello-world.larc"]
-    runInOk dir "lilac" ["lint", "hello-world.larc", "./hello-world.larc"]
   it "checks the tangle paths against the files in --out-dir" $ \dir -> do
     runInOk dir "git" ["init", "--quiet"]
     runInOk

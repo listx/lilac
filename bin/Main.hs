@@ -40,7 +40,7 @@ import Lilac.Types
       ),
     InitOpts (InitOpts, onlyLocalImports),
     LinkOid,
-    LintOpts (LintOpts, inputs, outDir),
+    LintOpts (LintOpts, input, outDir),
     Object (orgDoc),
     OrgDoc (cells),
     ProjectConf
@@ -77,7 +77,7 @@ import Lilac.Types
         ComTangle,
         ComWeave
       ),
-    TangleOpts (TangleOpts, inputs, outDir),
+    TangleOpts (TangleOpts, input, outDir),
     WeaveConf
       ( WeaveConf,
         archive,
@@ -90,7 +90,7 @@ import Lilac.Types
       ),
     WeaveOpts
       ( WeaveOpts,
-        inputs,
+        input,
         outDir,
         rootRelativePrefix,
         writeCss,
@@ -100,7 +100,6 @@ import Lilac.Types
     defaultOrgParserState,
     encodeGPath,
     gciToObjPath,
-    getTangledBlocks,
   )
 import Lilac.Util qualified as LU
 import Lilac.Version (lilacVersion)
@@ -131,7 +130,6 @@ import Options.Applicative
     info,
     infoOption,
     long,
-    many,
     metavar,
     option,
     prefs,
@@ -162,7 +160,6 @@ import Relude
     String,
     Text,
     Type,
-    concat,
     concatMap,
     decodeUtf8,
     either,
@@ -175,8 +172,8 @@ import Relude
     forM_,
     fromMaybe,
     fromString,
-    fst,
     intercalate,
+    isNothing,
     length,
     map,
     mapM,
@@ -189,6 +186,7 @@ import Relude
     newMVar,
     not,
     null,
+    optional,
     ordNub,
     otherwise,
     pure,
@@ -332,13 +330,13 @@ subcommandHandler =
         "tangle"
         $ info
           (ComTangle <$> tangleOptsHandler)
-          (progDesc "Extract source code from archives.")
+          (progDesc "Extract source code from an archive.")
     cmdWeave =
       command
         "weave"
         $ info
           (ComWeave <$> weaveOptsHandler)
-          (progDesc "Generate HTML documentation from archives.")
+          (progDesc "Generate HTML documentation from an archive.")
     cmdServe =
       command
         "serve"
@@ -361,11 +359,9 @@ subcommandHandler =
 tangleOptsHandler :: OptionHandler TangleOpts
 tangleOptsHandler =
   TangleOpts
-    <$> ( some
-            $ argument
-              readGPath
-              (metavar "ARCHIVES..." <> help "Archives to tangle.")
-        )
+    <$> argument
+      readGPath
+      (metavar "ARCHIVE" <> help "Archive to tangle.")
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -383,10 +379,10 @@ tangleOptsHandler =
 weaveOptsHandler :: OptionHandler WeaveOpts
 weaveOptsHandler =
   WeaveOpts
-    <$> ( many --
+    <$> ( optional --
             $ argument
               readOsPath
-              (metavar "ARCHIVES..." <> help "Archives to weave.")
+              (metavar "ARCHIVE" <> help "Archive to weave.")
         )
     <*> ( option
             readOsPath
@@ -474,11 +470,9 @@ archiveOptsHandler =
 lintOptsHandler :: OptionHandler LintOpts
 lintOptsHandler =
   LintOpts
-    <$> ( some
-            $ argument
-              readOsPath
-              (metavar "ARCHIVES..." <> help "Archives to check.")
-        )
+    <$> argument
+      readOsPath
+      (metavar "ARCHIVE" <> help "Archive to check.")
     <*> ( option
             readOsPath
             ( long "out-dir"
@@ -749,22 +743,17 @@ orWhenNotJson explanation explainOtherKind text =
 lilacTangle :: GlobalOpts -> TangleOpts -> IO ()
 lilacTangle globalOpts tangleOpts = do
   dieUnlessDirectory "tangle" tangleOpts.outDir --
-  archives <- mapM expandArchiveFile $ ordNub tangleOpts.inputs --
-  dieForTanglePathsOfSeveralDocuments archives --
-  mapM_ tangleArchiveFile archives
+  let fp = decodeGPath tangleOpts.input
+  archive <- decodeArchiveOrDie $ P.unsafeEncodeUtf fp
+  blocks <-
+    either die (pure . sort) --
+      $ LT.expandRootBlocks archive tangleOpts.outDir --
+  when (globalOpts.verbose) $ do
+    putStrLn' $ "Tangling " <> fp
+  tangle globalOpts tangleOpts archive blocks
+  when (globalOpts.verbose)
+    $ putStrLn' "Finished tangling."
   where
-    expandArchiveFile gPath = do
-      let fp = decodeGPath gPath
-      archive <- decodeArchiveOrDie $ P.unsafeEncodeUtf fp
-      case LT.expandRootBlocks archive tangleOpts.outDir of
-        Left errMsg -> die errMsg --
-        Right blocks -> pure (fp, archive, sort blocks)
-    tangleArchiveFile (fp, archive, blocks) = do
-      when (globalOpts.verbose) $ do
-        putStrLn' $ "Tangling " <> fp
-      tangle globalOpts tangleOpts archive blocks
-      when (globalOpts.verbose)
-        $ putStrLn' "Finished tangling."
     putStrLn' =
       if globalOpts.color
         then putStrLnColor boldWhite
@@ -777,59 +766,6 @@ dieUnlessDirectory subcommand dir = do
   when (exists && not isDir) $ do
     fp <- P.decodeUtf dir
     die $ "lilac " <> subcommand <> ": cannot write into " <> show fp <> ": not a directory"
-
-dieForTanglePathsOfSeveralDocuments :: [(FilePath, Archive, a)] -> IO ()
-dieForTanglePathsOfSeveralDocuments archives = do
-  unless (null duplicates)
-    . die
-    . intercalate "\n"
-    $ "Found tangle paths that documents in more than one archive tangle to:"
-    : map showDuplicate duplicates
-  unless (null asDirectories) --
-    . die
-    . intercalate "\n"
-    $ "Found tangle paths that other tangle paths need as a directory:"
-    : map showAsDirectory asDirectories
-  where
-    duplicates :: [(Text, [(GPath, FilePath)])]
-    duplicates =
-      [ (tanglePath, sources)
-      | (tanglePath, sources) <- M.toList sourcesByTanglePath,
-        length (ordNub $ map fst sources) > 1 --
-      ]
-    sourcesByTanglePath :: Map Text [(GPath, FilePath)]
-    sourcesByTanglePath =
-      M.fromListWith
-        (\new old -> old <> new)
-        [ (tanglePath, [(gPath, fp)])
-        | (fp, archive, _) <- archives,
-          (gPath, obj) <- M.toList archive.objects,
-          (tanglePath, _) <- getTangledBlocks obj.orgDoc.cells
-        ]
-    asDirectories :: [((Text, [(GPath, FilePath)]), (Text, [(GPath, FilePath)]))]
-    asDirectories =
-      [ (file, inside)
-      | file@(filePath, _) <- M.toList sourcesByTanglePath,
-        inside@(insidePath, _) <- M.toList sourcesByTanglePath,
-        (filePath <> "/") `T.isPrefixOf` insidePath
-      ]
-    showDuplicate :: (Text, [(GPath, FilePath)]) -> String
-    showDuplicate (tanglePath, sources) =
-      "  " <> T.unpack tanglePath <> " (" <> showSources sources <> ")"
-    showAsDirectory :: ((Text, [(GPath, FilePath)]), (Text, [(GPath, FilePath)])) -> String
-    showAsDirectory ((filePath, fileSources), (insidePath, insideSources)) =
-      "  "
-        <> T.unpack filePath
-        <> " ("
-        <> showSources fileSources
-        <> ") is the directory of "
-        <> T.unpack insidePath
-        <> " ("
-        <> showSources insideSources
-        <> ")"
-    showSources :: [(GPath, FilePath)] -> String
-    showSources sources =
-      intercalate ", " [decodeGPath gPath <> " in " <> fp | (gPath, fp) <- ordNub sources]
 
 tangle :: GlobalOpts -> TangleOpts -> Archive -> [(OsPath, Text)] -> IO ()
 tangle globalOpts tangleOpts archive blocks = do
@@ -869,14 +805,14 @@ makeExecutable path = do
 
 lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
 lilacWeave globalOpts weaveOpts = do
-  when (null weaveOpts.inputs && not (weaveOpts.writeCss || weaveOpts.writeJs)) --
-    $ die "Nothing to do: give at least one archive, --write-css, or --write-js."
+  when (isNothing weaveOpts.input && not (weaveOpts.writeCss || weaveOpts.writeJs)) --
+    $ die "Nothing to do: give an archive, --write-css, or --write-js."
   dieUnlessDirectory "weave" weaveOpts.outDir --
   when weaveOpts.writeCss writeCssFile
   when weaveOpts.writeJs writeJsFile
-  unless (null weaveOpts.inputs) $ do
+  forM_ weaveOpts.input $ \inputPath -> do
     projectConf <- readProjectConf globalOpts.projectConf --
-    mapM_ (weaveArchiveFile projectConf weaveOpts.outDir) $ ordNub weaveOpts.inputs --
+    weaveArchiveFile projectConf weaveOpts.outDir inputPath
   where
     writeCssFile = do
       cssPath <- do
@@ -1202,7 +1138,7 @@ lilacLint globalOpts lintOpts = do
   failIfNotExcluding globalOpts.projectConf projectConf.nonTangledPathspecs --
   trackedFiles <- listTracked projectConf.nonTangledPathspecs
   allTrackedFiles <- listTracked [] --
-  lintArchives lintOpts.inputs trackedFiles allTrackedFiles
+  lintArchive trackedFiles allTrackedFiles
   where
     listTracked :: [Text] -> IO [Text]
     listTracked pathspecs = do
@@ -1212,11 +1148,9 @@ lilacLint globalOpts lintOpts = do
         . map (TE.decodeUtf8Lenient . LBS.toStrict)
         . filter (not . LBS.null)
         $ LBS.split '\0' rawOutput --
-    lintArchives :: [OsPath] -> [Text] -> [Text] -> IO ()
-    lintArchives inputPaths trackedFiles allTrackedFiles = do
-      --
-      tangledFiles <-
-        sort . ordNub . concat <$> mapM getTangledPathsFromArchive inputPaths --
+    lintArchive :: [Text] -> [Text] -> IO ()
+    lintArchive trackedFiles allTrackedFiles = do
+      tangledFiles <- sort <$> getTangledPathsFromArchive lintOpts.input --
       let allTracked = Set.fromList allTrackedFiles
           diff =
             filter
