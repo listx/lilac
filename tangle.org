@@ -215,12 +215,14 @@ expandBlock archive gpath block existingPrefix =
   where
     expand (acc, _, _, trimEnd) BTokenPadding =
       Right (trimIf trimEnd acc <> "\n", "", False, False)
-    expand (acc, _, linkOnLine, trimEnd) (BTokenString text) =
+    expand (acc, prefix, linkOnLine, trimEnd) (BTokenString text) =
       let endsLine = T.any (== '\n') text
        in Right
             ( trimIf (trimEnd && T.isPrefixOf "\n" text) acc -- (ref:f:expandBlock-trimEnd)
                 <> prependExistingPrefix existingPrefix text,
-              getPrefix text, -- (ref:f:expandBlock-getPrefix)
+              if endsLine
+                then getPrefix text -- (ref:f:expandBlock-getPrefix)
+                else prefix <> text, -- (ref:f:expandBlock-prefix-same-line)
               linkOnLine && not endsLine, -- (ref:f:expandBlock-linkOnLine)
               if endsLine
                 then T.null $ getPrefix text -- (ref:f:expandBlock-trimEnd-prefix)
@@ -253,12 +255,13 @@ expandBlock archive gpath block existingPrefix =
       | otherwise = Right (acc, prefix, linkOnLine, False) -- (ref:f:expandBlock-no-block)
     expand (acc, prefix, linkOnLine, _) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))
       | Just "tangle" <- lookup "line-label" block.meta =
-          Right
-            ( acc <> "(ref:" <> (T.drop 1 $ T.dropEnd 1 lineLabel.name) <> ")",
-              prefix,
-              linkOnLine,
-              False
-            )
+          let label = "(ref:" <> (T.drop 1 $ T.dropEnd 1 lineLabel.name) <> ")"
+           in Right
+                ( acc <> label,
+                  prefix <> label, -- (ref:f:expandBlock-prefix-line-label)
+                  linkOnLine,
+                  False
+                )
       | otherwise = Right (acc, prefix, linkOnLine, True) -- (ref:f:expandBlock-trimEnd-line-label)
     expand state _ = Right state
 #+end_src
@@ -284,7 +287,15 @@ getPrefix text = T.takeWhileEnd (/= '\n') text
 #+end_src
 
 When we encounter a ~BTokenString~ token in [[f:expandBlock]]
-[[(f:expandBlock-getPrefix)]] we search for a prefix with [[f:getPrefix]]. See
+[[(f:expandBlock-getPrefix)]] we search for a prefix with [[f:getPrefix]]. A line
+can have a line label before its Noweb reference, as in ~-- (ref:x) <<foo>>~.
+Then the line comes in several tokens. So the text of a token that doesn't end a
+line goes onto the prefix that we have so far
+[[(f:expandBlock-prefix-same-line)]], and so does a line label that we keep
+[[(f:expandBlock-prefix-line-label)]]. A line label that we remove adds nothing to
+the prefix, because it adds nothing to the line. If we took the prefix from the
+last token only, the lines of ~<<foo>>~ after its first would get only the space
+after the line label as their prefix, and not ~-- ~. See
 [[ti:0101-block-expansion-prefix]] and [[ti:0101-block-expansion-prefix-nested]] for
 examples using indentation as prefixes, and
 [[ti:0101-block-expansion-prefix-nonspace]] and
@@ -800,6 +811,53 @@ checkExpansionOfText
         [ "a B,* c",
           "c ,#+d B",
           "* e"
+        ]
+    )
+  ]
+#+end_src
+
+The text before a line label is part of the prefix of a Noweb reference after
+it on the same line (see [[(f:expandBlock-prefix-same-line)]]), and so is the line
+label itself, if we keep it.
+
+#+name: t:0101-block-expansion-prefix-line-label
+#+header: :noweb off
+#+header: :line-label off
+#+begin_src haskell
+checkExpansionOfText
+  ( T.unlines
+      [ ":PROPERTIES:",
+        ":ID:       00000000-0000-0000-0000-00000000e016",
+        ":END:",
+        "",
+        "#+header: :tangle a.txt",
+        "#+begin_src text",
+        "-- (ref:x) <<b>>",
+        "#+end_src",
+        "",
+        "#+header: :tangle b.txt",
+        "#+header: :line-label tangle",
+        "#+begin_src text",
+        "-- (ref:y) <<b>>",
+        "#+end_src",
+        "",
+        "#+name: b",
+        "#+begin_src text",
+        "b1",
+        "b2",
+        "#+end_src"
+      ]
+  )
+  [ ( "a.txt",
+      T.unlines
+        [ "--  b1",
+          "--  b2"
+        ]
+    ),
+    ( "b.txt",
+      T.unlines
+        [ "-- (ref:y) b1",
+          "-- (ref:y) b2"
         ]
     )
   ]
@@ -1442,6 +1500,7 @@ Below are all of the individual test cases.
 <<t:0101-block-expansion-prefix-nonspace-nested>>
 <<t:0101-block-expansion-trailing-whitespace>>
 <<t:0101-block-expansion-special-commas>>
+<<t:0101-block-expansion-prefix-line-label>>
 <<t:0101-block-expansion-multi-line-not-first>>
 <<t:0101-block-expansion-complex>>
 <<t:0101-block-expansion-external>>

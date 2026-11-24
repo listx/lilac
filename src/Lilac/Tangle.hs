@@ -96,12 +96,14 @@ expandBlock archive gpath block existingPrefix =
   where
     expand (acc, _, _, trimEnd) BTokenPadding =
       Right (trimIf trimEnd acc <> "\n", "", False, False)
-    expand (acc, _, linkOnLine, trimEnd) (BTokenString text) =
+    expand (acc, prefix, linkOnLine, trimEnd) (BTokenString text) =
       let endsLine = T.any (== '\n') text
        in Right
             ( trimIf (trimEnd && T.isPrefixOf "\n" text) acc --
                 <> prependExistingPrefix existingPrefix text,
-              getPrefix text, --
+              if endsLine
+                then getPrefix text --
+                else prefix <> text, --
               linkOnLine && not endsLine, --
               if endsLine
                 then T.null $ getPrefix text --
@@ -134,12 +136,13 @@ expandBlock archive gpath block existingPrefix =
       | otherwise = Right (acc, prefix, linkOnLine, False) --
     expand (acc, prefix, linkOnLine, _) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))
       | Just "tangle" <- lookup "line-label" block.meta =
-          Right
-            ( acc <> "(ref:" <> (T.drop 1 $ T.dropEnd 1 lineLabel.name) <> ")",
-              prefix,
-              linkOnLine,
-              False
-            )
+          let label = "(ref:" <> (T.drop 1 $ T.dropEnd 1 lineLabel.name) <> ")"
+           in Right
+                ( acc <> label,
+                  prefix <> label, --
+                  linkOnLine,
+                  False
+                )
       | otherwise = Right (acc, prefix, linkOnLine, True) --
     expand state _ = Right state
 
