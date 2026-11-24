@@ -3971,6 +3971,23 @@ spec = do
     "broken footnote links: \"hello\""
     10
 
+  it "0013-footnotes-cell-after-definition" $ do
+    let parse = L.parseOrgDoc . (nilOidOrgDocPrefix <>) . T.unlines
+        message :: Text
+        message = "in Orgmode, this would be part of the footnote \"1\" above it"
+    forM_
+      [ ["Text[fn:1].", "", "[fn:1] A note.", "", "More text."],
+        ["Text[fn:1].", "", "[fn:1] A note.", "", "| a |"]
+      ]
+      $ \ls -> parse ls `shouldSatisfy` either (T.isInfixOf message) (const False)
+    forM_
+      [ ["Text[fn:1][fn:2].", "", "[fn:1] A note.", "", "[fn:2] Another.", "", "* Heading"],
+        ["Text[fn:1].", "", "[fn:1] A note.", "", "", "More text."],
+        ["Text[fn:1].", "", "[fn:1] A note.", "", "# A comment."],
+        ["Text[fn:1].", "", "[fn:1] A note."]
+      ]
+      $ \ls -> parse ls `shouldSatisfy` isRight
+
   shouldFailWithMessage
     "0013-footnotes-inline"
     "inline footnotes (with the definition inside the brackets) are not supported; write a reference such as \"[fn:name]\" here, and define it on its own line as \"[fn:name] ...\""
@@ -4226,7 +4243,7 @@ spec = do
   shouldFailWithMessage
     "0013-footnotes-multiple-groups"
     "cannot have more than one group of footnote definitions"
-    95
+    96
 
   shouldFailWithMessage
     "0013-footnotes-defined-twice"

@@ -1245,6 +1245,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:failIfInlineFootnote>>
 <<f:footnoteReferenceParser>>
 <<f:footnoteDefinitionParser>>
+<<f:failIfCellAfterFootnoteDefinition>>
 <<f:reconcileFootnotes>>
 <<f:recordFootnoteOffset>>
 <<f:convertToGlossaryTerm>>
@@ -7129,6 +7130,7 @@ footnoteDefinitionParser = do
     $ do
       MP.setOffset o
       fail "cannot have more than one group of footnote definitions" -- (ref:single-footnote-group)
+  failIfCellAfterFootnoteDefinition name -- (ref:f:footnoteDefinitionParser-cell-after)
   modify
     ( \s ->
         s
@@ -7138,6 +7140,69 @@ footnoteDefinitionParser = do
           }
     )
   pure $ CFootnote Footnote {name = name, body = prose}
+#+end_src
+
+In Orgmode, a footnote definition goes on until the next footnote definition,
+the next heading, or two empty lines in a row. So a paragraph (or any other
+cell) after it, with one empty line between them, is part of the footnote.
+Orgmode exports it at the bottom of the page with the footnote. Lilac's footnote
+definitions have only one paragraph. Without a check, we would weave such a cell
+where it is, as a cell of its own, without a word. So
+[[f:failIfCellAfterFootnoteDefinition]] fails for it
+[[(f:footnoteDefinitionParser-cell-after)]].
+
+[[f:paragraphParser]] stops before the newline at the end of the definition. So
+one newline is the end of its line, two are one empty line, and three are two
+empty lines. Orgmode leaves out a comment line, so we don't fail for it either. See
+[[t:0013-footnotes-cell-after-definition]].
+
+#+name: f:failIfCellAfterFootnoteDefinition
+#+begin_src haskell
+failIfCellAfterFootnoteDefinition :: Text -> OrgParser ()
+failIfCellAfterFootnoteDefinition name = do
+  o <- MP.getOffset
+  newlines <- MP.lookAhead $ MP.takeWhileP Nothing (== '\n')
+  nextLine <-
+    MP.lookAhead
+      $ MP.takeP Nothing (T.length newlines)
+      >> MP.takeWhileP Nothing (/= '\n')
+  let stars = T.takeWhile (== '*') nextLine
+      isHeading = not (T.null stars) && T.isPrefixOf " " (T.drop (T.length stars) nextLine)
+      isComment = nextLine == "#" || T.isPrefixOf "# " nextLine
+      oneEmptyLine = T.length newlines == 2
+      endsFootnote =
+        not oneEmptyLine
+          || T.isPrefixOf "[fn:" nextLine
+          || isHeading
+          || isComment
+  when (not endsFootnote) $ do
+    MP.setOffset $ o + 2
+    fail
+      $ "in Orgmode, this would be part of the footnote "
+      <> show name
+      <> " above it, which goes on until the next footnote definition, heading, or two empty lines;"
+      <> " a footnote definition in Lilac has only one paragraph, so put two empty lines before this,"
+      <> " or the footnote definitions after it"
+#+end_src
+
+#+name: t:0013-footnotes-cell-after-definition
+#+begin_src haskell
+it "0013-footnotes-cell-after-definition" $ do
+  let parse = L.parseOrgDoc . (nilOidOrgDocPrefix <>) . T.unlines
+      message :: Text
+      message = "in Orgmode, this would be part of the footnote \"1\" above it"
+  forM_
+    [ ["Text[fn:1].", "", "[fn:1] A note.", "", "More text."],
+      ["Text[fn:1].", "", "[fn:1] A note.", "", "| a |"]
+    ]
+    $ \ls -> parse ls `shouldSatisfy` either (T.isInfixOf message) (const False)
+  forM_
+    [ ["Text[fn:1][fn:2].", "", "[fn:1] A note.", "", "[fn:2] Another.", "", "* Heading"],
+      ["Text[fn:1].", "", "[fn:1] A note.", "", "", "More text."],
+      ["Text[fn:1].", "", "[fn:1] A note.", "", "# A comment."],
+      ["Text[fn:1].", "", "[fn:1] A note."]
+    ]
+    $ \ls -> parse ls `shouldSatisfy` isRight
 #+end_src
 
 When we have finished parsing the document, it's expected that all footnote
@@ -7448,6 +7513,7 @@ Hello [fn:a] world. [fn:b]
 
 [fn:b] Definition of b.
 
+
 Some other text.
 
 [fn:a] Definition of a.
@@ -7458,7 +7524,7 @@ Some other text.
 shouldFailWithMessage
   "0013-footnotes-multiple-groups"
   "cannot have more than one group of footnote definitions"
-  95
+  96
 #+end_src
 
 [[ti:0013-footnotes-defined-twice]] defines the same footnote twice, in the same
@@ -20799,6 +20865,7 @@ Below are all of the individual test cases.
 <<t:0012-tables-pipe-after-word>>
 <<t:0012-tables-no-pipe-at-end>>
 <<t:0013-footnotes-broken-link>>
+<<t:0013-footnotes-cell-after-definition>>
 <<t:0013-footnotes-inline>>
 <<t:0013-footnotes-inline-named-definition>>
 <<t:0013-footnotes-definitions-without-empty-line>>

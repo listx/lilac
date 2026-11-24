@@ -3676,6 +3676,7 @@ footnoteDefinitionParser = do
     $ do
       MP.setOffset o
       fail "cannot have more than one group of footnote definitions" --
+  failIfCellAfterFootnoteDefinition name --
   modify
     ( \s ->
         s
@@ -3685,6 +3686,32 @@ footnoteDefinitionParser = do
           }
     )
   pure $ CFootnote Footnote {name = name, body = prose}
+
+failIfCellAfterFootnoteDefinition :: Text -> OrgParser ()
+failIfCellAfterFootnoteDefinition name = do
+  o <- MP.getOffset
+  newlines <- MP.lookAhead $ MP.takeWhileP Nothing (== '\n')
+  nextLine <-
+    MP.lookAhead
+      $ MP.takeP Nothing (T.length newlines)
+      >> MP.takeWhileP Nothing (/= '\n')
+  let stars = T.takeWhile (== '*') nextLine
+      isHeading = not (T.null stars) && T.isPrefixOf " " (T.drop (T.length stars) nextLine)
+      isComment = nextLine == "#" || T.isPrefixOf "# " nextLine
+      oneEmptyLine = T.length newlines == 2
+      endsFootnote =
+        not oneEmptyLine
+          || T.isPrefixOf "[fn:" nextLine
+          || isHeading
+          || isComment
+  when (not endsFootnote) $ do
+    MP.setOffset $ o + 2
+    fail
+      $ "in Orgmode, this would be part of the footnote "
+      <> show name
+      <> " above it, which goes on until the next footnote definition, heading, or two empty lines;"
+      <> " a footnote definition in Lilac has only one paragraph, so put two empty lines before this,"
+      <> " or the footnote definitions after it"
 
 reconcileFootnotes :: OrgParser (Map Text (Int, LCI))
 reconcileFootnotes = do
