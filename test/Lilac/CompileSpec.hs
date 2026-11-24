@@ -304,12 +304,12 @@ spec = do
     )
 
   expectArchiveError
-    ["0404-duplicate-heading-oids"]
+    ["0404-duplicate-heading-oids-a", "0404-duplicate-heading-oids-b"]
     ( toString
         $ T.intercalate
           "\n"
           [ "Found duplicate OIDs:",
-            "  00000000-0000-0000-0000-00000000d042 (test/Lilac/CompileSpec/0404-duplicate-heading-oids, test/Lilac/CompileSpec/0404-duplicate-heading-oids)"
+            "  00000000-0000-0000-0000-00000000d042 (test/Lilac/CompileSpec/0404-duplicate-heading-oids-a, test/Lilac/CompileSpec/0404-duplicate-heading-oids-b)"
           ]
     )
 

@@ -3419,10 +3419,12 @@ new Org file is to copy an existing one, and it's easy to forget to change its
 ~:ID:~.
 
 [[f:findDuplicateOids]] collects the document OID and the heading OIDs
-([[id:5df15f17-c630-4ddf-bade-66084c430a07::(data:OrgDoc-headingOids)]]) of every object. It reports each OID that
-occurs more than once, along with the paths of the objects where it occurs. If two
-headings in the same document share an OID, that document's path is listed
-twice. We look at all objects, including empty ones, because an empty document
+([[id:5df15f17-c630-4ddf-bade-66084c430a07::(data:OrgDoc-headingOids)]]) of every object, and reports each OID that occurs
+more than once, along with the paths of the objects where it occurs. A document
+that gives an OID twice fails to compile (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfRepeatedHeadingOid][f:failIfRepeatedHeadingOid]]). So here each OID comes from different
+documents, unless an older version of Lilac made an object. Then we list the
+path of its document twice. We look at all objects, including empty ones, because an empty document
 still has a document OID that can be linked to.
 
 #+name: f:findDuplicateOids
@@ -3485,8 +3487,8 @@ expectArchiveError
 
 Two headings in the same document may not share an OID either.
 
-#+name: ti:0404-duplicate-heading-oids
-#+header: :tangle test/Lilac/CompileSpec/0404-duplicate-heading-oids
+#+name: ti:0404-duplicate-heading-oids-a
+#+header: :tangle test/Lilac/CompileSpec/0404-duplicate-heading-oids-a
 #+begin_src org
 :PROPERTIES:
 :ID:       00000000-0000-0000-0000-00000000d041
@@ -3495,6 +3497,14 @@ Two headings in the same document may not share an OID either.
 ,* A
 :PROPERTIES:
 :ID:       00000000-0000-0000-0000-00000000d042
+:END:
+#+end_src
+
+#+name: ti:0404-duplicate-heading-oids-b
+#+header: :tangle test/Lilac/CompileSpec/0404-duplicate-heading-oids-b
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d043
 :END:
 
 ,* B
@@ -3506,12 +3516,12 @@ Two headings in the same document may not share an OID either.
 #+name: t:0404-duplicate-heading-oids
 #+begin_src haskell
 expectArchiveError
-  ["0404-duplicate-heading-oids"]
+  ["0404-duplicate-heading-oids-a", "0404-duplicate-heading-oids-b"]
   ( toString
       $ T.intercalate
         "\n"
         [ "Found duplicate OIDs:",
-          "  00000000-0000-0000-0000-00000000d042 (test/Lilac/CompileSpec/0404-duplicate-heading-oids, test/Lilac/CompileSpec/0404-duplicate-heading-oids)"
+          "  00000000-0000-0000-0000-00000000d042 (test/Lilac/CompileSpec/0404-duplicate-heading-oids-a, test/Lilac/CompileSpec/0404-duplicate-heading-oids-b)"
         ]
   )
 #+end_src

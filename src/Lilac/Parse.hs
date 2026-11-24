@@ -866,7 +866,7 @@ headingParser = do
             headingSectionNumber = newHeadingSection,
             headingOidStack = newHeadingOidStack,
             headingOids = recordHeadingOid maybeHeadingOid s.headingOids,
-            insideHeading = False
+            insideHeading = False --
           }
     )
   pure
@@ -1061,9 +1061,25 @@ propertiesEntryParser = do
   when (key == "ID" && isNothing (Lilac.Types.fromText value)) $ do
     MP.setOffset valueOffset
     fail $ "ID " <> show value <> " is not a UUID" --
+  case Lilac.Types.fromText value of
+    Just oid | key == "ID" -> failIfRepeatedHeadingOid valueOffset value oid --
+    _ -> pure ()
   pure (key, value)
   where
     isSpaceOrTab c = c == ' ' || c == '\t'
+
+failIfRepeatedHeadingOid :: Int -> Text -> OID -> OrgParser ()
+failIfRepeatedHeadingOid offset value oid = do
+  pState <- get
+  let owner
+        | oid == pState.docOid = Just "the document"
+        | oid `elem` pState.headingOids = Just "another heading"
+        | otherwise = Nothing
+  when pState.insideHeading
+    . forM_ owner
+    $ \ownerName -> do
+      MP.setOffset offset
+      fail $ "ID " <> show value <> " is already the ID of " <> ownerName
 
 proseParser :: OrgParser Text -> OrgParser Prose
 proseParser spaceConsumer = do

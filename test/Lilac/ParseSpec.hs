@@ -799,6 +799,16 @@ spec = do
     fmap (.headingOids) (doc ":Properties:" ":Id" ":End:")
       `shouldBe` Right [fromWords 0 1]
 
+  it "0004-properties-drawer-repeated-id" $ do
+    let drawer :: Text -> [Text]
+        drawer oid = [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-00000000000" <> oid, ":END:"]
+        doc a b = L.parseOrgDoc . T.unlines $ drawer "0" <> ["", "* A"] <> drawer a <> ["", "* B"] <> drawer b
+        failsWith :: Text -> Either Text b -> Bool
+        failsWith message = either (T.isInfixOf message) (const False)
+    doc "0" "1" `shouldSatisfy` failsWith "7:12:\n  |\n7 | :ID:       00000000-0000-0000-0000-000000000000\n  |            ^\nID \"00000000-0000-0000-0000-000000000000\" is already the ID of the document"
+    doc "1" "1" `shouldSatisfy` failsWith "ID \"00000000-0000-0000-0000-000000000001\" is already the ID of another heading"
+    doc "1" "2" `shouldSatisfy` isRight
+
   shouldFailWithMessage
     "0004-properties-drawer-repeated-key"
     "the property \":ID:\" is given more than once"

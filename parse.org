@@ -1128,6 +1128,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:failIfTableElTable>>
 <<f:failIfPlanningLine>>
 <<f:propertiesEntryParser>>
+<<f:failIfRepeatedHeadingOid>>
 <<f:proseParser>>
 <<f:proseSpaceConsumer>>
 <<f:whitespaceCompressor>>
@@ -10866,7 +10867,7 @@ headingParser = do
             headingSectionNumber = newHeadingSection,
             headingOidStack = newHeadingOidStack,
             headingOids = recordHeadingOid maybeHeadingOid s.headingOids,
-            insideHeading = False
+            insideHeading = False -- (ref:f:headingParser-insideHeading-False)
           }
     )
   pure
@@ -11751,6 +11752,9 @@ propertiesEntryParser = do
   when (key == "ID" && isNothing (Lilac.Types.fromText value)) $ do
     MP.setOffset valueOffset
     fail $ "ID " <> show value <> " is not a UUID" -- (ref:f:propertiesEntryParser-validate-id)
+  case Lilac.Types.fromText value of
+    Just oid | key == "ID" -> failIfRepeatedHeadingOid valueOffset value oid -- (ref:f:propertiesEntryParser-repeated-id)
+    _ -> pure ()
   pure (key, value)
   where
     isSpaceOrTab c = c == ' ' || c == '\t'
@@ -11791,6 +11795,51 @@ deviate from Org. But the alternative would be worse. If we ignored the ID of a
 heading, the heading would not be a link target. Every link to it would then
 fail as a broken link, and that error points at the link instead of at the ID
 that is wrong.
+
+A heading also can't have the ID of its document, or of another heading of the
+same document [[(f:propertiesEntryParser-repeated-id)]]. Links to that ID would
+lead to only one of them, and Noweb references through it to blocks under only
+one of them. ~lilac archive~ fails for an ID that two documents have (see
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateOids][f:findDuplicateOids]]). If that were the only check for an ID that a single
+document gives twice, its error would name the same object twice, and no line.
+So [[f:failIfRepeatedHeadingOid]] fails for it when we compile the document, at
+the ID, as for a name or a tangle path that a document gives twice.
+
+[[f:failIfRepeatedHeadingOid]] only looks at the drawer of a heading. We parse
+that drawer while ~insideHeading~ is still ~True~, because [[f:headingParser]] only
+sets it back to ~False~ after the drawer [[(f:headingParser-insideHeading-False)]].
+The drawer of the document comes before we know its ~docOid~, and has nothing to
+clash with. See
+[[t:0004-properties-drawer-repeated-id]].
+
+#+name: f:failIfRepeatedHeadingOid
+#+begin_src haskell
+failIfRepeatedHeadingOid :: Int -> Text -> OID -> OrgParser ()
+failIfRepeatedHeadingOid offset value oid = do
+  pState <- get
+  let owner
+        | oid == pState.docOid = Just "the document"
+        | oid `elem` pState.headingOids = Just "another heading"
+        | otherwise = Nothing
+  when pState.insideHeading
+    . forM_ owner
+    $ \ownerName -> do
+      MP.setOffset offset
+      fail $ "ID " <> show value <> " is already the ID of " <> ownerName
+#+end_src
+
+#+name: t:0004-properties-drawer-repeated-id
+#+begin_src haskell
+it "0004-properties-drawer-repeated-id" $ do
+  let drawer :: Text -> [Text]
+      drawer oid = [":PROPERTIES:", ":ID:       00000000-0000-0000-0000-00000000000" <> oid, ":END:"]
+      doc a b = L.parseOrgDoc . T.unlines $ drawer "0" <> ["", "* A"] <> drawer a <> ["", "* B"] <> drawer b
+      failsWith :: Text -> Either Text b -> Bool
+      failsWith message = either (T.isInfixOf message) (const False)
+  doc "0" "1" `shouldSatisfy` failsWith "7:12:\n  |\n7 | :ID:       00000000-0000-0000-0000-000000000000\n  |            ^\nID \"00000000-0000-0000-0000-000000000000\" is already the ID of the document"
+  doc "1" "1" `shouldSatisfy` failsWith "ID \"00000000-0000-0000-0000-000000000001\" is already the ID of another heading"
+  doc "1" "2" `shouldSatisfy` isRight
+#+end_src
 
 The spaces and tabs at the end of a value are not part of it
 [[(f:propertiesEntryParser-trailing-spaces)]], as in Orgmode, and as for keywords
@@ -20895,6 +20944,7 @@ Below are all of the individual test cases.
 <<t:0004-properties-trailing-spaces>>
 <<t:0004-properties-drawer-spaces-at-end-of-line>>
 <<t:0004-properties-drawer-any-case>>
+<<t:0004-properties-drawer-repeated-id>>
 <<t:0004-properties-drawer-repeated-key>>
 <<t:0004-properties-drawer-misplaced>>
 <<t:0004-lines-read-as-paragraphs>>
