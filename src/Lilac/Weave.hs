@@ -2494,6 +2494,7 @@ weaveBacklinksForExternalObj (externalObjGPath, edges) = do
             [(reverse $ map fst group, target)]
        in sortBy --
             ( comparing (negate . length . fst)
+                <> comparing ((toNormalizedText <$>) . gciToName archive 0 . snd)
                 <> comparing (gciToName archive 0 . snd)
             )
             . concatMap coalesce
@@ -2601,7 +2602,9 @@ renderPreciseBacklink weaveConf (maybeHeadingGci, cellGci, linkNumber) =
 
 weaveNamedCellsIndex :: [Cell] -> HtmlWeaver ()
 weaveNamedCellsIndex cells = do
-  let namedCells = getNamedCells cells --
+  let namedCells =
+        sortOn (\pair@(prose, _) -> (toNormalizedText prose, pair)) --
+          $ getNamedCells cells --
       lenNamedCells = T.show $ length namedCells
   when (length namedCells > 0) $ do
     div_

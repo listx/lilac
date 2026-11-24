@@ -9047,6 +9047,7 @@ weaveBacklinksForExternalObj (externalObjGPath, edges) = do
             [(reverse $ map fst group, target)]
        in sortBy -- (ref:f:weaveBacklinksForExternalObj-sortBy)
             ( comparing (negate . length . fst)
+                <> comparing ((toNormalizedText <$>) . gciToName archive 0 . snd)
                 <> comparing (gciToName archive 0 . snd)
             )
             . concatMap coalesce
@@ -9059,7 +9060,9 @@ groups edges by the target cell, so that we can see which cells are the most
 popular from external objects. So instead of ~[(1, 2), (5, 2), (4, 7)]~ we get
 ~[([1, 5], 2), ([4], 7)]~. It uses ~sortBy~ [[(f:weaveBacklinksForExternalObj-sortBy)]]
 to first sort by the number of external indices first, and then by the name of
-the internal cell being referenced.
+the internal cell being referenced. It compares the names with
+[[f:toNormalizedText]], as [[f:getNamedCells]] does, and only then as they are
+stored, so that names that only differ in case come in the same order each time.
 
 [[(f:weaveBacklinks-getRootRelativeOrgDocLink)]] uses [[f:getRootRelativeOrgDocLink]],
 to get the correct link back to the external document.
@@ -9131,7 +9134,9 @@ the reader.
 #+begin_src haskell
 weaveNamedCellsIndex :: [Cell] -> HtmlWeaver ()
 weaveNamedCellsIndex cells = do
-  let namedCells = getNamedCells cells -- (ref:f:weaveNamedCellsIndex-getNamedCells)
+  let namedCells =
+        sortOn (\pair@(prose, _) -> (toNormalizedText prose, pair)) -- (ref:f:weaveNamedCellsIndex-sortOn)
+          $ getNamedCells cells -- (ref:f:weaveNamedCellsIndex-getNamedCells)
       lenNamedCells = T.show $ length namedCells
   when (length namedCells > 0) $ do
     div_
@@ -9150,19 +9155,26 @@ weaveNamedCellsIndex cells = do
                 weaveProse prose
 #+end_src
 
-[[f:getNamedCells]] filters out cells that are unnamed, and also sorts them by the
-name for a clean listing at [[(f:weaveNamedCellsIndex-getNamedCells)]].
+[[f:getNamedCells]] filters out cells that are unnamed
+[[(f:weaveNamedCellsIndex-getNamedCells)]], and [[f:weaveNamedCellsIndex]] sorts
+them by name for a clean listing [[(f:weaveNamedCellsIndex-sortOn)]]. It compares
+the names with [[f:toNormalizedText]], as a printed glossary does, so that ~alpha~
+comes before ~Zeta~. If we sorted the names as they are stored, every name with
+a capital letter would come first. You may think that [[f:getNamedCells]] could
+sort them itself. However, it is in =Lilac.Types=, which can't use
+[[f:toNormalizedText]], so the sorting is here. Names that only differ in case or
+in style still come in the same order each time, because the whole pair breaks
+the tie.
 
 #+name: f:getNamedCells
 #+begin_src haskell
 getNamedCells :: [Cell] -> [(Prose, Cell)]
 getNamedCells cells =
-  sort
-    $ [ (prose, cell)
-      | cell <- cells,
-        Just prose <- [getCellName cell],
-        isNotHiddenBlock cell
-      ]
+  [ (prose, cell)
+  | cell <- cells,
+    Just prose <- [getCellName cell],
+    isNotHiddenBlock cell
+  ]
   where
     -- (ref:f:getNamedCells-isNotHiddenBlock)
     isNotHiddenBlock :: Cell -> Bool
@@ -9175,6 +9187,33 @@ getNamedCells cells =
 
 [[(f:getNamedCells-isNotHiddenBlock)]] filters out blocks that have been hidden,
 such as index blocks [[(f:weaveCell-hide-index-block)]].
+
+[[t:0300-weave-named-cells-order]] checks that ~alpha~ is listed before ~Zeta~,
+though ~Zeta~ comes first in the document.
+
+#+name: ti:0300-weave-named-cells-order
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-named-cells-order
+#+begin_src org
+,#+name: Zeta
+,#+begin_src txt
+z
+,#+end_src
+
+,#+name: alpha
+,#+begin_src txt
+a
+,#+end_src
+#+end_src
+
+#+name: t:0300-weave-named-cells-order
+#+begin_src haskell
+weaveExpect
+  "0300-weave-named-cells-order"
+  [ "Named cells (2)",
+    "<span class=\"verbatim\">alpha</span>",
+    "<span class=\"verbatim\">Zeta</span>"
+  ]
+#+end_src
 
 ** Footer
 
@@ -9639,6 +9678,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>
 <<t:0300-weave-glossary-ids>>
+<<t:0300-weave-named-cells-order>>
 <<t:0300-weave-glossary-equations>>
 <<t:0300-weave-glossary-term-markup>>
 <<t:0300-weave-footnotes-in-names>>

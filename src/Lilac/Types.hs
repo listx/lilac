@@ -248,12 +248,11 @@ getTangled b
 
 getNamedCells :: [Cell] -> [(Prose, Cell)]
 getNamedCells cells =
-  sort
-    $ [ (prose, cell)
-      | cell <- cells,
-        Just prose <- [getCellName cell],
-        isNotHiddenBlock cell
-      ]
+  [ (prose, cell)
+  | cell <- cells,
+    Just prose <- [getCellName cell],
+    isNotHiddenBlock cell
+  ]
   where
     --
     isNotHiddenBlock :: Cell -> Bool

@@ -331,6 +331,13 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-named-cells-order"
+    [ "Named cells (2)",
+      "<span class=\"verbatim\">alpha</span>",
+      "<span class=\"verbatim\">Zeta</span>"
+    ]
+
+  weaveExpect
     "0300-weave-glossary-equations"
     [ "<a href=\"#eq-1\" class=\"self-link\">\\begin{equation}a + b\\end{equation}</a>",
       "<a href=\"#eq-1\" class=\"self-link\">\\[a + b\\]</a>"
