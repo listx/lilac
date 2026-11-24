@@ -385,9 +385,11 @@ starter project again and of the names of languages, came next. Its findings
 are under [[id:800f9921-207f-42dc-969c-485ecfb75695][Audit of the starter project again, and of the names of languages]].
 A sixty-sixth audit, of the fix for the names of languages, came next. Its
 findings are under [[id:9a70619e-afeb-4cad-8a58-b527bfdf72b5][Audit of the fix for the names of languages]]. A
-sixty-seventh audit, of what is in the way of the output, came last. Its
-findings are under [[id:e136004d-61fc-4e4b-8011-49a69413d0a1][Audit of what is in the way of the output]], at the end
-of this section.
+sixty-seventh audit, of what is in the way of the output, came next. Its
+findings are under [[id:e136004d-61fc-4e4b-8011-49a69413d0a1][Audit of what is in the way of the output]]. A
+sixty-eighth audit, of the fix for what is in the way of the output, came last.
+Its findings are under [[id:d29edef6-6384-4281-9df1-9713bbe6fe9b][Audit of the fix for what is in the way of the output]],
+at the end of this section.
 
 ** Wrong output
 
@@ -3820,3 +3822,28 @@ way of a tangled file or a page. It can be a directory at its path, or a file
 where it needs a directory. We only find it when we write that file. By then
 we have written the files before it, and ~lilac tangle~ never prints the list of
 the files that it wrote.
+
+** Audit of the fix for what is in the way of the output
+:PROPERTIES:
+:ID:       d29edef6-6384-4281-9df1-9713bbe6fe9b
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (530 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It wove into directories where something was in the way of each kind of file
+that ~lilac weave~ writes: a page, the CSS and JavaScript files, and the image of
+a figure. A page that something is in the way of already fails before we write
+any page. We reproduced every item below with a ~lilac~ built from the commit
+that fixed the last of the items above.
+
+*** TODO weave: check the paths of CSS, JavaScript, and images before writing anything
+
+After the last audit, ~lilac weave~ checks the paths of its pages before writing
+any of them, and its prose says that it fails "before writing anything". But
+~--write-css~ and ~--write-js~ write their files before we weave the pages. So we
+write them even when we can't write a page. We also only copy the images of
+figures after we write every page, so we only find a directory at the path of
+one then.
