@@ -1159,6 +1159,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:angleLinkParser>>
 <<f:fileLinkParser>>
 <<f:registerFilePathErrors>>
+<<f:rawLinkStartParser>>
 <<f:rawLinkParser>>
 <<f:inlineSourceBlockParser>>
 <<f:macroParser>>
@@ -3515,9 +3516,7 @@ textParser styleMask
               && not pState.insideCitePrefix
               && not pState.insideLinkDisplayName
           )
-          . MP.notFollowedBy
-          $ MP.takeWhile1P Nothing isAlphaChar
-          >> string "://"
+          $ MP.notFollowedBy rawLinkStartParser
         when (not pState.insideLinkDisplayName) -- (ref:f:textParser-angle-link)
           . MP.notFollowedBy
           $ char '<'
@@ -6411,14 +6410,56 @@ have the raw URI as is directly in the prose. Generally speaking, you should
 always use the double bracket syntax if you can, and only use raw links if they
 are short enough to fit on a single line.
 
+A raw link starts with a protocol and ~://~, as in ~https://example.com~, or with
+~mailto:~ [[(f:rawLinkStartParser-mailto)]], as in ~mailto:a@b.c~, which Orgmode
+also reads as a link. [[f:rawLinkStartParser]] tells where one starts, both for
+[[f:rawLinkParser]] and for the plain text before it (see
+[[(f:textParser-raw-link)]]). A ~mailto:~ with nothing right after it, as in
+~the mailto: scheme~, is still text.
+See [[t:0006-links-raw-mailto]].
+
+#+name: f:rawLinkStartParser
+#+begin_src haskell
+rawLinkStartParser :: OrgParser ()
+rawLinkStartParser =
+  MP.choice
+    [ MP.try $ do
+        _ <- MP.takeWhile1P (Just "(raw link) protocol") isAlphaChar
+        void $ string "://",
+      MP.hidden . MP.try $ do
+        _ <- string "mailto:" -- (ref:f:rawLinkStartParser-mailto)
+        void $ MP.satisfy isRawLinkChar
+    ]
+
+isRawLinkChar :: Char -> Bool
+isRawLinkChar c = N.isAllowedInURI c && c `notElem` ['[', ']'] -- (ref:rawLinkParser-isRawLinkChar)
+#+end_src
+
+#+name: t:0006-links-raw-mailto
+#+begin_src haskell
+it "0006-links-raw-mailto" $ do
+  let links :: Text -> Either Text [(Text, [Text])]
+      links line =
+        fmap
+          ( \doc ->
+              [ (T.pack (show uri), [styledText.body | styledText <- link.name])
+              | CParagraph (Prose tokens) <- doc.cells,
+                PTokenLink link _ <- tokens,
+                LinkTargetURI uri <- [link.target]
+              ]
+          )
+          . L.parseOrgDoc
+          $ T.unlines [nilOidOrgDocPrefix, line]
+  links "Mail mailto:a@b.c, or (mailto:d@e.f)."
+    `shouldBe` Right [("mailto:a@b.c", ["mailto:a@b.c"]), ("mailto:d@e.f", ["mailto:d@e.f"])]
+  links "The mailto: scheme, and xmailto:a@b.c." `shouldBe` Right []
+#+end_src
+
 #+name: f:rawLinkParser
 #+begin_src haskell
 rawLinkParser :: OrgParser Link
 rawLinkParser = do
-  _ <- MP.try . MP.lookAhead $ do
-    _ <- MP.takeWhile1P (Just "(raw link) protocol") isAlphaChar
-    _ <- string "://"
-    pure ()
+  _ <- MP.try $ MP.lookAhead rawLinkStartParser
   candidate <-
     urlPrefix
       <$> MP.lookAhead (MP.takeWhile1P Nothing isRawLinkChar) -- (ref:rawLinkParser-lookAhead)
@@ -6438,8 +6479,6 @@ rawLinkParser = do
               ]
           }
   where
-    isRawLinkChar :: Char -> Bool
-    isRawLinkChar c = N.isAllowedInURI c && c `notElem` ['[', ']'] -- (ref:rawLinkParser-isRawLinkChar)
     urlPrefix :: Text -> String
     urlPrefix = T.unpack . T.dropWhileEnd isTrailing . T.pack . takeBalanced 0 . T.unpack -- (ref:rawLinkParser-urlPrefix)
     takeBalanced :: Int -> String -> String
@@ -20895,6 +20934,7 @@ Below are all of the individual test cases.
 <<t:0006-links-raw>>
 <<t:0006-links-raw-parentheses>>
 <<t:0006-links-raw-after-punctuation>>
+<<t:0006-links-raw-mailto>>
 <<t:0006-links>>
 <<t:0006-links-web-protocols>>
 <<t:0006-links-web-space>>

@@ -1275,9 +1275,7 @@ textParser styleMask
               && not pState.insideCitePrefix
               && not pState.insideLinkDisplayName
           )
-          . MP.notFollowedBy
-          $ MP.takeWhile1P Nothing isAlphaChar
-          >> string "://"
+          $ MP.notFollowedBy rawLinkStartParser
         when (not pState.insideLinkDisplayName) --
           . MP.notFollowedBy
           $ char '<'
@@ -1784,12 +1782,23 @@ registerFilePathErrors offset path
         . Set.singleton
         . MP.ErrorFail
 
+rawLinkStartParser :: OrgParser ()
+rawLinkStartParser =
+  MP.choice
+    [ MP.try $ do
+        _ <- MP.takeWhile1P (Just "(raw link) protocol") isAlphaChar
+        void $ string "://",
+      MP.hidden . MP.try $ do
+        _ <- string "mailto:" --
+        void $ MP.satisfy isRawLinkChar
+    ]
+
+isRawLinkChar :: Char -> Bool
+isRawLinkChar c = N.isAllowedInURI c && c `notElem` ['[', ']'] --
+
 rawLinkParser :: OrgParser Link
 rawLinkParser = do
-  _ <- MP.try . MP.lookAhead $ do
-    _ <- MP.takeWhile1P (Just "(raw link) protocol") isAlphaChar
-    _ <- string "://"
-    pure ()
+  _ <- MP.try $ MP.lookAhead rawLinkStartParser
   candidate <-
     urlPrefix
       <$> MP.lookAhead (MP.takeWhile1P Nothing isRawLinkChar) --
@@ -1809,8 +1818,6 @@ rawLinkParser = do
               ]
           }
   where
-    isRawLinkChar :: Char -> Bool
-    isRawLinkChar c = N.isAllowedInURI c && c `notElem` ['[', ']'] --
     urlPrefix :: Text -> String
     urlPrefix = T.unpack . T.dropWhileEnd isTrailing . T.pack . takeBalanced 0 . T.unpack --
     takeBalanced :: Int -> String -> String

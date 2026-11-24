@@ -1528,6 +1528,23 @@ spec = do
       ]
       []
 
+  it "0006-links-raw-mailto" $ do
+    let links :: Text -> Either Text [(Text, [Text])]
+        links line =
+          fmap
+            ( \doc ->
+                [ (T.pack (show uri), [styledText.body | styledText <- link.name])
+                | CParagraph (Prose tokens) <- doc.cells,
+                  PTokenLink link _ <- tokens,
+                  LinkTargetURI uri <- [link.target]
+                ]
+            )
+            . L.parseOrgDoc
+            $ T.unlines [nilOidOrgDocPrefix, line]
+    links "Mail mailto:a@b.c, or (mailto:d@e.f)."
+      `shouldBe` Right [("mailto:a@b.c", ["mailto:a@b.c"]), ("mailto:d@e.f", ["mailto:d@e.f"])]
+    links "The mailto: scheme, and xmailto:a@b.c." `shouldBe` Right []
+
   shouldParseWithState
     "0006-links"
     ( nilOrgDoc
