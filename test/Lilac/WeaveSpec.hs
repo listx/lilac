@@ -131,7 +131,9 @@ spec = do
     "0300-weave-block-orgmode-language-names"
     [ "<code class=\"sourceCode\"><span class=\"cf\">for</span>",
       "<code class=\"sourceCode\"><span class=\"cf\">for</span>",
-      "<code class=\"sourceCode\"><span class=\"kw\">SELECT</span>"
+      "<code class=\"sourceCode\"><span class=\"kw\">SELECT</span>",
+      "<code class=\"sourceCode\"><span class=\"kw\">\\section</span>",
+      "<code class=\"sourceCode\"><span class=\"kw\">[Desktop Entry]</span>"
     ]
 
   weaveExpect

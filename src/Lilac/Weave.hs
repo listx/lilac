@@ -1026,10 +1026,32 @@ colorizeText lang txt
   where
     targetLang
       | lowerLang `elem` ["emacs-lisp", "elisp"] = "lisp" --
-      | lowerLang `elem` ["gitconfig"] = "ini" --
-      | lowerLang `elem` ["shell", "screen"] = "bash" --
+      | lowerLang `elem` ["gitconfig", "desktop"] = "ini" --
+      | lowerLang `elem` orgmodeShells = "bash" --
       | lowerLang `elem` ["sqlite"] = "sql"
+      | lowerLang `elem` ["beamer"] = "latex"
       | otherwise = lowerLang
+    orgmodeShells :: [Text]
+    orgmodeShells =
+      [ "ash",
+        "bash2",
+        "dash",
+        "dtksh",
+        "es",
+        "itcsh",
+        "jcsh",
+        "jsh",
+        "ksh",
+        "ksh88",
+        "mksh",
+        "oash",
+        "pdksh",
+        "posix",
+        "screen",
+        "shell",
+        "wksh",
+        "wsh"
+      ]
     lowerLang = T.toLower lang --
     defaultTokeniserConfig = Sky.TokenizerConfig Sky.defaultSyntaxMap False
 
