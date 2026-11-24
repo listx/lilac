@@ -1929,6 +1929,7 @@ weaveGlossary isGlobal = do
                     $ M.toList originObj.orgDoc.glossary
         when (terms /= []) $ toHtmlRaw @Text "<dl class=\"global-glossary\">"
         toHtmlRaw
+          . withoutEquationNumbers --
           . withoutHtmlIds --
           . renderAsText weaveConf
           $ forM_ terms weaveCollectedGlossaryTerm
@@ -1945,6 +1946,11 @@ withoutHtmlIds html = case T.breakOn htmlIdStart html of
             . T.dropWhile (/= '"')
             $ T.drop (T.length htmlIdStart) rest
         )
+
+withoutEquationNumbers :: Text -> Text
+withoutEquationNumbers =
+  T.replace "\\end{equation}</a>" "\\]</a>"
+    . T.replace "class=\"self-link\">\\begin{equation}" "class=\"self-link\">\\["
 
 htmlIdStart :: Text
 htmlIdStart = " id=\""

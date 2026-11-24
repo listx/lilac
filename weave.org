@@ -522,6 +522,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:weaveBibliography>>
 <<f:weaveGlossary>>
 <<f:withoutHtmlIds>>
+<<f:withoutEquationNumbers>>
 <<f:htmlIdStart>>
 <<f:weaveCollectedGlossaryTerm>>
 <<f:pointPageAnchorsTo>>
@@ -1557,7 +1558,9 @@ MathJax expects when numbering equations (namely, that ~\begin{equation}~ and ~\
 start numbered and unnumbered equations), so the way we number equations and the
 way MathJax numbers equations is the same. In other words, we can let MathJax
 number equations for us and those automatically generated equation numbers
-should line up with what we have.
+should line up with what we have. A printed glossary repeats the equations of
+its definitions, so it weaves them without numbers (see
+[[f:withoutEquationNumbers]]), and they don't count.
 
 [[(MathJax customization-delimiters)]] tells MathJax to look only for the
 delimiters of math that Lilac reads: ~\(~ ... ~\)~ for inline math, and ~\[~ ...
@@ -6068,6 +6071,7 @@ weaveGlossary isGlobal = do
                     $ M.toList originObj.orgDoc.glossary
         when (terms /= []) $ toHtmlRaw @Text "<dl class=\"global-glossary\">"
         toHtmlRaw
+          . withoutEquationNumbers -- (ref:f:weaveGlossary-withoutEquationNumbers)
           . withoutHtmlIds -- (ref:f:weaveGlossary-withoutHtmlIds)
           . renderAsText weaveConf
           $ forM_ terms weaveCollectedGlossaryTerm
@@ -6134,6 +6138,51 @@ weaveExpect
   [ "<a href=\"#b-x\" class=\"internal-link\" id=\"linkNumber-",
     "id=\"b-x\"",
     "<a href=\"#b-x\" class=\"internal-link\">x</a>"
+  ]
+#+end_src
+
+The copies of numbered equations must not get numbers of their own either.
+MathJax numbers every ~\begin{equation}~ of the page in turn (see
+[[(MathJax customization-numbering)]]). So each copy would take a number, and
+every equation after the collection would show a number one more than its own.
+So we weave the copies as unnumbered math
+[[(f:weaveGlossary-withoutEquationNumbers)]], with [[f:withoutEquationNumbers]], and
+the link back to the original equation still leads to its number.
+
+#+name: f:withoutEquationNumbers
+#+begin_src haskell
+withoutEquationNumbers :: Text -> Text
+withoutEquationNumbers =
+  T.replace "\\end{equation}</a>" "\\]</a>"
+    . T.replace "class=\"self-link\">\\begin{equation}" "class=\"self-link\">\\["
+#+end_src
+
+We only replace the markers that [[f:weaveMathFragmentStandalone]] writes right
+inside the link of an equation to itself. Text cannot have a ~"~ or a ~<~ in it,
+because we escape them as ~&quot;~ and ~&lt;~. So we leave a ~\begin{equation}~
+written in the text of a definition, such as in code, as it is.
+[[t:0300-weave-glossary-equations]] checks that the copy has no number.
+
+#+name: ti:0300-weave-glossary-equations
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-glossary-equations
+#+begin_src org
+Terms:
+
+  - term :: The sum:
+
+    \begin{equation}
+    a + b
+    \end{equation}
+
+,#+print_glossary: local
+#+end_src
+
+#+name: t:0300-weave-glossary-equations
+#+begin_src haskell
+weaveExpect
+  "0300-weave-glossary-equations"
+  [ "<a href=\"#eq-1\" class=\"self-link\">\\begin{equation}a + b\\end{equation}</a>",
+    "<a href=\"#eq-1\" class=\"self-link\">\\[a + b\\]</a>"
   ]
 #+end_src
 
@@ -9557,6 +9606,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-footnote-anchor>>
 <<t:0300-weave-citation-links>>
 <<t:0300-weave-glossary-ids>>
+<<t:0300-weave-glossary-equations>>
 <<t:0300-weave-glossary-term-markup>>
 <<t:0300-weave-footnotes-in-names>>
 <<t:0300-weave-toc-ids>>

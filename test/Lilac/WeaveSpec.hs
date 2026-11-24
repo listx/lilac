@@ -331,6 +331,12 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-glossary-equations"
+    [ "<a href=\"#eq-1\" class=\"self-link\">\\begin{equation}a + b\\end{equation}</a>",
+      "<a href=\"#eq-1\" class=\"self-link\">\\[a + b\\]</a>"
+    ]
+
+  weaveExpect
     "0300-weave-glossary-term-markup"
     [ "<dl><div id=\"glossary-c-1-Widget\" class=\"glossary-term cell-idx\"><dt id=\"c-1\">Widget</dt><dd>",
       "A thing.</dd></div></dl>"
