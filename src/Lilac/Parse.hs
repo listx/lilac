@@ -362,8 +362,14 @@ skipNewlinesAndComments =
   where
     whiteSpaceParser :: OrgParser ()
     whiteSpaceParser = do
-      _ <- MP.takeWhile1P (Just "newline") (== '\n') --
+      newlines <- MP.takeWhile1P (Just "newline") (== '\n') --
       pState <- get
+      when (not (null pState.listLevels) && T.length newlines > 2) $ do
+        listGoesOn <- MP.option False . MP.lookAhead $ True <$ char ' ' --
+        when listGoesOn
+          . fail
+          $ "two empty lines in a row end a list in Orgmode, so what comes after them is not in the list above;"
+          <> " use one empty line inside a list, and put something else, such as a paragraph, between two lists"
       _ <-
         MP.optional
           . MP.try --
@@ -2016,10 +2022,27 @@ newlineAndIndentParser expectedIndentLen = do
         MP.setOffset $ o + T.length indent
         fail $ k <> " needs an empty line before it"
     isKeywordChar c = isAlphaNum c || c == '_' || c == '-'
-    maybeIndent =
+    maybeIndent = do
+      failIfIndentMismatch --
       if (expectedIndentLen == 0)
         then nonSpace
         else MP.eof <|> exactIndent
+    failIfIndentMismatch :: OrgParser ()
+    failIfIndentMismatch = do
+      o <- MP.getOffset
+      indent <- MP.lookAhead $ MP.takeWhileP Nothing (== ' ')
+      hasText <- MP.option False . MP.try . MP.lookAhead $ do
+        _ <- string indent
+        True <$ MP.satisfy (/= '\n')
+      when (hasText && T.length indent /= expectedIndentLen) $ do
+        MP.setOffset $ o + T.length indent
+        fail
+          $ "this line goes on the paragraph above it, so it must start "
+          <> ( if expectedIndentLen == 0
+                 then "at the start of the line"
+                 else "after " <> show expectedIndentLen <> " spaces"
+             )
+          <> ", as the lines of that paragraph do; put an empty line before it if it starts something else"
     nonSpace :: OrgParser ()
     nonSpace = MP.notFollowedBy (char ' ')
     exactIndent :: OrgParser ()

@@ -841,19 +841,19 @@ spec = do
     "indentation does not fit into existing levels"
     21
 
-  shouldFailWithError
+  shouldFailWithMessage
     "0005-paragraph-indentation-mismatch-over-list-body"
-    (utoks " ")
-    14
+    "this line goes on the paragraph above it, so it must start after 5 spaces, as the lines of that paragraph do; put an empty line before it if it starts something else"
+    16
 
-  shouldFailWithError
+  shouldFailWithMessage
     "0005-paragraph-indentation-mismatch-over"
-    (utoks " ")
-    4
+    "this line goes on the paragraph above it, so it must start at the start of the line, as the lines of that paragraph do; put an empty line before it if it starts something else"
+    6
 
-  shouldFailWithError
+  shouldFailWithMessage
     "0005-paragraph-indentation-mismatch-under-list-body"
-    (utoks "b" <> etoks " ")
+    "this line goes on the paragraph above it, so it must start after 5 spaces, as the lines of that paragraph do; put an empty line before it if it starts something else"
     12
 
   shouldParseWith
@@ -2846,6 +2846,22 @@ spec = do
           ]
       ]
       []
+
+  it "0009-list-two-empty-lines" $ do
+    let parse = L.parseOrgDoc . (nilOidOrgDocPrefix <>) . T.unlines
+        message :: Text
+        message = "two empty lines in a row end a list in Orgmode"
+    forM_
+      [ ["  1) a", "", "", "  2) b"],
+        ["  - a", "", "    more", "", "", "    more"],
+        ["  - a", "", "    # A comment.", "", "", "  - b"]
+      ]
+      $ \ls -> parse ls `shouldSatisfy` either (T.isInfixOf message) (const False)
+    forM_
+      [ ["  - a", "", "  - b"],
+        ["  - a", "", "", "Not in the list."]
+      ]
+      $ \ls -> parse ls `shouldSatisfy` isRight
 
   shouldParseWith
     "0009-list-indentation-nested-with-text"

@@ -1392,8 +1392,14 @@ skipNewlinesAndComments =
   where
     whiteSpaceParser :: OrgParser ()
     whiteSpaceParser = do
-      _ <- MP.takeWhile1P (Just "newline") (== '\n') -- (ref:whiteSpaceParser-newline-only)
+      newlines <- MP.takeWhile1P (Just "newline") (== '\n') -- (ref:whiteSpaceParser-newline-only)
       pState <- get
+      when (not (null pState.listLevels) && T.length newlines > 2) $ do
+        listGoesOn <- MP.option False . MP.lookAhead $ True <$ char ' ' -- (ref:whiteSpaceParser-two-empty-lines)
+        when listGoesOn
+          . fail
+          $ "two empty lines in a row end a list in Orgmode, so what comes after them is not in the list above;"
+          <> " use one empty line inside a list, and put something else, such as a paragraph, between two lists"
       _ <-
         MP.optional
           . MP.try -- (ref:whiteSpaceParser-try)
@@ -1409,6 +1415,37 @@ skipNewlinesAndComments =
       void
         $ endLineParser "#+begin_comment"
         >> MP.manyTill MP.anySingle (endLineParser "#+end_comment") -- (ref:blockCommentParser)
+#+end_src
+
+In Orgmode, two empty lines in a row end a list, with all of its items. So what
+comes after them is not in the list, even if it is indented like the text of an
+item, and a list item after them starts a new list. If Lilac took them like one
+empty line, we would weave such a paragraph in the list item above it, and two
+such lists as one, without a word. So ~whiteSpaceParser~ fails inside a list if
+two empty lines come before an indented line. That makes three newlines, with
+the one that ends the line before them
+[[(whiteSpaceParser-two-empty-lines)]]. Lilac's lists can't end at an indented line
+(see [[id:58f69993-599d-4389-ba47-3056b1bb2350][List items]]), so the only way to write this is with one empty line, or with
+something that is not indented between the two lists. See
+[[t:0009-list-two-empty-lines]].
+
+#+name: t:0009-list-two-empty-lines
+#+begin_src haskell
+it "0009-list-two-empty-lines" $ do
+  let parse = L.parseOrgDoc . (nilOidOrgDocPrefix <>) . T.unlines
+      message :: Text
+      message = "two empty lines in a row end a list in Orgmode"
+  forM_
+    [ ["  1) a", "", "", "  2) b"],
+      ["  - a", "", "    more", "", "", "    more"],
+      ["  - a", "", "    # A comment.", "", "", "  - b"]
+    ]
+    $ \ls -> parse ls `shouldSatisfy` either (T.isInfixOf message) (const False)
+  forM_
+    [ ["  - a", "", "  - b"],
+      ["  - a", "", "", "Not in the list."]
+    ]
+    $ \ls -> parse ls `shouldSatisfy` isRight
 #+end_src
 
 The three arguments to ~L.space~ [[(L.space-arguments)]] (where ~L~ stands for
@@ -10120,10 +10157,27 @@ newlineAndIndentParser expectedIndentLen = do
         MP.setOffset $ o + T.length indent
         fail $ k <> " needs an empty line before it"
     isKeywordChar c = isAlphaNum c || c == '_' || c == '-'
-    maybeIndent =
+    maybeIndent = do
+      failIfIndentMismatch -- (ref:newlineAndIndentParser-indent-mismatch)
       if (expectedIndentLen == 0)
         then nonSpace
         else MP.eof <|> exactIndent
+    failIfIndentMismatch :: OrgParser ()
+    failIfIndentMismatch = do
+      o <- MP.getOffset
+      indent <- MP.lookAhead $ MP.takeWhileP Nothing (== ' ')
+      hasText <- MP.option False . MP.try . MP.lookAhead $ do
+        _ <- string indent
+        True <$ MP.satisfy (/= '\n')
+      when (hasText && T.length indent /= expectedIndentLen) $ do
+        MP.setOffset $ o + T.length indent
+        fail
+          $ "this line goes on the paragraph above it, so it must start "
+          <> ( if expectedIndentLen == 0
+                 then "at the start of the line"
+                 else "after " <> show expectedIndentLen <> " spaces"
+             )
+          <> ", as the lines of that paragraph do; put an empty line before it if it starts something else"
     nonSpace :: OrgParser ()
     nonSpace = MP.notFollowedBy (char ' ')
     exactIndent :: OrgParser ()
@@ -16793,7 +16847,12 @@ shouldParseWith
 
 Check whether we can detect invalid indentations for paragraphs that are
 indented (indented due to them being inside a list). The first case is when the
-line is indented too much in the list body.
+line is indented too much in the list body. Without a check, a line of a
+paragraph with other indentation than the lines above it would fail with
+Megaparsec's own error, such as ~unexpected space~, or ~unexpected 'b'~ and
+~expecting space~. That doesn't say what the indentation should be. So
+[[f:newlineAndIndentParser]] fails first with an error that says where the line
+must start [[(newlineAndIndentParser-indent-mismatch)]], at its first character.
 
 #+name: ti:0005-paragraph-indentation-mismatch-over-list-body
 #+header: :tangle test/Lilac/ParseSpec/0005-paragraph-indentation-mismatch-over-list-body
@@ -16805,10 +16864,10 @@ line is indented too much in the list body.
 
 #+name: t:0005-paragraph-indentation-mismatch-over-list-body
 #+begin_src haskell
-shouldFailWithError
+shouldFailWithMessage
   "0005-paragraph-indentation-mismatch-over-list-body"
-  (utoks " ")
-  14
+  "this line goes on the paragraph above it, so it must start after 5 spaces, as the lines of that paragraph do; put an empty line before it if it starts something else"
+  16
 #+end_src
 
 The same rule about keeping the same indentation applies for plain paragraphs
@@ -16824,10 +16883,10 @@ baz.
 
 #+name: t:0005-paragraph-indentation-mismatch-over
 #+begin_src haskell
-shouldFailWithError
+shouldFailWithMessage
   "0005-paragraph-indentation-mismatch-over"
-  (utoks " ")
-  4
+  "this line goes on the paragraph above it, so it must start at the start of the line, as the lines of that paragraph do; put an empty line before it if it starts something else"
+  6
 #+end_src
 
 Under-indentation is also a problem for continuation lines inside a single
@@ -16843,9 +16902,9 @@ paragraph block.
 
 #+name: t:0005-paragraph-indentation-mismatch-under-list-body
 #+begin_src haskell
-shouldFailWithError
+shouldFailWithMessage
   "0005-paragraph-indentation-mismatch-under-list-body"
-  (utoks "b" <> etoks " ")
+  "this line goes on the paragraph above it, so it must start after 5 spaces, as the lines of that paragraph do; put an empty line before it if it starts something else"
   12
 #+end_src
 
@@ -20625,6 +20684,7 @@ Below are all of the individual test cases.
 <<t:0008-indentation-headings>>
 <<t:0008-indentation-paragraph>>
 <<t:0009-list-content-simple>>
+<<t:0009-list-two-empty-lines>>
 <<t:0009-list-indentation-nested-with-text>>
 <<t:0009-list-indentation-nested>>
 <<t:0009-list-nesting-max>>
