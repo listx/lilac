@@ -1027,6 +1027,8 @@ colorizeText lang txt
     targetLang
       | lowerLang `elem` ["emacs-lisp", "elisp"] = "lisp" --
       | lowerLang `elem` ["gitconfig"] = "ini" --
+      | lowerLang `elem` ["shell", "screen"] = "bash" --
+      | lowerLang `elem` ["sqlite"] = "sql"
       | otherwise = lowerLang
     lowerLang = T.toLower lang --
     defaultTokeniserConfig = Sky.TokenizerConfig Sky.defaultSyntaxMap False

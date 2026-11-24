@@ -4264,6 +4264,8 @@ colorizeText lang txt
     targetLang
       | lowerLang `elem` ["emacs-lisp", "elisp"] = "lisp" -- (ref:f:colorizeText-elisp-hack)
       | lowerLang `elem` ["gitconfig"] = "ini" -- (ref:f:colorizeText-gitconfig)
+      | lowerLang `elem` ["shell", "screen"] = "bash" -- (ref:f:colorizeText-shell)
+      | lowerLang `elem` ["sqlite"] = "sql"
       | otherwise = lowerLang
     lowerLang = T.toLower lang -- (ref:f:colorizeText-toLower)
     defaultTokeniserConfig = Sky.TokenizerConfig Sky.defaultSyntaxMap False
@@ -4274,6 +4276,13 @@ recognize Emacs Lisp (a pity). So we have to make do with a fallback to Common
 Lisp, which Skylighting recognizes as "lisp".
 
 [[(f:colorizeText-gitconfig)]] maps Git configuration to the INI file format syntax.
+
+Orgmode has names of its own for some languages, which it maps to the mode that
+edits them in ~org-src-lang-modes~. Skylighting doesn't know ~shell~ and ~screen~,
+which Orgmode edits as shell scripts, nor ~sqlite~, which it edits as SQL. So
+we map them to Skylighting's ~bash~ and ~sql~ [[(f:colorizeText-shell)]].
+Otherwise we would weave these blocks as plain text, though we highlight ~sh~
+and ~sql~ blocks. See [[t:0300-weave-block-orgmode-language-names]].
 
 Org's names for some languages are uppercase (such as ~C~ and ~R~), but
 Skylighting's names are lowercase, so we look up the lowercase name
@@ -4350,6 +4359,35 @@ weaveExpect
   "0300-weave-block-unknown-language"
   [ "<code>a&lt;b&gt;c &amp; d\n",
     "<a href=\"#b-y\" class=\"internal-link\" id=\"lb-b-x~b-y\">y</a></code>"
+  ]
+#+end_src
+
+We highlight blocks in Orgmode's ~shell~, ~screen~, and ~sqlite~ as we do those
+in ~bash~ and ~sql~ (see [[(f:colorizeText-shell)]]).
+
+#+name: ti:0300-weave-block-orgmode-language-names
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-block-orgmode-language-names
+#+begin_src org
+,#+begin_src shell
+for f in *; do echo "$f"; done
+,#+end_src
+
+,#+begin_src screen
+for f in *; do echo "$f"; done
+,#+end_src
+
+,#+begin_src sqlite
+SELECT a FROM t;
+,#+end_src
+#+end_src
+
+#+name: t:0300-weave-block-orgmode-language-names
+#+begin_src haskell
+weaveExpect
+  "0300-weave-block-orgmode-language-names"
+  [ "<code class=\"sourceCode\"><span class=\"cf\">for</span>",
+    "<code class=\"sourceCode\"><span class=\"cf\">for</span>",
+    "<code class=\"sourceCode\"><span class=\"kw\">SELECT</span>"
   ]
 #+end_src
 
@@ -9652,6 +9690,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-styled-text>>
 <<t:0300-weave-lists>>
 <<t:0300-weave-block-unknown-language>>
+<<t:0300-weave-block-orgmode-language-names>>
 <<t:0300-weave-block-example-line-label>>
 <<t:0300-weave-block-repeated-child>>
 <<t:0300-weave-block-children-elsewhere>>

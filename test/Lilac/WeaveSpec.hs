@@ -128,6 +128,13 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-block-orgmode-language-names"
+    [ "<code class=\"sourceCode\"><span class=\"cf\">for</span>",
+      "<code class=\"sourceCode\"><span class=\"cf\">for</span>",
+      "<code class=\"sourceCode\"><span class=\"kw\">SELECT</span>"
+    ]
+
+  weaveExpect
     "0300-weave-block-example-line-label"
     [ "<code>a&lt;b&gt; <a href=\"#ll--x-\" class=\"internal-link\" id=\"ll--x-\">",
       "<a href=\"#ll--x-\" class=\"internal-link\" id=\"linkNumber-1\">"
