@@ -510,9 +510,7 @@ weaveCell (lci, cell) = case cell of
   CListItem listMarkers -> sequence_ $ map weaveListMarker listMarkers
   CParagraph prose -> p_ [] $ wrapWith lci $ weaveProse prose
   CBlock block
-    | Just "index" <- lookup "name" block.meta,
-      Just "true" <- lookup "hidden" block.meta ->
-        pure () --
+    | isHiddenIndexBlock block -> pure () --
     | otherwise -> weaveBlock lci block
   CRichBlock richBlock -> weaveRichBlock lci richBlock
   CMathFragment mathFragment -> weaveMathFragmentStandalone lci mathFragment
@@ -523,6 +521,11 @@ weaveCell (lci, cell) = case cell of
   CCommand cmd -> case cmd of
     PrintBibliography -> weaveBibliography lci
     PrintGlossary isGlobal -> weaveGlossary isGlobal
+
+isHiddenIndexBlock :: Block -> Bool
+isHiddenIndexBlock block =
+  (lookup "name" block.meta, lookup "hidden" block.meta)
+    == (Just "index", Just "true")
 
 toSafeHtmlId :: Text -> Text
 toSafeHtmlId = T.map onlyKeepSomeChars
@@ -2425,8 +2428,10 @@ weaveTangledBlocksList tangledBlocks = do
           forM_ (sort tangledBlocks) $ \(path, block) -> do
             li_ [] $ do
               let linkAnchor = getLinkAnchor Nothing $ CBlock block
-              a_ [href_ $ "#" <> linkAnchor, class_ "verbatim"] $ do
-                toHtml path
+              if isHiddenIndexBlock block
+                then span_ [class_ "verbatim"] $ toHtml path --
+                else a_ [href_ $ "#" <> linkAnchor, class_ "verbatim"] $ do
+                  toHtml path
 
 weaveBacklinks :: HtmlWeaver ()
 weaveBacklinks = do

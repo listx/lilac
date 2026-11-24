@@ -355,6 +355,11 @@ spec = do
       "<h2 id=\"h-1-See-site-now\"><span id=\"c-0\" class=\"cell-idx\"><a href=\"#h-1-See-site-now\">1&ensp;See </a><a href=\"https://x.y\" class=\"external-link\" id=\"linkNumber-1\">site</a><a href=\"#h-1-See-site-now\"> now</a><sup class=\"footnote-link\"><a href=\"#footnote-a\" class=\"internal-link\" id=\"linkNumber-2\">1</a></sup></span></h2>"
     ]
 
+  weaveExpect
+    "0300-weave-tangled-hidden-index"
+    [ "<li><span class=\"verbatim\">files.txt</span></li><li><a href=\"#b-x\" class=\"verbatim\">x.txt</a></li>"
+    ]
+
   it "0305-gtoc-ancestor" $ do
     mapM_
       ( \(path, originObjectPath, expectation) ->
