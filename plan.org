@@ -377,8 +377,11 @@ frontend, came next. Its findings are under
 [[id:5f318c6b-d3e2-4a3a-a52b-01f23bc5aa9c][Audit of raw links in other places, of citation files, and of the frontend]]. A
 sixty-second audit, of the hints of broken links, came next. Its findings are
 under [[id:97677397-1c5a-4bc7-a4dd-e5d2af91313e][Audit of the hints of broken links]]. A sixty-third audit, of what later
-changes left untrue, came last. Its findings are under
-[[id:c949f41c-e791-4209-9295-6a2bcf6e3d0b][Audit of what later changes left untrue]], at the end of this section.
+changes left untrue, came next. Its findings are under
+[[id:c949f41c-e791-4209-9295-6a2bcf6e3d0b][Audit of what later changes left untrue]]. A sixty-fourth audit, of the order of
+lists and of repeated names, came last. Its findings are under
+[[id:7f5502a1-7f23-4a55-9ff7-2e50a3ea223d][Audit of the order of lists and of repeated names]], at the end of this
+section.
 
 ** Wrong output
 
@@ -3664,3 +3667,54 @@ from a subdirectory. But it also goes in front of the links between pages and
 of the favicon, as its help text says. It also doesn't go into the ~injection~
 of ~htmlHead~, whose paths need it too. An example is the ~/vendor/~ of
 ~lilac init --only-local-imports~.
+
+** Audit of the order of lists and of repeated names
+:PROPERTIES:
+:ID:       7f5502a1-7f23-4a55-9ff7-2e50a3ea223d
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (523 examples), and ~make lint~ all pass.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It checked the rest of the draft notes of v0.4.0.0 against the change to one
+archive, printed a global glossary in a subdirectory with
+~--root-relative-prefix~, looked at the order of the lists at the end of a page,
+and gave a document the same name, tangle path, and ID twice. Much of it
+already holds:
+
+  - The notes say nothing else about several archives.
+
+  - The glossary links to the right pages.
+
+  - We sort the "Used by" list of a block without regard to case.
+
+  - A name given to two cells, or a tangle path given to two blocks, fails to
+    compile.
+
+We reproduced every item below with a ~lilac~ built from the commit that fixed
+the last of the items above.
+
+*** TODO weave: sort named cells and backlinks without regard to case
+
+We sort the "Named cells" list of a page by comparing the names as Lilac stores
+them. So ~Zeta~ comes before ~alpha~, and the footnote ~Footnote (fn:1)~ before
+the block ~blk~. We sort the backlinks to the cells of a page that are linked to
+the same number of times in the same way. But we sort the "Used by" list of a
+block and a printed glossary without regard to case (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:toNormalizedText][f:toNormalizedText]]), because capital letters coming first is confusing.
+
+*** TODO parse: point at the name of a cell whose name is not unique
+
+~cell name "x" is not unique~ points at the cell, such as the first line of a
+table, and not at the ~#+name:~ line that gives the name again. The errors for a
+line label, a tangle path, a footnote, and a glossary term that are not unique
+all point at the label, the path, or the name.
+
+*** TODO parse: fail for an ID that a document gives twice
+
+A heading with the ~:ID:~ of its document, or of another heading of the same
+document, compiles. Only ~lilac archive~ fails for it, with
+~Found duplicate OIDs:~ and the path of the object twice, but no line. A name, a line label, a
+tangle path, or a footnote that a document gives twice fails to compile, and the
+error points at it.
