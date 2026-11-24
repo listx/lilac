@@ -357,8 +357,10 @@ the audit above and of lines with only spaces in them, came next. Its findings
 are under [[id:e10a4828-a655-4a34-b4a0-01f63bb62011][Audit of lines with only spaces]]. A fifty-third audit, of the lines that
 print the bibliography, of the settings of ~Lilac.toml~, and of line labels, came
 next. Its findings are under [[id:834e0445-57d9-417e-91bc-5243ae96d4b1][Audit of line labels]]. A fifty-fourth audit, of
-where footnote definitions end, came last. Its findings are under
-[[id:e59ce42e-bf88-4329-a790-307da1c06490][Audit of where footnote definitions end]], at the end of this section.
+where footnote definitions end, came next. Its findings are under
+[[id:e59ce42e-bf88-4329-a790-307da1c06490][Audit of where footnote definitions end]]. A fifty-fifth audit, of comment lines
+after footnote definitions and lists, came last. Its findings are under
+[[id:7c5acf55-6a1a-42d1-928d-d0894564a972][Audit of comment lines after footnotes and lists]], at the end of this section.
 
 ** Wrong output
 
@@ -3247,3 +3249,34 @@ definitions have only one paragraph, and it weaves such a paragraph where it is,
 without a word.
 A test of the weaver, [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::ti:0400-citeproc-multiline-complex-list-item][ti:0400-citeproc-multiline-complex-list-item]], even had its
 ~#+print_bibliography:~ line right after a footnote definition.
+
+** Audit of comment lines after footnotes and lists
+:PROPERTIES:
+:ID:       7c5acf55-6a1a-42d1-928d-d0894564a972
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (511 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It put comment lines between a footnote definition and the paragraph after it,
+and between the two empty lines that end a list and the list item after them.
+Orgmode leaves a comment line out of what it exports, but it is not an empty
+line. We reproduced every item below with a ~lilac~ built from the commit that
+fixed the last of the items above.
+
+*** TODO parse: fail for a cell after a comment line below a footnote definition
+
+[[id:e59ce42e-bf88-4329-a790-307da1c06490][Audit of where footnote definitions end]] made Lilac fail for a paragraph after a
+footnote definition and one empty line, which Orgmode takes as part of the
+footnote. But with a comment line before the paragraph, Lilac still weaves the
+paragraph as a cell of its own, while Orgmode still takes it as part of the
+footnote.
+
+*** TODO parse: fail for a list item after a comment line below two empty lines
+
+[[id:61d3d830-1f5e-4b41-9a29-cef63ae73921][Audit of the lines of paragraphs and lists]] made Lilac fail for two empty lines
+in a row in a list, which end the list in Orgmode. But with an unindented
+comment line after the two empty lines, Lilac still weaves a list item after the
+comment as part of the list above, while Orgmode starts a new list there.
