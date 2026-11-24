@@ -214,7 +214,14 @@ expandBlock archive gpath block existingPrefix =
         $ foldlM expand (acc, prefix, linkOnLine, trimEnd) block.body
   where
     expand (acc, _, _, trimEnd) BTokenPadding =
-      Right (trimIf trimEnd acc <> "\n", "", False, False)
+      Right
+        ( trimIf trimEnd acc
+            <> "\n"
+            <> trimTrailingWhitespace existingPrefix, -- (ref:f:expandBlock-padding-prefix)
+          "",
+          False,
+          False
+        )
     expand (acc, prefix, linkOnLine, trimEnd) (BTokenString text) =
       let endsLine = T.any (== '\n') text
        in Right
@@ -363,6 +370,13 @@ lines with only spaces in them. For a prefix such as ~-- ~, the empty line becom
 ~--~. The last line is different. The text that comes after it in the block, such
 as another Noweb reference, is on the same line. So the last line gets the whole
 prefix [[(f:prefixTailLines-last)]].
+
+The empty line that padding puts between consecutive Noweb references (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:padConsecutiveNowebLinks][f:padConsecutiveNowebLinks]]) is not in the text of any token, so
+[[f:expandBlock]] gives it the prefix in the same way, without the whitespace at
+its end [[(f:expandBlock-padding-prefix)]]. If it got nothing, a block expanded
+with the prefix ~-- ~ would have ~--~ on the empty lines written in it. But it
+would have a line with nothing on it between its consecutive references.
 
 #+name: f:prefixTailLines
 #+begin_src haskell
@@ -858,6 +872,65 @@ checkExpansionOfText
       T.unlines
         [ "-- (ref:y) b1",
           "-- (ref:y) b2"
+        ]
+    )
+  ]
+#+end_src
+
+The empty line between consecutive Noweb references gets the prefix of the
+block around them, as an empty line written there does (see
+[[(f:expandBlock-padding-prefix)]]).
+
+#+name: t:0101-block-expansion-prefix-padding
+#+header: :noweb off
+#+begin_src haskell
+checkExpansionOfText
+  ( T.unlines
+      [ ":PROPERTIES:",
+        ":ID:       00000000-0000-0000-0000-00000000e017",
+        ":END:",
+        "",
+        "#+header: :tangle a.txt",
+        "#+begin_src text",
+        "-- <<padded>>",
+        "mid",
+        "-- <<written>>",
+        "mid",
+        "  <<padded>>",
+        "#+end_src",
+        "",
+        "#+name: padded",
+        "#+begin_src text",
+        "<<b>>",
+        "<<b>>",
+        "#+end_src",
+        "",
+        "#+name: written",
+        "#+begin_src text",
+        "<<b>>",
+        "",
+        "<<b>>",
+        "#+end_src",
+        "",
+        "#+name: b",
+        "#+begin_src text",
+        "b",
+        "#+end_src"
+      ]
+  )
+  [ ( "a.txt",
+      T.unlines
+        [ "-- b",
+          "--",
+          "-- b",
+          "mid",
+          "-- b",
+          "--",
+          "-- b",
+          "mid",
+          "  b",
+          "",
+          "  b"
         ]
     )
   ]
@@ -1501,6 +1574,7 @@ Below are all of the individual test cases.
 <<t:0101-block-expansion-trailing-whitespace>>
 <<t:0101-block-expansion-special-commas>>
 <<t:0101-block-expansion-prefix-line-label>>
+<<t:0101-block-expansion-prefix-padding>>
 <<t:0101-block-expansion-multi-line-not-first>>
 <<t:0101-block-expansion-complex>>
 <<t:0101-block-expansion-external>>

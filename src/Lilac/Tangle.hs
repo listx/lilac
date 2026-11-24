@@ -95,7 +95,14 @@ expandBlock archive gpath block existingPrefix =
         $ foldlM expand (acc, prefix, linkOnLine, trimEnd) block.body
   where
     expand (acc, _, _, trimEnd) BTokenPadding =
-      Right (trimIf trimEnd acc <> "\n", "", False, False)
+      Right
+        ( trimIf trimEnd acc
+            <> "\n"
+            <> trimTrailingWhitespace existingPrefix, --
+          "",
+          False,
+          False
+        )
     expand (acc, prefix, linkOnLine, trimEnd) (BTokenString text) =
       let endsLine = T.any (== '\n') text
        in Right
