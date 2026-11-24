@@ -767,6 +767,44 @@ checkExpansionOfText
   ]
 #+end_src
 
+We only drop a special comma at the start of a line (see
+[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:ignoreSpecialCommas][f:ignoreSpecialCommas]]), and not after a Noweb reference or a line label
+in the middle of one. We still drop the ~,*~ at the start of the third line,
+although a Noweb reference ends the line before it.
+
+#+name: t:0101-block-expansion-special-commas
+#+header: :noweb off
+#+header: :line-label off
+#+begin_src haskell
+checkExpansionOfText
+  ( T.unlines
+      [ ":PROPERTIES:",
+        ":ID:       00000000-0000-0000-0000-00000000e015",
+        ":END:",
+        "",
+        "#+header: :tangle a.txt",
+        "#+begin_src text",
+        "a <<b>>,* c",
+        "c (ref:x),#+d <<b>>",
+        ",* e",
+        "#+end_src",
+        "",
+        "#+name: b",
+        "#+begin_src text",
+        "B",
+        "#+end_src"
+      ]
+  )
+  [ ( "a.txt",
+      T.unlines
+        [ "a B,* c",
+          "c ,#+d B",
+          "* e"
+        ]
+    )
+  ]
+#+end_src
+
 Only the first Noweb reference on a line may expand to more than one line. Here
 the second reference on the line of ~a~ fails, even though the first one is a
 single line.
@@ -1403,6 +1441,7 @@ Below are all of the individual test cases.
 <<t:0101-block-expansion-prefix-nonspace>>
 <<t:0101-block-expansion-prefix-nonspace-nested>>
 <<t:0101-block-expansion-trailing-whitespace>>
+<<t:0101-block-expansion-special-commas>>
 <<t:0101-block-expansion-multi-line-not-first>>
 <<t:0101-block-expansion-complex>>
 <<t:0101-block-expansion-external>>

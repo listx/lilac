@@ -2687,15 +2687,20 @@ compressedTextParser disallowedChars ending = do
             && (not $ isSpace c)
 
 ignoreSpecialCommas :: [BToken] -> [BToken]
-ignoreSpecialCommas = reverse . foldl' f []
+ignoreSpecialCommas = reverse . fst . foldl' f ([], True)
   where
-    f acc (BTokenString text) = (BTokenString $ removeSpecialCommas text) : acc
-    f acc BTokenPadding = BTokenPadding : acc
-    f acc link = link : acc
-    removeSpecialCommas text =
-      T.intercalate "\n"
-        . map removeSpecialComma
-        $ T.split (== '\n') text
+    f (acc, atLineStart) (BTokenString text) =
+      ( BTokenString (removeSpecialCommas atLineStart text) : acc,
+        if T.null text then atLineStart else T.isSuffixOf "\n" text
+      )
+    f (acc, _) token = (token : acc, False)
+    removeSpecialCommas atLineStart text =
+      case T.split (== '\n') text of
+        firstLine : tailLines ->
+          T.intercalate "\n"
+            $ (if atLineStart then removeSpecialComma firstLine else firstLine) --
+            : map removeSpecialComma tailLines
+        [] -> text
     removeSpecialComma line
       | (indent, afterIndent) <- T.span isSpace line,
         (commas, rest) <- T.span (== ',') afterIndent, --

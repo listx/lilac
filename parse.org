@@ -13957,18 +13957,33 @@ only look at the commas that the line starts with
 commas of its own, as in ~,* foo, bar~, and these have nothing to do with the
 escaping.
 
+The text of a block comes in pieces, between its Noweb references and line
+labels, so a piece need not start at the start of a line. In ~a <<b>>,* c~, the
+piece ~,* c~ comes after a Noweb reference, and its comma is not at the start of
+a line, so Orgmode keeps it. If we looked at the start of each piece, we would
+drop this comma too, and the one of ~c (ref:x),#+d~. So we keep track of whether
+the piece starts a line [[(f:ignoreSpecialCommas-atLineStart)]]. The first piece
+of the block starts a line, and so does a piece right after a piece that ends
+with a newline. Every line of a piece but its first starts a line. See
+[[id:c78d3f21-b295-4f19-b720-ab50dedb3252::t:0101-block-expansion-special-commas][t:0101-block-expansion-special-commas]].
+
 #+name: f:ignoreSpecialCommas
 #+begin_src haskell
 ignoreSpecialCommas :: [BToken] -> [BToken]
-ignoreSpecialCommas = reverse . foldl' f []
+ignoreSpecialCommas = reverse . fst . foldl' f ([], True)
   where
-    f acc (BTokenString text) = (BTokenString $ removeSpecialCommas text) : acc
-    f acc BTokenPadding = BTokenPadding : acc
-    f acc link = link : acc
-    removeSpecialCommas text =
-      T.intercalate "\n"
-        . map removeSpecialComma
-        $ T.split (== '\n') text
+    f (acc, atLineStart) (BTokenString text) =
+      ( BTokenString (removeSpecialCommas atLineStart text) : acc,
+        if T.null text then atLineStart else T.isSuffixOf "\n" text
+      )
+    f (acc, _) token = (token : acc, False)
+    removeSpecialCommas atLineStart text =
+      case T.split (== '\n') text of
+        firstLine : tailLines ->
+          T.intercalate "\n"
+            $ (if atLineStart then removeSpecialComma firstLine else firstLine) -- (ref:f:ignoreSpecialCommas-atLineStart)
+            : map removeSpecialComma tailLines
+        [] -> text
     removeSpecialComma line
       | (indent, afterIndent) <- T.span isSpace line,
         (commas, rest) <- T.span (== ',') afterIndent, -- (ref:f:ignoreSpecialCommas-leading-commas)
