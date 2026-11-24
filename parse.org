@@ -1805,6 +1805,7 @@ failIfUnsupportedKeyword offset key =
           ("exclude_tags", tagsReason), -- (ref:f:failIfUnsupportedKeyword-tags)
           ("select_tags", tagsReason),
           ("macro", "Lilac doesn't expand macros"), -- (ref:f:failIfUnsupportedKeyword-macro)
+          ("link", "Lilac doesn't expand link abbreviations; write the whole link instead"), -- (ref:f:failIfUnsupportedKeyword-link)
           ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), -- (ref:f:failIfUnsupportedKeyword-dynamic-block)
           ("call", "Lilac doesn't run blocks"), -- (ref:f:failIfUnsupportedKeyword-babel)
           ("results", resultsReason),
@@ -1846,6 +1847,20 @@ line puts a table of contents there. Without a check, Lilac would leave out
 these lines from the keywords at the top of a document, without a word. Below a
 paragraph, they would fail with an error that doesn't say why. We would also
 weave the results below a ~#+results:~ line.
+
+A ~#+link:~ line [[(f:failIfUnsupportedKeyword-link)]] defines an abbreviation for
+links. After ~#+link: gh https://github.com/%s~, Orgmode reads ~[[gh:listx/lilac]]~
+as a link to ~https://github.com/listx/lilac~. Lilac doesn't, and takes
+~gh:listx/lilac~ as the name of a cell. Without a check, Lilac would take the
+line as a keyword that it has no use for. It would then fail for the link with
+~Found broken links~, which doesn't say why. See [[t:0002-doc-metadata-link]].
+
+#+name: t:0002-doc-metadata-link
+#+begin_src haskell
+it "0002-doc-metadata-link" $ do
+  L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+LINK: gh https://github.com/%s", "", "text"])
+    `shouldSatisfy` either (T.isInfixOf "#+link is not supported, because Lilac doesn't expand link abbreviations; write the whole link instead") (const False)
+#+end_src
 
 Orgmode also reads a few old spellings of keywords
 [[(f:failIfUnsupportedKeyword-spellings)]]: ~#+headers:~ is ~#+header:~, and
@@ -20730,6 +20745,7 @@ Below are all of the individual test cases.
 <<t:0002-meta-include>>
 <<t:0002-doc-metadata-exclude-tags>>
 <<t:0002-meta-babel-and-spellings>>
+<<t:0002-doc-metadata-link>>
 <<t:0004-headings>>
 <<t:0004-headings-20>>
 <<t:0004-headings-extension-before-title>>

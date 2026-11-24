@@ -603,6 +603,7 @@ failIfUnsupportedKeyword offset key =
           ("exclude_tags", tagsReason), --
           ("select_tags", tagsReason),
           ("macro", "Lilac doesn't expand macros"), --
+          ("link", "Lilac doesn't expand link abbreviations; write the whole link instead"), --
           ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), --
           ("call", "Lilac doesn't run blocks"), --
           ("results", resultsReason),

@@ -444,6 +444,10 @@ spec = do
     doc ["#+title: t", "", "#+tblname: foo", "| a |"]
       `shouldSatisfy` either (T.isInfixOf "#+tblname is not supported, because it is an old spelling of \"#+name:\"; write that instead") (const False)
 
+  it "0002-doc-metadata-link" $ do
+    L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines ["#+LINK: gh https://github.com/%s", "", "text"])
+      `shouldSatisfy` either (T.isInfixOf "#+link is not supported, because Lilac doesn't expand link abbreviations; write the whole link instead") (const False)
+
   shouldFailWithMessage
     "0004-headings"
     "found 4 asterisks for this heading, but lilac_maxHeadingLevel = 3"
