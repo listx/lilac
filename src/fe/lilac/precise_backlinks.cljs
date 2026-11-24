@@ -119,10 +119,11 @@
               is-same-trigger? (and trigger is-open? (= @active-trigger trigger))]
           (cond
             ;; Clicked a link inside the popup: toggle 'active' on target ID
-            ;; element and close popup.
+            ;; element if it is on this page, and close popup.
             (and is-inside-popup? popup-link)
             (let [href (.getAttribute popup-link "href")]
-              (activate-target-element! href)
+              (when (= (.-pathname popup-link) (.-pathname js/location)) ;
+                (activate-target-element! href))
               (close!))
 
             ;; Close popup if clicking on the active trigger.

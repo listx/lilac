@@ -1303,10 +1303,11 @@ that clicking on one of these generates a popup based on the ~data-backlinks~
               is-same-trigger? (and trigger is-open? (= @active-trigger trigger))]
           (cond
             ;; Clicked a link inside the popup: toggle 'active' on target ID
-            ;; element and close popup.
+            ;; element if it is on this page, and close popup.
             (and is-inside-popup? popup-link)
             (let [href (.getAttribute popup-link "href")]
-              (activate-target-element! href)
+              (when (= (.-pathname popup-link) (.-pathname js/location)) ; (ref:ns:lilac.precise-backlinks-same-page)
+                (activate-target-element! href))
               (close!))
 
             ;; Close popup if clicking on the active trigger.
@@ -1333,6 +1334,16 @@ that clicking on one of these generates a popup based on the ~data-backlinks~
             (and (.-parentNode popup) (not is-inside-popup?))
             (close!)))))))
 #+end_src
+
+A link in the popup can go to another page, as in ~/compile.html#linkNumber-216~.
+Its target is not on this page, but this page can still have an element with
+the same ~id~, because we number the ~linkNumber-~ and ~c-~ anchors of each page
+on their own. So we only toggle the ~active~ class of the target if the link
+leads to this page [[(ns:lilac.precise-backlinks-same-page)]]. In other words, its
+path has to be the path of this page. The link of an anchor on this page, such
+as ~#linkNumber-3~, has the path of this page too. If we toggled the class for
+every link, a link to another page that you follow in a new tab would leave an
+unrelated element of this page highlighted.
 
 The trigger is a ~<button>~ (see
 [[id:36a3a700-a7f7-4770-a99c-2de26f43eb5c::f:embedPreciseBacklinks][f:embedPreciseBacklinks]]), so the keyboard can reach it, and Enter or Space
