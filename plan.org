@@ -3502,3 +3502,41 @@ text.
 
 Orgmode also reads ~file:notes.txt~ and ~id:UUID~ in prose as links. Lilac weaves
 them as text, and the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] doesn't say so.
+
+** Audit of raw links in other places, of citation files, and of the frontend
+:PROPERTIES:
+:ID:       5f318c6b-d3e2-4a3a-a52b-01f23bc5aa9c
+:END:
+
+We did this audit on 2026-11-24, after we fixed all of the items above.
+~make tangle~, ~make test~ (524 examples), and ~make lint~ all pass, and so does
+the build with ~-Werror~ from scratch.
+
+It looked for bugs and inconsistencies, and not for anything that is only slow.
+It put raw ~mailto:~ links in link descriptions, table cells, headings, glossary
+terms, captions, citations, and styled text, gave a document in a subdirectory
+its own bibliography and CSL style, named blocks with ~>~ in their names, put
+text after the type of a rich block and rich blocks in rich blocks, and read
+through the ClojureScript of the frontend. Much of it already holds:
+
+  - We only read a raw link where the prose says.
+
+  - We find the files of citations next to their document, as Orgmode does.
+
+  - We read a Noweb reference to ~a>b~ as Orgmode reads it.
+
+  - The rich blocks fail with errors that say why.
+
+We reproduced every item below with a ~lilac~ built from the commit that fixed
+the last of the items above.
+
+*** TODO fe: only highlight the target of a backlink on its own page
+
+A link in the popup of backlinks toggles the ~active~ class of the element with
+the ~id~ of its anchor, before the browser follows the link. But the link can go
+to another page, as in ~/compile.html#linkNumber-216~, and the current page can
+have an element with the same ~id~, because we number ~linkNumber-~ and ~c-~
+anchors on each page. So we highlight that element, which shows when you open
+the link in a new tab.
+
+This needs ~make prod-cljs~, to build ~lilac.js.injectme~ again.
