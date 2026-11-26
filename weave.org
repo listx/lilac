@@ -1968,11 +1968,11 @@ any character. So we need a way to turn such text into an ~id~ that is
 
   - readable, so that a link to a block still says which block it is.
 
-The HTML5 standard allows any character except whitespace in an ~id~. But a URL
-fragment may not contain most of them, and browsers percent-encode the rest.
-Then the ~location.hash~ that our JavaScript reads (see
-[[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::f:maybe-scroll-by-hash][f:maybe-scroll-by-hash]]) would no longer be the same as the ~id~. So we stay with
-the characters that the [[https://www.w3.org/TR/html4/types.html][HTML4 standard]] allows, which are all safe in a URL:
+HTML does not allow whitespace in an ~id~, and names can contain spaces (such as
+~All test cases~), so we cannot use them as they are. We have to encode them
+without losing information, because otherwise two different names could give
+the same ~id~. We encode them into the characters that the [[https://www.w3.org/TR/html4/types.html][HTML4 standard]] allows, which
+can all appear as they are in the fragment of a URL:
 
 #+begin_quote
 ID and NAME tokens must begin with a letter ([A-Za-z]) and may be followed by
@@ -1989,11 +1989,15 @@ only one way. That is what makes it unique: two different names always give two
 different results. Most block names, like ~f:getLinkAnchor~, are made only of
 the kept characters, so they do not change at all.
 
-We could have used percent-encoding instead (~%20~ for a space), which works the
-same way. But the rule above does not allow ~%~. Also, in a URL ~%~ already means
-"escaped byte". So a link that contains it is easy to get wrong when someone
-copies it around, or when some tool decodes it on the way. Nothing in a URL
-treats ~_~ specially.
+The choice of escape character matters. Suppose that we used percent-encoding
+instead (~%20~ for a space). Then the ~id~ itself would contain percent escapes,
+and URLs add their own percent escapes on top. Strictly, the link to the ~id~
+~All%20test%20cases~ is ~#All%2520test%2520cases~. Nothing tells the two levels
+apart. So whether a link reaches its target would depend on how many times each
+program on the way decodes it. Such programs are the browser, a chat program
+that the link is pasted into, and our own JavaScript. A URL treats ~_~ as an
+ordinary character, so with it there is no second level. The ~id~, the link, and the ~location.hash~ that our JavaScript
+reads (see [[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::f:maybe-scroll-by-hash][f:maybe-scroll-by-hash]]) all spell it the same way.
 
 #+name: f:encodeHtmlIdPart
 #+begin_src haskell
