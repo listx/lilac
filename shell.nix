@@ -1,1 +1,4 @@
-let pkgs = import ./nix/default.nix { }; in pkgs.lilacPkgs.devShell
+let
+  pkgs = import ./nix/default.nix { };
+in
+pkgs.lilacPkgs.devShell

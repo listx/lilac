@@ -128,7 +128,7 @@ push-release: build-release
 
 update-nix: tangle
 	niv init
-	niv update nixpkgs --branch nixos-26.05
+	niv update nixpkgs --branch nixos-26.11
 
 clean:
 	rm -rf \

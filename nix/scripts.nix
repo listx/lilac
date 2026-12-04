@@ -28,4 +28,10 @@ let
     set -euo pipefail
     result/bin/lilac "$@"
   '';
-in [ logo lilac lilac-git-version lilac-nix ]
+in
+[
+  logo
+  lilac
+  lilac-git-version
+  lilac-nix
+]

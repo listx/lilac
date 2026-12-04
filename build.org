@@ -58,7 +58,7 @@ branch because it's the stable branch.
 
 #+name: nixos-version
 #+begin_src txt
-26.05
+26.11
 #+end_src
 
 The [[file:nix/]] folder houses Nix files for our development environment. The
@@ -116,20 +116,24 @@ Lilac.
 #+header: :tangle nix/release.nix
 #+header: :line-label tangle
 #+begin_src nix
-{ lilacGitVersion ? null, rev ? null }:
+{
+  lilacGitVersion ? null,
+  rev ? null,
+}:
 let
-  version = if lilacGitVersion != null then
-    lilacGitVersion
-  else if rev != null then
-    import ./version.nix {
-      cabalFile = ../lilac.cabal;
-      inherit rev;
-    }
-  else
-    "unknown";
-  pkgs =
-    import ./default.nix { lilacGitVersion = version; }; # (ref:default.nix)
-in pkgs.lilacPkgs.lilac
+  version =
+    if lilacGitVersion != null then
+      lilacGitVersion
+    else if rev != null then
+      import ./version.nix {
+        cabalFile = ../lilac.cabal;
+        inherit rev;
+      }
+    else
+      "unknown";
+  pkgs = import ./default.nix { lilacGitVersion = version; }; # (ref:default.nix)
+in
+pkgs.lilacPkgs.lilac
 #+end_src
 
 # We have to use ":line-label tangle" above because otherwise the linter at
@@ -153,14 +157,19 @@ because =nix/release.nix= pulls it in.
 #+header: :tangle nix/default.nix
 #+header: :line-label tangle
 #+begin_src nix
-{ lilacGitVersion ? "unknown" }:
-let sources = import ./sources.nix; # (ref:import sources.nix)
-in import sources.nixpkgs {
+{
+  lilacGitVersion ? "unknown",
+}:
+let
+  sources = import ./sources.nix; # (ref:import sources.nix)
+in
+import sources.nixpkgs {
   system = builtins.currentSystem;
   config = { };
   overlays = [
     (final: prev: {
-      lilacPkgs = import ./packages.nix { # (ref:import packages.nix)
+      # (ref:import packages.nix)
+      lilacPkgs = import ./packages.nix {
         pkgs = prev;
         fetchFromGitHub = prev.fetchFromGitHub;
         inherit lilacGitVersion;
@@ -194,7 +203,11 @@ important derivations, ~devShell~ [[(devShell drv)]] and ~lilac~ [[(lilac drv)]]
 #+header: :tangle nix/packages.nix
 #+header: :line-label tangle
 #+begin_src nix
-{ pkgs, fetchFromGitHub, lilacGitVersion }:
+{
+  pkgs,
+  fetchFromGitHub,
+  lilacGitVersion,
+}:
 let
   <<nix:devShellEnv>>
   <<nix:scripts>>
@@ -207,7 +220,8 @@ let
   <<nix:lilacSource>>
   <<nix:buildSmaller>>
   <<nix:pre-commit-checks>>
-in {
+in
+{
   <<nix:devShell derivation>> # (ref:devShell drv)
   <<nix:Lilac derivation>> # (ref:lilac drv)
 }
@@ -317,8 +331,7 @@ the project root) for a list of such dependencies.
 #+name: nix:ghc
 #+begin_src nix
 hlib = pkgs.haskell.lib;
-ghc = ourHaskell.ghc.withPackages
-  (_: hlib.getHaskellBuildInputs ourHaskell.lilac);
+ghc = ourHaskell.ghc.withPackages (_: hlib.getHaskellBuildInputs ourHaskell.lilac);
 #+end_src
 
 The ~ourHaskell~ bit is the [[GHC version]] we want to use from Nixpkgs, but with a
@@ -329,8 +342,7 @@ few overlays to tweak it a bit.
 lib = pkgs.lib;
 
 # (ref:nix:ourHaskell-ourHaskell)
-ourHaskell = pkgs.haskell.packages.${ghcVersion}.extend
-  (lib.composeManyExtensions haskellOverlays);
+ourHaskell = pkgs.haskell.packages.${ghcVersion}.extend (lib.composeManyExtensions haskellOverlays);
 #+end_src
 
 The ~ghcVersion~ ultimately comes from [[GHC version]]. It's just the string =ghc= plus
@@ -353,12 +365,23 @@ output for the ~--version~ flag.
 #+name: nix:Haskell overlays
 #+header: :line-label tangle
 #+begin_src nix
-haskellOverlays =
-  [ heavyDeps fixDeps injectExternalPackages injectLilac tweakLilacBuild ];
+haskellOverlays = [
+  heavyDeps
+  fixDeps
+  injectExternalPackages
+  injectLilac
+  tweakLilacBuild
+];
 
-heavyDeps = final: prev:
-  let heavyPackages = [ "citeproc" "unicode-collation" ];
-  in lib.genAttrs heavyPackages (name: buildSmaller prev.${name});
+heavyDeps =
+  final: prev:
+  let
+    heavyPackages = [
+      "citeproc"
+      "unicode-collation"
+    ];
+  in
+  lib.genAttrs heavyPackages (name: buildSmaller prev.${name});
 
 fixDeps = final: prev: {
   <<fixDeps:unicode-data>>
@@ -368,15 +391,14 @@ injectExternalPackages = final: prev: {
   <<injectExternalPackage:citeproc>>
 };
 
-injectLilac = final: prev: { # (ref:injectLilac)
-  lilac = hlib.overrideCabal
-    (buildSmaller (prev.callCabal2nix "lilac" lilacSource { })) (drv: {
-      testToolDepends = (drv.testToolDepends or [ ])
-        ++ [ pkgs.git ]; # (ref:injectLilac-git)
-      preCheck = (drv.preCheck or "") + ''
-        export PATH="$PWD/dist/build/lilac:$PATH"
-      ''; # (ref:injectLilac-path)
-    });
+injectLilac = final: prev: {
+  # (ref:injectLilac)
+  lilac = hlib.overrideCabal (buildSmaller (prev.callCabal2nix "lilac" lilacSource { })) (drv: {
+    testToolDepends = (drv.testToolDepends or [ ]) ++ [ pkgs.git ]; # (ref:injectLilac-git)
+    preCheck = (drv.preCheck or "") + ''
+      export PATH="$PWD/dist/build/lilac:$PATH"
+    ''; # (ref:injectLilac-path)
+  });
 };
 
 tweakLilacBuild = final: prev: {
@@ -384,7 +406,8 @@ tweakLilacBuild = final: prev: {
     buildPhase = ''
       export LILAC_GIT_VERSION=${lilacGitVersion}
       echo "Using LILAC_GIT_VERSION $LILAC_GIT_VERSION"
-    '' + drv.buildPhase;
+    ''
+    + drv.buildPhase;
   });
 };
 #+end_src
@@ -432,36 +455,37 @@ files that are not needed for building Lilac, such as the woven HTML files in
 #+name: nix:lilacSource
 #+header: :line-label tangle
 #+begin_src nix
-gnf =
-  import (import ./sources.nix)."gitignore.nix" { inherit lib; }; # (ref:gnf)
+gnf = import (import ./sources.nix)."gitignore.nix" { inherit lib; }; # (ref:gnf)
 lilacSource = lib.cleanSourceWith {
   src = projectRoot;
   name = "lilac-src"; # (ref:lilacSource name)
-  filter = let # (ref:gnf-memoization)
-    filterFunc = gnf.gitignoreFilterWith {
-      basePath = projectRoot;
-      # (ref:nix:lilacSource-extraRules)
-      extraRules = ''
-        .*
-        ,*.html
-        ,*.nix
-        ,*.sh
-        ,*.toml
-        CLAUDE.md
-        /*.org
-        !index.org
-        csl-styles/*
-        !csl-styles/acm-siggraph.csl
-        !csl-styles/ieee.csl
-        !csl-styles/nlm-citation-sequence-superscript.csl
-        image
-        Makefile
-        nix
-        resources
-        !src/**
-      '';
-    };
-  in path: type: filterFunc path type;
+  filter =
+    let # (ref:gnf-memoization)
+      filterFunc = gnf.gitignoreFilterWith {
+        basePath = projectRoot;
+        # (ref:nix:lilacSource-extraRules)
+        extraRules = ''
+          .*
+          ,*.html
+          ,*.nix
+          ,*.sh
+          ,*.toml
+          CLAUDE.md
+          /*.org
+          !index.org
+          csl-styles/*
+          !csl-styles/acm-siggraph.csl
+          !csl-styles/ieee.csl
+          !csl-styles/nlm-citation-sequence-superscript.csl
+          image
+          Makefile
+          nix
+          resources
+          !src/**
+        '';
+      };
+    in
+    path: type: filterFunc path type;
 };
 #+end_src
 
@@ -569,7 +593,8 @@ is a Haskell package, which should be the output of calling ~callCabal2nix~.
 
 #+name: nix:buildSmaller
 #+begin_src nix
-buildSmaller = haskellPkg:
+buildSmaller =
+  haskellPkg:
   let
     confFns = [
       hlib.dontHyperlinkSource
@@ -579,7 +604,8 @@ buildSmaller = haskellPkg:
       hlib.dontBenchmark
     ];
 
-  in lib.pipe haskellPkg confFns;
+  in
+  lib.pipe haskellPkg confFns;
 #+end_src
 
 The general idea is to speed up the build by opting out of some things. We want
@@ -676,14 +702,19 @@ in a newer one, version 0.13.
 
 #+name: injectExternalPackage:citeproc
 #+begin_src nix
-citeproc = buildSmaller (prev.callCabal2nix "citeproc" (let
-  repo = fetchFromGitHub {
-    owner = "jgm";
-    repo = "citeproc";
-    rev = "e5f22f0b0f7662524ff52883582d883316f4c113";
-    sha256 = "sha256-xdwUdmmiTwHn0o0BeX949FPQFftHiTUmzieijpLxruc=";
-  };
-in "${repo}") { });
+citeproc = buildSmaller (
+  prev.callCabal2nix "citeproc" (
+    let
+      repo = fetchFromGitHub {
+        owner = "jgm";
+        repo = "citeproc";
+        rev = "e5f22f0b0f7662524ff52883582d883316f4c113";
+        sha256 = "sha256-xdwUdmmiTwHn0o0BeX949FPQFftHiTUmzieijpLxruc=";
+      };
+    in
+    "${repo}"
+  ) { }
+);
 #+end_src
 
 We also have to disable tests for =unicode-data= (a dependency of =citeproc=),
@@ -738,7 +769,10 @@ file.
 #+name: shell.nix
 #+header: :tangle shell.nix
 #+begin_src nix
-let pkgs = import ./nix/default.nix { }; in pkgs.lilacPkgs.devShell
+let
+  pkgs = import ./nix/default.nix { };
+in
+pkgs.lilacPkgs.devShell
 #+end_src
 
 See [[id:e7a371e9-b96f-402d-9ae3-d33ee6a6a48f][=packages.nix=]] for a deeper discussion of the underlying Nix infrastructure,
@@ -776,7 +810,13 @@ let
     set -euo pipefail
     result/bin/lilac "$@"
   '';
-in [ logo lilac lilac-git-version lilac-nix ]
+in
+[
+  logo
+  lilac
+  lilac-git-version
+  lilac-nix
+]
 #+end_src
 
 You can use the traditional ~nix-shell~ command to use this environment, or use
@@ -1559,14 +1599,15 @@ with ~-dirty~.
 #+begin_src nix
 { cabalFile, rev }:
 let
-  lines = builtins.filter builtins.isString
-    (builtins.split "\n" (builtins.readFile cabalFile));
-  matches = builtins.filter (m: m != null)
-    (map (builtins.match "[Vv]ersion:[[:space:]]*([^[:space:]]+).*") lines);
+  lines = builtins.filter builtins.isString (builtins.split "\n" (builtins.readFile cabalFile));
+  matches = builtins.filter (m: m != null) (
+    map (builtins.match "[Vv]ersion:[[:space:]]*([^[:space:]]+).*") lines
+  );
   cabalVersion = builtins.head (builtins.head matches);
   dirty = if builtins.match ".*-dirty" rev != null then "-dirty" else "";
   commit = builtins.substring 0 10 rev;
-in "v${cabalVersion}-g${commit}${dirty}"
+in
+"v${cabalVersion}-g${commit}${dirty}"
 #+end_src
 
 We manually generate a version string like ~v0.2.0.1-ga1b2c3d4e5~ (or ~...-dirty~
@@ -1942,7 +1983,8 @@ pkgs.editorconfig-checker
 :END:
 
 [[https://github.com/NixOS/nixfmt][=nixfmt=]] is the official formatter for the Nix language. We use this to format
-all of our Nix files.
+all of our Nix files. We take it from the top level of Nixpkgs, because Nixpkgs
+26.11 removed the older copy in its Haskell package set.
 
 #+name: hook-nixfmt
 #+begin_src nix
@@ -1950,14 +1992,17 @@ nixfmt-rfc-style = {
   enable = true;
   package = devShellEnv;
   excludes = [ "nix/sources.nix" ];
-  entry = let opts = [ "--check" ];
-  in "${devShellEnv}/bin/nixfmt ${toolOpts opts}";
+  entry =
+    let
+      opts = [ "--check" ];
+    in
+    "${devShellEnv}/bin/nixfmt ${toolOpts opts}";
 };
 #+end_src
 
 #+name: nix:tool-nixfmt
 #+begin_src nix
-ourHaskell.nixfmt
+pkgs.nixfmt
 #+end_src
 
 ** Haskell
@@ -1971,8 +2016,15 @@ leading indentation.
 ormolu = {
   enable = true;
   package = devShellEnv;
-  entry = let opts = [ "--mode" "check" "--check-idempotence" ];
-  in "${devShellEnv}/bin/ormolu ${toolOpts opts}";
+  entry =
+    let
+      opts = [
+        "--mode"
+        "check"
+        "--check-idempotence"
+      ];
+    in
+    "${devShellEnv}/bin/ormolu ${toolOpts opts}";
 };
 #+end_src
 
@@ -1990,10 +2042,17 @@ We use [[https://github.com/mvdan/sh][=shfmt=]] for formatting and [[https://git
 shfmt = {
   enable = true;
   package = devShellEnv;
-  entry = let
-    opts =
-      [ "--indent" "0" "--binary-next-line" "--func-next-line" "--diff" ];
-  in "${devShellEnv}/bin/shfmt ${toolOpts opts}";
+  entry =
+    let
+      opts = [
+        "--indent"
+        "0"
+        "--binary-next-line"
+        "--func-next-line"
+        "--diff"
+      ];
+    in
+    "${devShellEnv}/bin/shfmt ${toolOpts opts}";
 };
 #+end_src
 
@@ -2320,7 +2379,9 @@ useful for checking that [[lilac-dict]] stays sorted.
 sort-file-contents = {
   enable = true;
   files = "^lilac-dict\\.txt$";
-  settings = { ignore-case = true; };
+  settings = {
+    ignore-case = true;
+  };
 };
 #+end_src
 
@@ -2616,7 +2677,7 @@ library
     , directory ^>=1.3.8.5
     , filepath ^>=1.5.4.0
     , file-embed ^>=0.0.16.0
-    , file-io ^>=0.1.6
+    , file-io ^>=0.2.0
     , fsnotify ^>=0.4.4.0
     , http-types ^>=0.12.4
     , lilac-internal
@@ -2655,14 +2716,14 @@ executable lilac
     , file-embed ^>=0.0.16.0
     , lilac
     , network-uri ^>=2.6.4.2
-    , optparse-applicative ^>=0.18.1.0
+    , optparse-applicative ^>=0.19.0.0
     , megaparsec ^>=9.7.0
     , stm ^>=2.5.3.1
     , text ^>=2.1.3
     , toml-parser ^>=2.0.2.0
     , typed-process ^>=0.2.13.0
     , uuid ^>=1.3.16.1
-    , wai-app-static ^>=3.1.9.1
+    , wai-app-static ^>=3.2.1
     , warp ^>=3.4.9
 
 test-suite spec

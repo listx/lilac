@@ -1,4 +1,8 @@
-{ pkgs, fetchFromGitHub, lilacGitVersion }:
+{
+  pkgs,
+  fetchFromGitHub,
+  lilacGitVersion,
+}:
 let
   devShellEnv = pkgs.buildEnv {
     name = "lilac-devShellEnv";
@@ -21,7 +25,7 @@ let
 
     pkgs.shfmt
 
-    ourHaskell.nixfmt
+    pkgs.nixfmt
 
     ourHaskell.ormolu
 
@@ -33,49 +37,62 @@ let
   ];
 
   hlib = pkgs.haskell.lib;
-  ghc = ourHaskell.ghc.withPackages
-    (_: hlib.getHaskellBuildInputs ourHaskell.lilac);
+  ghc = ourHaskell.ghc.withPackages (_: hlib.getHaskellBuildInputs ourHaskell.lilac);
 
   lib = pkgs.lib;
 
   #
-  ourHaskell = pkgs.haskell.packages.${ghcVersion}.extend
-    (lib.composeManyExtensions haskellOverlays);
+  ourHaskell = pkgs.haskell.packages.${ghcVersion}.extend (lib.composeManyExtensions haskellOverlays);
 
   ghcVersionWithoutDots = lib.replaceStrings [ "." ] [ "" ] "9.10.3";
   ghcVersion = "ghc" + ghcVersionWithoutDots;
 
-  haskellOverlays =
-    [ heavyDeps fixDeps injectExternalPackages injectLilac tweakLilacBuild ];
+  haskellOverlays = [
+    heavyDeps
+    fixDeps
+    injectExternalPackages
+    injectLilac
+    tweakLilacBuild
+  ];
 
-  heavyDeps = final: prev:
-    let heavyPackages = [ "citeproc" "unicode-collation" ];
-    in lib.genAttrs heavyPackages (name: buildSmaller prev.${name});
+  heavyDeps =
+    final: prev:
+    let
+      heavyPackages = [
+        "citeproc"
+        "unicode-collation"
+      ];
+    in
+    lib.genAttrs heavyPackages (name: buildSmaller prev.${name});
 
   fixDeps = final: prev: {
     unicode-data = pkgs.haskell.lib.dontCheck prev.unicode-data;
   };
 
   injectExternalPackages = final: prev: {
-    citeproc = buildSmaller (prev.callCabal2nix "citeproc" (let
-      repo = fetchFromGitHub {
-        owner = "jgm";
-        repo = "citeproc";
-        rev = "e5f22f0b0f7662524ff52883582d883316f4c113";
-        sha256 = "sha256-xdwUdmmiTwHn0o0BeX949FPQFftHiTUmzieijpLxruc=";
-      };
-    in "${repo}") { });
+    citeproc = buildSmaller (
+      prev.callCabal2nix "citeproc" (
+        let
+          repo = fetchFromGitHub {
+            owner = "jgm";
+            repo = "citeproc";
+            rev = "e5f22f0b0f7662524ff52883582d883316f4c113";
+            sha256 = "sha256-xdwUdmmiTwHn0o0BeX949FPQFftHiTUmzieijpLxruc=";
+          };
+        in
+        "${repo}"
+      ) { }
+    );
   };
 
-  injectLilac = final: prev: { # (ref:injectLilac)
-    lilac = hlib.overrideCabal
-      (buildSmaller (prev.callCabal2nix "lilac" lilacSource { })) (drv: {
-        testToolDepends = (drv.testToolDepends or [ ])
-          ++ [ pkgs.git ]; # (ref:injectLilac-git)
-        preCheck = (drv.preCheck or "") + ''
-          export PATH="$PWD/dist/build/lilac:$PATH"
-        ''; # (ref:injectLilac-path)
-      });
+  injectLilac = final: prev: {
+    # (ref:injectLilac)
+    lilac = hlib.overrideCabal (buildSmaller (prev.callCabal2nix "lilac" lilacSource { })) (drv: {
+      testToolDepends = (drv.testToolDepends or [ ]) ++ [ pkgs.git ]; # (ref:injectLilac-git)
+      preCheck = (drv.preCheck or "") + ''
+        export PATH="$PWD/dist/build/lilac:$PATH"
+      ''; # (ref:injectLilac-path)
+    });
   };
 
   tweakLilacBuild = final: prev: {
@@ -83,45 +100,48 @@ let
       buildPhase = ''
         export LILAC_GIT_VERSION=${lilacGitVersion}
         echo "Using LILAC_GIT_VERSION $LILAC_GIT_VERSION"
-      '' + drv.buildPhase;
+      ''
+      + drv.buildPhase;
     });
   };
 
   projectRoot = ../.;
 
-  gnf =
-    import (import ./sources.nix)."gitignore.nix" { inherit lib; }; # (ref:gnf)
+  gnf = import (import ./sources.nix)."gitignore.nix" { inherit lib; }; # (ref:gnf)
   lilacSource = lib.cleanSourceWith {
     src = projectRoot;
     name = "lilac-src"; # (ref:lilacSource name)
-    filter = let # (ref:gnf-memoization)
-      filterFunc = gnf.gitignoreFilterWith {
-        basePath = projectRoot;
-        # (ref:nix:lilacSource-extraRules)
-        extraRules = ''
-          .*
-          *.html
-          *.nix
-          *.sh
-          *.toml
-          CLAUDE.md
-          /*.org
-          !index.org
-          csl-styles/*
-          !csl-styles/acm-siggraph.csl
-          !csl-styles/ieee.csl
-          !csl-styles/nlm-citation-sequence-superscript.csl
-          image
-          Makefile
-          nix
-          resources
-          !src/**
-        '';
-      };
-    in path: type: filterFunc path type;
+    filter =
+      let # (ref:gnf-memoization)
+        filterFunc = gnf.gitignoreFilterWith {
+          basePath = projectRoot;
+          # (ref:nix:lilacSource-extraRules)
+          extraRules = ''
+            .*
+            *.html
+            *.nix
+            *.sh
+            *.toml
+            CLAUDE.md
+            /*.org
+            !index.org
+            csl-styles/*
+            !csl-styles/acm-siggraph.csl
+            !csl-styles/ieee.csl
+            !csl-styles/nlm-citation-sequence-superscript.csl
+            image
+            Makefile
+            nix
+            resources
+            !src/**
+          '';
+        };
+      in
+      path: type: filterFunc path type;
   };
 
-  buildSmaller = haskellPkg:
+  buildSmaller =
+    haskellPkg:
     let
       confFns = [
         hlib.dontHyperlinkSource
@@ -131,7 +151,8 @@ let
         hlib.dontBenchmark
       ];
 
-    in lib.pipe haskellPkg confFns;
+    in
+    lib.pipe haskellPkg confFns;
 
   gitHooksPkgs = import (import ./sources.nix)."git-hooks.nix";
   pre-commit-check = gitHooksPkgs.run {
@@ -146,24 +167,41 @@ let
         enable = true;
         package = devShellEnv;
         excludes = [ "nix/sources.nix" ];
-        entry = let opts = [ "--check" ];
-        in "${devShellEnv}/bin/nixfmt ${toolOpts opts}";
+        entry =
+          let
+            opts = [ "--check" ];
+          in
+          "${devShellEnv}/bin/nixfmt ${toolOpts opts}";
       };
 
       ormolu = {
         enable = true;
         package = devShellEnv;
-        entry = let opts = [ "--mode" "check" "--check-idempotence" ];
-        in "${devShellEnv}/bin/ormolu ${toolOpts opts}";
+        entry =
+          let
+            opts = [
+              "--mode"
+              "check"
+              "--check-idempotence"
+            ];
+          in
+          "${devShellEnv}/bin/ormolu ${toolOpts opts}";
       };
 
       shfmt = {
         enable = true;
         package = devShellEnv;
-        entry = let
-          opts =
-            [ "--indent" "0" "--binary-next-line" "--func-next-line" "--diff" ];
-        in "${devShellEnv}/bin/shfmt ${toolOpts opts}";
+        entry =
+          let
+            opts = [
+              "--indent"
+              "0"
+              "--binary-next-line"
+              "--func-next-line"
+              "--diff"
+            ];
+          in
+          "${devShellEnv}/bin/shfmt ${toolOpts opts}";
       };
 
       shellcheck = {
@@ -197,13 +235,16 @@ let
       sort-file-contents = {
         enable = true;
         files = "^lilac-dict\\.txt$";
-        settings = { ignore-case = true; };
+        settings = {
+          ignore-case = true;
+        };
       };
     };
   };
 
   toolOpts = opts: builtins.concatStringsSep " " opts;
-in {
+in
+{
   devShell = pkgs.mkShell {
     buildInputs = [ devShellEnv ]; # (ref:devShellEnv)
     shellHook = ''
