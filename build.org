@@ -2580,7 +2580,7 @@ For the Haskell compiler, we use the following GHC version:
 
 #+name: GHC version
 #+begin_src txt
-9.10.3
+9.12.5
 #+end_src
 
 The above version is used throughout other configuration files and such
@@ -2591,6 +2591,16 @@ To update GHC to a newer version, we have to first check the path
 ~pkgs/development/compilers/ghc~ in the [[https://github.com/NixOS/nixpkgs][Nixpkgs]] Git branch where GHC compiler
 versions are defined (to see which GHC versions are available), then update the
 branch we are using with [[https://github.com/nmattia/niv][Niv]] (see [[make:Update Nix dependencies]]).
+
+Use the GHC of the default Haskell package set, ~haskellPackages~, even if a
+newer GHC is available. Hydra only builds the default set in full, so only its
+packages are in the binary cache at https://cache.nixos.org. With any other
+GHC, Nix builds most of our dependencies from source.
+
+To find the default GHC, evaluate ~haskellPackages.ghc.version~. Then look for
+the ~haskell.packages.ghcXYZ~ attribute whose ~ghc~ is the same derivation. The
+two versions don't always match. In Nixpkgs 26.11, ~ghc9125~ is the default, but
+its compiler is a prerelease that reports itself as ~9.12.4.20261102~.
 
 #+name: lilac.cabal
 #+header: :tangle lilac.cabal
@@ -2677,7 +2687,7 @@ library
     , directory ^>=1.3.8.5
     , filepath ^>=1.5.4.0
     , file-embed ^>=0.0.16.0
-    , file-io ^>=0.2.0
+    , file-io ^>=0.1.6
     , fsnotify ^>=0.4.4.0
     , http-types ^>=0.12.4
     , lilac-internal
@@ -2687,9 +2697,9 @@ library
     , network-uri ^>=2.6.4.2
     , skylighting ^>=0.14.7
     , stm ^>=2.5.3.1
-    , template-haskell ^>=2.22.0.0
+    , template-haskell ^>=2.23.0.0
     , text ^>=2.1.3
-    , time ^>=1.12.2
+    , time ^>=1.14
     , uuid ^>=1.3.16.1
     , wai ^>=3.2.4
     , wai-websockets ^>=3.0.1.2

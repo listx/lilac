@@ -44,7 +44,7 @@ let
   #
   ourHaskell = pkgs.haskell.packages.${ghcVersion}.extend (lib.composeManyExtensions haskellOverlays);
 
-  ghcVersionWithoutDots = lib.replaceStrings [ "." ] [ "" ] "9.10.3";
+  ghcVersionWithoutDots = lib.replaceStrings [ "." ] [ "" ] "9.12.5";
   ghcVersion = "ghc" + ghcVersionWithoutDots;
 
   haskellOverlays = [
