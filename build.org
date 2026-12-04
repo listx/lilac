@@ -362,6 +362,17 @@ last one is ~tweakLilacBuild~ which adjusts the build process so that the [[id:3
 Haskell code]] can use the ~LILAC_GIT_VERSION~ environment variable to use as the
 output for the ~--version~ flag.
 
+The first three overlays are empty for now, because the Nixpkgs branch of
+[[nixos-version]] has all of our dependencies in working order. We keep them
+as the places to put a workaround when it doesn't. See the "Known issues and
+workarounds" section for the ones we have needed before.
+
+~heavyDeps~ builds each package that it lists with [[nix:buildSmaller]]. Only list
+a package that Nix builds from source anyway, such as one from
+~injectExternalPackages~. This is because ~buildSmaller~ changes the derivation of
+the package, so Nix can't download it from the binary cache, and builds it
+instead.
+
 #+name: nix:Haskell overlays
 #+header: :line-label tangle
 #+begin_src nix
@@ -376,20 +387,13 @@ haskellOverlays = [
 heavyDeps =
   final: prev:
   let
-    heavyPackages = [
-      "citeproc"
-      "unicode-collation"
-    ];
+    heavyPackages = [ ];
   in
   lib.genAttrs heavyPackages (name: buildSmaller prev.${name});
 
-fixDeps = final: prev: {
-  <<fixDeps:unicode-data>>
-};
+fixDeps = final: prev: { };
 
-injectExternalPackages = final: prev: {
-  <<injectExternalPackage:citeproc>>
-};
+injectExternalPackages = final: prev: { };
 
 injectLilac = final: prev: {
   # (ref:injectLilac)
@@ -645,7 +649,8 @@ defined via Git.
 
 You can remove version bound checks on package ~foo-package~ like this inside the
 ~fixDeps~ section of [[nix:Haskell overlays]], which is where we put fixes to the
-builds of our dependencies (such as [[fixDeps:unicode-data]], which skips its tests).
+builds of our dependencies (such as [[fixDeps:unicode-data]], which skipped its
+tests).
 
 #+begin_src nix
 foo-package = pkgs.haskell.lib.doJailbreak(prev.foo-package);
@@ -697,8 +702,12 @@ Here we document various breakages and our workarounds for them.
 
 ** =citeproc=
 
-The version of =citeproc= on Nixpkgs 26.05 is 0.9.0.1, which is too old. So pull
-in a newer one, version 0.13.
+The version of =citeproc= on Nixpkgs 26.05 was 0.9.0.1, which was too old. So we
+pulled in a newer one, version 0.13, by putting the following inside the
+~injectExternalPackages~ section in [[nix:Haskell overlays]], and by listing
+=citeproc= and its dependency =unicode-collation= in ~heavyDeps~ there.
+Nixpkgs 26.11 has =citeproc= 0.13.0.1, so we no longer use this block, but we
+keep it as an example of how to do this again.
 
 #+name: injectExternalPackage:citeproc
 #+begin_src nix
@@ -717,8 +726,9 @@ citeproc = buildSmaller (
 );
 #+end_src
 
-We also have to disable tests for =unicode-data= (a dependency of =citeproc=),
-because otherwise it fails like [[build-failure:unicode-data]]:
+We also had to disable tests for =unicode-data= (a dependency of =citeproc=),
+inside the ~fixDeps~ section, because otherwise it failed like
+[[build-failure:unicode-data]]:
 
 #+name: fixDeps:unicode-data
 #+begin_src nix
@@ -758,8 +768,8 @@ error: builder for '/nix/store/2la73rm4w1rb1a6ggml9bn1j1ba9gcfj-unicode-data-0.6
          nix-store -l /nix/store/2la73rm4w1rb1a6ggml9bn1j1ba9gcfj-unicode-data-0.6.0.drv
 #+end_example
 
-As of this time, =unicode-data= 0.6.0 only works with Unicode version 15.1.0. When
-they update to support 16.0.0, we should be able to enable checks again.
+=unicode-data= 0.6.0 only worked with Unicode version 15.1.0. Nixpkgs 26.11 has
+=unicode-data= 0.8.0, whose tests pass, so we no longer use this block either.
 
 * =shell.nix=
 
@@ -2783,7 +2793,8 @@ check~ asks for them.
 
 ~cabal check~ also asks for an upper bound on every dependency. Nix pins each of
 them to one version anyway, the one in the Nixpkgs branch of [[nixos-version]] (or,
-for ~citeproc~, the one in [[injectExternalPackage:citeproc]]). So the bounds just
+for a package from ~injectExternalPackages~ in [[nix:Haskell overlays]], the one we
+pull in). So the bounds just
 say which versions those are, in the form ~^>=A.B.C~ of the
 [[https://pvp.haskell.org][PVP]], which allows any version from ~A.B.C~ up to (but not including) the next
 major version ~A.(B+1)~. These are the only versions that we have built and

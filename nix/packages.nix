@@ -58,32 +58,13 @@ let
   heavyDeps =
     final: prev:
     let
-      heavyPackages = [
-        "citeproc"
-        "unicode-collation"
-      ];
+      heavyPackages = [ ];
     in
     lib.genAttrs heavyPackages (name: buildSmaller prev.${name});
 
-  fixDeps = final: prev: {
-    unicode-data = pkgs.haskell.lib.dontCheck prev.unicode-data;
-  };
+  fixDeps = final: prev: { };
 
-  injectExternalPackages = final: prev: {
-    citeproc = buildSmaller (
-      prev.callCabal2nix "citeproc" (
-        let
-          repo = fetchFromGitHub {
-            owner = "jgm";
-            repo = "citeproc";
-            rev = "e5f22f0b0f7662524ff52883582d883316f4c113";
-            sha256 = "sha256-xdwUdmmiTwHn0o0BeX949FPQFftHiTUmzieijpLxruc=";
-          };
-        in
-        "${repo}"
-      ) { }
-    );
-  };
+  injectExternalPackages = final: prev: { };
 
   injectLilac = final: prev: {
     # (ref:injectLilac)
