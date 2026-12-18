@@ -284,10 +284,10 @@ to match ~next~. The process is:
 
 [[stamp-new-version.sh]] takes the Lilac version by searching for it from this Org
 file (specifically [[Lilac version]]), and creates a commit. It checks the [[id:1b7255d6-5d8a-4082-8d84-4852f66333dc][Release
-Notes]] first though, in case there are any unfinished notes with a ~COMMIT~ string
-(these are meant to be replaced with their final resting commit hashes just
-prior to being versioned), or if we signaled that an unreleased version is still
-~WIP~.
+Notes]] first though, in case there are any unfinished notes ending with a ~COMMIT~
+or ~COMMITS~ placeholder (for one commit or several), or if we signaled that an
+unreleased version is still ~WIP~. Someone who writes an entry by hand can leave
+such a placeholder, and the hashes go in when we draft the notes for a release.
 
 You should first bump the version at [[Lilac version]], and then run
 [[stamp-new-version.sh]] to pick up the version bump diff as part of the new commit.
@@ -316,8 +316,8 @@ if awk '/^\*+ .*\yWIP\y/ { found=1; exit } END { exit !found }' release-notes.or
 	exit 1
 fi
 
-if awk '/ COMMIT$/ { found=1; exit } END { exit !found }' release-notes.org; then
-	echo >&2 "'COMMIT' found in release-notes.org; please update it first."
+if awk '/ COMMITS?$/ { found=1; exit } END { exit !found }' release-notes.org; then
+	echo >&2 "'COMMIT' or 'COMMITS' found in release-notes.org; please update it first."
 	exit 1
 fi
 

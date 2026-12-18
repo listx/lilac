@@ -37,9 +37,9 @@ project as it was at that release.
 
    Lilac parses these notes as prose, so escape any underscore in a commit title
    (`\_`). Otherwise the file fails to compile. If someone wrote an entry by hand
-   and ended it with the placeholder `COMMIT`, find that commit and replace the
-   placeholder the same way. `stamp-new-version.sh` refuses to run while one is
-   left.
+   and ended it with the placeholder `COMMIT` (or `COMMITS` for several commits),
+   find those commits and replace the placeholder the same way.
+   `stamp-new-version.sh` refuses to run while one is left.
 4. Choose the new version according to the
    [Haskell PVP](https://pvp.haskell.org), whose version numbers are `A.B.C.D`:
    - Bump `A.B` for breaking changes. This includes documents that used to
