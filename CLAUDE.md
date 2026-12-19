@@ -1,10 +1,11 @@
 # This repository must always use literate programming
 
-Lilac is written in Lilac. The Org files (`*.org` and `design/*.org`) are the
-source of truth. Source files such as `src/**/*.hs`, `lilac.cabal`, `Makefile`,
-`nix/*.nix`, and this `CLAUDE.md` are tangled output, and `make tangle`
-overwrites them. This applies to every change, however small, and even if the
-request names a tangled file (for example "fix this bug in `src/Foo.hs`").
+Lilac is written in Lilac. The Org files (`*.org`, `design/*.org`, and
+`living/**/*.org`) are the source of truth. Source files such as
+`src/**/*.hs`, `lilac.cabal`, `Makefile`, `nix/*.nix`, and this `CLAUDE.md`
+are tangled output, and `make tangle` overwrites them. This applies to every
+change, however small, and even if the request names a tangled file (for example
+"fix this bug in `src/Foo.hs`").
 
 ## Rules
 

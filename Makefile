@@ -12,7 +12,7 @@ all: build test weave
 
 LILAC ?= lilac
 
-org_files := $(shell find . -maxdepth 1 -type f -name "*.org" && find ./design -type f -name "*.org")
+org_files := $(shell find . -maxdepth 1 -type f -name "*.org" && find ./design ./living -type f -name "*.org")
 
 obj_files = $(org_files:%.org=%.lobj)
 
