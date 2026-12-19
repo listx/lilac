@@ -57,6 +57,35 @@ or deleted stay in its ~--out-dir~, and get published with the rest of the site.
 problem. ~lilac weave~ could print the HTML files in the output directory that it
 did not write, or get a flag to delete them.
 
+** TODO blocks: add a header that weaves Org links inside a block
+
+Some blocks would read better with links in them. For example, a map of a
+repository drawn as a tree, like the output of ~tree~, could link each path to
+the block that tangles it (~id:...::block~), to its Org document, or to the file
+itself (~file:~). Today a block can't hold links, because its contents are shown
+as they are.
+
+Add a header (perhaps ~:links yes~) that turns Org link syntax inside the block
+into real links when we weave it. It should be off unless the block asks for it,
+because ~[[~ is common in code, such as Bash's ~[[ ]]~ or a nested list in
+Haskell. The header would join the others in
+[[id:75bea01b-b487-4709-978b-2156f4233ebb::tbl:block-headers][tbl:block-headers]].
+
+The header should work as follows:
+
+  - The woven link shows only its description, so text that lines up in columns
+    after a link lines up by the width of the description, not by the width of
+    the raw ~[[...][...]]~ text. Ideally the alignment in the Org source would
+    follow the same rule.
+
+  - Links in such a block get the same checks as links in prose, such as those
+    in [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenLinks][f:findBrokenLinks]], and ~file:~ links honor ~repoFilePrefix~.
+
+  - In a tangled block, we tangle just the description of each link.
+
+The first user would be a map of the repository at the end of a living docs
+overview.
+
 * Icebox
 :PROPERTIES:
 :ID:       dcfbeff2-5a2e-4a84-bdb7-dae80e867838
