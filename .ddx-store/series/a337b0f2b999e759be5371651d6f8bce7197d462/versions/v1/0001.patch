@@ -1,0 +1,69 @@
+From 59a3952b76c2b31cdb030b7a9e3a70252b792794 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Sat, 19 Dec 2026 16:38:27 +1100
+Subject: [PATCH] plan: add a block header that weaves links inside a block
+
+The fresh-living-docs skill wants to end a living docs overview with a
+map of the repository, drawn as a tree in a block, with each path
+linked to its source. A block cannot hold links today, so add a
+Backlog item for a header that turns them on, with the questions that
+we need to answer first.
+
+Co-Authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ plan.org | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/plan.org b/plan.org
+index 1a0547c3..2298ae4b 100644
+--- a/plan.org
++++ b/plan.org
+@@ -55,10 +55,42 @@ for now because we don't have a good way of representing story maps.
+ or deleted stay in its ~--out-dir~, and get published with the rest of the site.
+ [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Publish][make:Publish]] leaves them out for our own site, but users of Lilac have the same
+ problem. ~lilac weave~ could print the HTML files in the output directory that it
+ did not write, or get a flag to delete them.
+ 
++** TODO blocks: add a header that weaves Org links inside a block
++
++Some blocks would read better with links in them. For example, a map of a
++repository drawn as a tree, like the output of ~tree~, could link each path to
++the block that tangles it (~id:...::block~), to its Org document, or to the file
++itself (~file:~). Today a block can't hold links, because its contents are shown
++as they are.
++
++Add a header (perhaps ~:links yes~) that turns Org link syntax inside the block
++into real links when we weave it. It should be off unless the block asks for it,
++because ~[[~ is common in code, such as Bash's ~[[ ]]~ or a nested list in
++Haskell. The header would join the others in
++[[id:75bea01b-b487-4709-978b-2156f4233ebb::tbl:block-headers][tbl:block-headers]].
++
++There are a few things to decide:
++
++  - The woven link shows only its description, so text that lines up in columns
++    after a link should line up by the width of the description, not by the
++    width of the raw ~[[...][...]]~ text. Ideally the alignment in the Org source
++    would follow the same rule.
++
++  - Links in such a block should get the same checks as links in prose, such as
++    those in [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenLinks][f:findBrokenLinks]], and ~file:~ links should honor
++    ~repoFilePrefix~.
++
++  - For a tangled block, we could either refuse the header, or tangle just the
++    description of each link.
++
++The first user would be a map of the repository at the end of a living docs
++overview. Its block isn't tangled, so refusing the header in tangled blocks would
++be fine for it.
++
+ * Icebox
+ :PROPERTIES:
+ :ID:       dcfbeff2-5a2e-4a84-bdb7-dae80e867838
+ :END:
+ 
+
+base-commit: 0d1a2fe064987f626324bd4fb0da586ef1c0455f
+-- 
+2.56.1
+
