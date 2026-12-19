@@ -1,0 +1,175 @@
+:PROPERTIES:
+:ID:       eaacc4f3-8094-44ab-bb94-7313c13aea09
+:END:
+#+title: Data and State
+
+Freshness: bf5a19962659c3bfffc9c390aaa2c58f17c7b943 (2026-12-21)
+
+* Entities
+
+An entity here is a kind of value that Lilac writes to disk, or that one
+piece hands to another. This section covers the main ones. The rest are in
+[[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::module:Lilac.Types][module:Lilac.Types]], along with the types of each subcommand's
+options.
+
+#+name: fig:living-data-entities
+#+caption: The main entities, and how they relate. Each box is a Haskell type.
+#+type: figure
+[[file:../image/living-data-entities.svg]]
+
+#+name: fig:living-data-entities.pikchr
+#+header: :tangle image/living-data-entities.pikchr
+#+header: :collapsed true
+#+begin_src txt
+Archive: box "Archive" mono fit
+Object: box "Object" mono fit at Archive + (2.2in, 0)
+OrgDoc: box "OrgDoc" mono fit at Object + (2.2in, 0)
+Cell: box "Cell" mono fit at OrgDoc + (0, -1.1in)
+Block: box "Block" mono fit at Cell + (-2.2in, 0)
+
+arrow from Archive.e to Object.w "holds 1 or more" above
+arrow from Object.e to OrgDoc.w "holds 1" above
+arrow from OrgDoc.s to Cell.n " holds 0 or more" ljust
+arrow from Block.e to Cell.w "is a kind of" above
+arrow from Block.sw down 0.4in then right until even with Block.se then to Block.se
+text "refers to 0 or more" at Block.s + (0, -0.55in)
+#+end_src
+
+  - ~OrgDoc~: One parsed document ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:OrgDoc][data:OrgDoc]]). Besides its list
+    of cells, it keeps tables that relate cells to each other, such as the
+    order of footnote references and the numbers of line labels.
+
+  - ~Cell~: One piece of a document ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Cell][data:Cell]]). The cells of a
+    document are a flat list. A cell is known within its document by its index
+    in that list, an ~LCI~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::newtype:LCI][newtype:LCI]]).
+
+  - ~Block~: A cell with source code ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Block][data:Block]]). Its body is a
+    list of tokens, some of which are Noweb references to other blocks. Its
+    metadata holds its name and its headers, such as ~:tangle~.
+
+  - ~Object~: An ~OrgDoc~, plus the table of the names and OIDs in it that a
+    link can resolve to ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Object][data:Object]]). It also lists the OIDs that its
+    links need from other documents. ~lilac compile~ writes it as JSON.
+
+  - ~Archive~: All of the objects of a project, by the path of each object
+    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]]). Every cell has an index across the whole archive,
+    a ~GCI~ ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::newtype:GCI][newtype:GCI]]). The ~offsets~ of the archive turn a ~GCI~
+    back into an object and an ~LCI~ ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:cumulativeOffsets][f:cumulativeOffsets]]). The
+    archive also holds tables that ~lilac archive~ works out once, so that
+    weaving doesn't have to: the symbols of all objects, backlinks, the
+    parents of each block, the glossary terms, and the site contents (the
+    ~GTOC~). ~lilac archive~ writes it as JSON.
+
+  - Project configuration: The settings in ~Lilac.toml~, such as the name of
+    the project and the ~nonTangledPathspecs~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:ProjectConf][data:ProjectConf]]). Only
+    ~lilac weave~ and ~lilac lint~ read it ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readProjectConf][f:readProjectConf]]).
+
+Links name their targets with a ~LinkOid~: an OID, and optionally the name of a
+block or a line label within that document or heading ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]]).
+The paths of objects are ~GPath~ values ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::newtype:GPath][newtype:GPath]]), because
+~OsPath~ has no ~ToJSONKey~ instance, and the archive uses these paths as keys.
+Only [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::f:encodeGPath][f:encodeGPath]] checks that a ~GPath~ is a valid path. A ~GPath~ decoded
+from JSON is not checked.
+
+* Where state lives
+
+Lilac keeps no state between runs other than its files on disk. Each
+subcommand reads its inputs, and writes its outputs, and nothing else. The
+figure groups these files by who can see them.
+
+#+name: fig:living-data-stores
+#+caption: Where each kind of state lives, from what is shared with everyone (top) to what is gone when a process ends (bottom).
+#+type: figure
+[[file:../image/living-data-stores.svg]]
+
+#+name: fig:living-data-stores.pikchr
+#+header: :tangle image/living-data-stores.pikchr
+#+header: :collapsed true
+#+begin_src txt
+Git: box "Git repository" bold "Org documents, Lilac.toml," "tangled files, bibliographies," "CSL styles, images" fit
+Disk: box "Working tree only" bold "objects (.lobj), the archive (.larc)," "the woven site" fit with .n at Git.s + (0, -0.3in)
+Mem: box "Memory only" bold "lilac serve's clients and watchers," "the state of each page in a browser" fit with .n at Disk.s + (0, -0.3in)
+#+end_src
+
+** Shared through Git
+
+These files are the project. An author commits them.
+
+  - Org documents: The source of truth. Everything else that Lilac writes
+    comes from them.
+
+  - Tangled files: Lilac writes them, but the project commits them, and
+    ~lilac lint~ checks that Git tracks each of them ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]]).
+    Lilac never writes to Git. ~lilac lint~ only asks ~git ls-files~ what Git
+    tracks ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitLsFiles][f:gitLsFiles]]).
+
+  - ~Lilac.toml~: The project configuration. ~lilac init~ writes a starter one.
+    In Lilac's own repository, it is tangled from [[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::toml:RawProjectConfig][index.org]].
+
+  - Bibliographies, CSL styles, and images: Files that the documents point
+    to. ~lilac weave~ reads them ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:ExternalFiles][data:ExternalFiles]]), and copies the
+    images of figures into the site.
+
+** Local to the machine
+
+These are build outputs, which the ~.gitignore~ of ~lilac init~ leaves out of Git.
+Anyone can make them again from the shared files.
+
+  - Objects (~.lobj~): One next to each document. An object stays when its
+    document is renamed or removed, until someone deletes it.
+
+  - The archive (~.larc~): Wherever ~--out-file~ says. Its paths to objects,
+    bibliographies, and images are relative to the directory where ~lilac
+    archive~ ran, so ~lilac weave~ has to run there too.
+
+  - The woven site: Under the ~--out-dir~ of ~lilac weave~: one HTML page for
+    each document, ~css/default.css~ and ~js/lilac.js~ if they were asked for,
+    and the images of figures. ~lilac weave~ never removes a page, so the page
+    of a removed document stays.
+
+  - Lilac's own build: The ~Makefile~ of this repository also keeps sentinel
+    files ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::gitignore:Makefile sentinels][gitignore:Makefile sentinels]]) and the
+    ~.lilac-git-version~ file ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitVersionFile][f:gitVersionFile]]). For the site at
+    [[https://lilac.funloop.org][lilac.funloop.org]], ~site~ is a Git repository of its own, whose ~gh-pages~
+    branch ~make publish~ pushes ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Publish][make:Publish]]).
+
+** Only in memory
+
+  - ~lilac serve~: Keeps a channel of file events ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:fsWatcher][f:fsWatcher]]), and
+    the files that changed within the last half second, so that several quick
+    writes to one file cause only one reload ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:debouncePerPath][f:debouncePerPath]]). For
+    each browser, it keeps a WebSocket and the page that the browser shows
+    ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:handleClientConnection][f:handleClientConnection]]). All of it is gone when the server
+    stops.
+
+  - The browser: The frontend keeps the state of each page in ClojureScript
+    atoms, such as which blocks are collapsed ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::f:state][f:state]]). It saves
+    nothing. A reload starts from the HTML again.
+
+* Lifecycle of a document's output
+
+A document's output moves through the files below, one subcommand at a time.
+Each box says where that file lives. A later file is only as new as the run of
+the subcommand that made it, so ~make~ decides which steps to run from the
+times of the files ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Batch compile Org files][make:Batch compile Org files]]).
+
+#+name: fig:living-data-lifecycle
+#+caption: What each subcommand makes out of a document, and where it puts it.
+#+type: figure
+[[file:../image/living-data-lifecycle.svg]]
+
+#+name: fig:living-data-lifecycle.pikchr
+#+header: :tangle image/living-data-lifecycle.pikchr
+#+header: :collapsed true
+#+begin_src txt
+Org: box "Org file" fit
+Lobj: box ".lobj" mono "next to the Org file" fit at Org + (2.2in, 0)
+Larc: box ".larc" mono "at --out-file" fit at Lobj + (2.2in, 0)
+Files: box "Tangled files" "under --out-dir" fit at Larc + (2.2in, 0.6in)
+Pages: box "Pages" "under --out-dir" fit at Larc + (2.2in, -0.6in)
+
+arrow from Org.e to Lobj.w "lilac compile" mono above
+arrow from Lobj.e to Larc.w "lilac archive" mono above
+arrow from Larc.e to Files.w "lilac tangle" mono above aligned
+arrow from Larc.e to Pages.w "lilac weave" mono below aligned
+#+end_src
