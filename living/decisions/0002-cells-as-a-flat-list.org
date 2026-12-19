@@ -1,0 +1,31 @@
+:PROPERTIES:
+:ID:       7749a206-de48-471c-bf71-7e0cae28e837
+:END:
+#+title: ADR-2: Represent a document as a flat list of cells
+
+Status: Accepted
+
+* Context
+
+A parsed document needs some shape. Org documents nest headings, so a tree
+of headings is the obvious choice.
+
+* Decision
+
+Represent a document as a flat list of cells, in the order in which they
+appear ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:OrgDoc][data:OrgDoc]]). A heading is one cell among the others. Cells
+are known by their index in the list, or across an archive by a global index.
+
+* Alternatives
+
+  - A tree of headings: Useful for changing the tree of headings, but
+    weaving never needs to do that.
+
+* Consequences
+
+  - The parser reads one cell after another, and weaving walks the list from
+    start to finish.
+
+  - What a tree would give for free, such as the parent of a cell, has to be
+    worked out from the list. For example, the archive works out the parents
+    of each block ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkBlockAncestry][f:mkBlockAncestry]]).

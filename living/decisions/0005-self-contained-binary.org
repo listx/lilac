@@ -1,0 +1,33 @@
+:PROPERTIES:
+:ID:       7f0d5c0a-67fd-43b5-82e1-ab6c76413556
+:END:
+#+title: ADR-5: Weave HTML, CSS, and JavaScript from one binary
+
+Status: Accepted
+
+* Context
+
+A woven site needs HTML, CSS, and JavaScript. If each came from its own
+tool, every project that uses Lilac would need those tools too.
+
+* Decision
+
+The ~lilac~ binary writes all three. It weaves the HTML with Lucid, and
+generates the CSS with Clay ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:genCss][f:genCss]]). We write the JavaScript in
+ClojureScript ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::ns:lilac.core][ns:lilac.core]]), compile it to one file,
+~lilac.js.injectme~, and commit that file. The binary embeds it at compile time
+([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacJs][f:lilacJs]]).
+
+* Alternatives
+
+  - Plain JavaScript: Less pleasant to write than Clojure.
+
+  - GHC's JavaScript backend: Less established than ClojureScript.
+
+* Consequences
+
+  - A project that uses Lilac needs nothing but the binary to weave its site.
+
+  - Developing the frontend needs Clojure and Figwheel, and each change to
+    ~fe.org~ needs ~make prod-cljs~ and a commit of ~lilac.js.injectme~
+    ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::make:Build prod JS][make:Build prod JS]]).

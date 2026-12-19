@@ -1,0 +1,32 @@
+:PROPERTIES:
+:ID:       23025365-73fb-4a27-8848-b44ceb3ee564
+:END:
+#+title: ADR-6: Write Lilac in Lilac
+
+Status: Accepted
+
+* Context
+
+Lilac is a literate programming tool, so its own source can be a literate
+program too. Something has to tangle that source.
+
+* Decision
+
+The Org files of this repository are Lilac's source, and Lilac tangles and
+weaves them itself ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Tangle sources][make:Tangle sources]]). The ~lilac~ that the
+~Makefile~ runs is built from the tangled sources ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Lilac binary][make:Lilac binary]]).
+
+* Alternatives
+
+  - Tangle with Emacs and ~org-babel-tangle~: Slower than Lilac.
+
+* Consequences
+
+  - Every build of Lilac is also a test of Lilac on a large project.
+
+  - A change that stops the tangled sources from compiling also stops ~lilac~
+    from tangling the fix. The way out is ~make -B tangle LILAC=lilac-nix~, with
+    the binary from the last Nix build ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Lilac binary][make:Lilac binary]]).
+
+  - Without Orgmode's tangling on save, we watch the Org files with
+    ~tangle-loop.sh~ instead ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::tangle-loop.sh][tangle-loop.sh]]).
