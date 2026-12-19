@@ -1,0 +1,136 @@
+:PROPERTIES:
+:ID:       423ee567-d1e3-4d40-a174-d50ffeca2898
+:END:
+#+title: Conventions
+
+Freshness: bf5a19962659c3bfffc9c390aaa2c58f17c7b943 (2026-12-21)
+
+* Literate programming
+
+  - Every source file comes from a block: Change the Org block, never the
+    tangled file, because the next ~make tangle~ overwrites it. Create a new
+    file by adding a block with a ~:tangle~ header, as [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::module:Lilac.Tangle][module:Lilac.Tangle]]
+    does. ~lilac lint~ fails for a tracked file that no block tangles, unless
+    the ~nonTangledPathspecs~ leave it out ([[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::toml:RawProjectConfig][toml:RawProjectConfig]]).
+
+  - One thing per block: Give each function, type, instance, or test a named
+    block of its own, and assemble a module from a block that only lists them,
+    such as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::module:Lilac.Compile][module:Lilac.Compile]]. This way each one has a name to link
+    to, and prose of its own next to it.
+
+  - Block names: Start each block name with the prefix for its kind, such as
+    ~f:~ for a function, ~data:~ for a type, ~t:~ for a test, and ~ti:~ for the
+    input of a test. The section "Block naming conventions" of
+    [[id:ef1e620c-357a-4350-b85a-ba813dabf8c7][the Introduction]] lists them all, with an example of each.
+
+  - Prose explains the code: Explain a block in the prose around it, not in
+    comments in the code, because Lilac checks the links in prose, and a
+    comment can't link anywhere. To point at one line of a block, add a line
+    label such as ~(ref:f:mkArchive-brokenLinks)~ in a comment on that line, and
+    link to it. [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]] is a block with many of them.
+
+  - Link instead of naming: When the prose names a block, a heading, or
+    another document, link to it. A renamed or removed target then breaks the
+    build, instead of leaving the prose wrong.
+
+* Haskell
+
+  - Style: [[https://github.com/tweag/ormolu][Ormolu]] formats all Haskell code, as one of the linters
+    ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run linters][make:Run linters]]). We build with ~-Weverything~
+    ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::ghc:Warn everything][ghc:Warn everything]]). CI adds ~-Werror~
+    ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::(GHA-Werror)]]), so code that warns passes ~make test~ on your
+    machine, but fails in CI.
+
+  - Prelude: Every module turns off the implicit Prelude, and imports
+    [[https://hackage.haskell.org/package/relude][Relude]] with an explicit list of names, as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::module:Lilac.Compile][module:Lilac.Compile]]
+    does. Import other modules qualified, or with explicit lists too.
+
+  - Types: Give each type a standalone kind signature, such as ~type Object ::
+    Type~, and name its deriving strategies, as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Object][data:Object]] does. A
+    type that goes into an object or an archive derives ~FromJSON~ and ~ToJSON~
+    with ~deriving anyclass~. Records use ~OverloadedRecordDot~, so write
+    ~obj.orgDoc.cells~, not a selector function. The full list of language
+    extensions is in [[id:fd28007a-3f93-4393-979b-30b0d18416ff::Default GHC extensions][Default GHC extensions]].
+
+  - Shared types: Put a type that more than one module uses in
+    [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::module:Lilac.Types][module:Lilac.Types]]. Explain it next to the code that first needs
+    it, as the parser does for [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:OrgDoc][data:OrgDoc]], and add a Noweb reference
+    to it in the module.
+
+  - Pure checks, then IO: A check is a pure function that returns every
+    problem that it finds, such as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]]. Its
+    caller turns a non-empty list into one error message
+    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]]). Leave reading and writing files to the CLI, with
+    the helpers of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Lilac.Util][module:Lilac.Util]]. The exceptions are
+    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:readExternalFiles][f:readExternalFiles]], which reads what the documents need from
+    outside of them, and the server ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::module:Lilac.Serve][module:Lilac.Serve]]).
+
+  - Check everything, then write: A subcommand finds all of its problems
+    before it writes any file, so that a failure leaves the files as they were.
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]] is the example to copy: it expands every root block,
+    then checks every output path with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForOutputPathsInTheWay][f:dieForOutputPathsInTheWay]],
+    and only then writes.
+
+  - Write only what changed: Compare the new contents with the file on disk,
+    and leave the file alone if they're the same, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] does.
+    Otherwise the file's modification time changes, and ~make~ and ~lilac serve~
+    take it as changed.
+
+  - Error messages: Fail with ~die~ and a message that names the file, says
+    what is wrong, and says what to do about it, as
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFileOrDie][f:decodeFileOrDie]] does. A message about a place in a document
+    starts with ~path:line:column:~, so that editors can jump to it
+    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]). Never let a Haskell exception reach the user
+    with a backtrace.
+
+  - Work on many files at once: Use ~mapConcurrently~ when each file is
+    independent of the others, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] does. Force the
+    result inside the thread with ~evaluate~, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]] does,
+    because Haskell is lazy, and the work would otherwise happen later, in the
+    main thread. Don't copy [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] for this, because it
+    doesn't force its results.
+
+  - Command-line options: Each subcommand has a record of options and an
+    ~OptionHandler~ for it ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:OptionHandler][data:OptionHandler]]), built with
+    [[https://hackage.haskell.org/package/optparse-applicative][optparse-applicative]]. A long help text goes in a ~txt~ block of its own,
+    which the handler embeds, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangleOptsHandler][f:tangleOptsHandler]] does.
+
+  - HTML and CSS: Weave HTML in the ~HtmlWeaver~ monad
+    ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::type:HtmlWeaver][type:HtmlWeaver]]), which reads the ~WeaveConf~. Write the CSS of
+    each part of a page in a ~css:~ block next to the code that weaves that
+    part, such as [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::css:Layout][css:Layout]].
+
+* Tests
+
+  - Next to the code: Put a test right after the code that it tests, or under
+    a "Tests" heading at the end of its section. Only the test module that
+    gathers them goes at the end of the document, such as
+    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::module:Lilac.CompileSpec][module:Lilac.CompileSpec]]. [[https://hspec.github.io/][Hspec]] finds the test modules
+    ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::module:Spec][module:Spec]]), and runs them in parallel
+    ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::module:SpecHook][module:SpecHook]]).
+
+  - Inputs as files: Write the input of a test as a ~ti:~ block that tangles
+    to a file under ~test/Lilac/<Module>Spec/~. Give its documents fixed,
+    readable OIDs, such as ~00000000-0000-0000-0000-00000000e001~, and turn
+    off Noweb references in it with ~:noweb off~. [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::ti:0100-dag-self-loop][ti:0100-dag-self-loop]]
+    and [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0100-dag-self-loop][t:0100-dag-self-loop]] are an example of the pair.
+
+  - Tests of the CLI: Run the real ~lilac~ binary in a temporary directory,
+    and check its exit code, its output, and the files that it leaves behind.
+    The helpers are [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:runIn][f:runIn]], [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFooOrg][f:writeFooOrg]], and
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:buildFoo][f:buildFoo]]. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] is an example to copy.
+
+* Other languages
+
+  - ClojureScript: [[https://github.com/eraserhd/parinfer-rust][parinfer-rust]] checks the indentation of the frontend
+    ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run linters][make:Run linters]]). After a change to [[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::ns:lilac.core][fe.org]],
+    run ~make prod-cljs~, and commit the ~lilac.js.injectme~ that it writes
+    ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::make:Build prod JS][make:Build prod JS]]). Otherwise ~lilac weave --write-js~ keeps
+    writing the old JavaScript.
+
+  - Shell: [[https://www.shellcheck.net/][ShellCheck]] and [[https://github.com/mvdan/sh][shfmt]] check every shell script. Start a
+    script with ~set -euo pipefail~, as [[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::stamp-new-version.sh][stamp-new-version.sh]] does.
+
+  - Prose: [[https://cspell.org/][CSpell]] checks the spelling of the Org files, in American
+    English. Add a word that it doesn't know to the [[id:fd28007a-3f93-4393-979b-30b0d18416ff::lilac-dict][lilac-dict]] block, which
+    tangles ~lilac-dict.txt~.
