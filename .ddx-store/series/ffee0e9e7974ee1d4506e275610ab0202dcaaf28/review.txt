@@ -1,0 +1,1776 @@
+series ffee0e9e7974ee1d4506e275610ab0202dcaaf28
+author noreply@anthropic.com
+
+v1 on 0d6cbf3
+  cover letter:
+    release notes: prepare for 0.4.0.0 release
+    
+    You asked for the v0.4.0.0 release notes, written as a short summary
+    rather than an entry for every commit, and drafted on the tip of
+    "next" without anything from open series.
+    
+    So this series is based on "next" (0d6cbf3f), not on main, and can't
+    be merged before "next" lands on main. The commits it cites are on
+    "next" only.
+    
+    The version bump in index.org, and the lilac.cabal and Lilac.toml
+    that it tangles to, are left uncommitted in the working copy for
+    stamp-new-version.sh.
+    
+    Living docs: none affected
+    
+      [patch 1] release notes: prepare for 0.4.0.0 release
+  1 889021b
+
+verdicts
+  v1 1:889021b message: good from linus@ucla.edu
+  v1 1:889021b entry 2: good from linus@ucla.edu
+
+v1 of ffee0e9, by noreply@anthropic.com
+
+cover letter
+    1  release notes: prepare for 0.4.0.0 release
+    2  
+    3  You asked for the v0.4.0.0 release notes, written as a short summary
+    4  rather than an entry for every commit, and drafted on the tip of
+    5  "next" without anything from open series.
+    6  
+    7  So this series is based on "next" (0d6cbf3f), not on main, and can't
+    8  be merged before "next" lands on main. The commits it cites are on
+    9  "next" only.
+   10  
+   11  The version bump in index.org, and the lilac.cabal and Lilac.toml
+   12  that it tangles to, are left uncommitted in the working copy for
+   13  stamp-new-version.sh.
+   14  
+   15  Living docs: none affected
+   16  
+   17    [patch 1] release notes: prepare for 0.4.0.0 release
+
+commit 1 of 1: 889021b
+    1  release notes: prepare for 0.4.0.0 release
+    2  
+    3  Replace the draft of the v0.4.0.0 notes with a summary. The draft
+    4  listed each of the hundreds of changes since v0.3.0.0, which is too
+    5  long to read, and cited the commits from before they were reworded,
+    6  so none of its hashes were in our history. The summary groups the
+    7  changes, and cites only the commits that matter most to users.
+    8  
+    9  Co-Authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+   10  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+This hunk replaces the whole draft, so the diff shows all of the old
+entries as removed. The new text is a fresh summary, not an edit of
+the old one.
+
+I checked that each commit cited here is an ancestor of next, with
+git merge-base --is-ancestor. make lint weaves the notes, so it would
+have failed on an unescaped underscore or a broken link.
+
+@@ release-notes.org @@
+    7     7  
+    8     8  ** v0.4.0.0
+    9     9  
+   10       -Improvements:
+   11       -
+   12       -  - Make ~lilac compile~ and ~lilac weave~ work on documents in parallel, and
+   13       -    make ~lilac tangle~ expand each root block only once. With the development
+   14       -    build, ~lilac compile~ went from 8.6 to 3.5 seconds for Lilac's own 17
+   15       -    documents, and ~lilac weave~ from 4.2 to 2.5 seconds. ~lilac tangle~
+   16       -    expanded most root blocks several times, once for each name and line label
+   17       -    that leads to it, and reported ~Blocks to process: 693~ for 303 root blocks.
+   18       -
+   19       -      - 8bb23862 (tangle: expand each root block only once, 2026-11-16)
+   20       -
+   21       -      - 7923fdf7 (compile, weave: work on documents in parallel, 2026-11-16)
+   22       -
+   23       -  - Make ~lilac weave~ write only the pages that changed, as ~lilac tangle~
+   24       -    already does for files. With ~lilac serve~ running, the open page reloaded
+   25       -    after every ~make weave~, whether it changed or not. a565cbcb (weave: only
+   26       -    write pages that changed, 2026-11-16)
+   27       -
+   28       -  - Accept files with Windows line endings, a byte order mark, or no newline at
+   29       -    the end. These failed with messages that sent the user looking in the wrong
+   30       -    place, such as ~required document ID property not found~ at line 1.
+   31       -    16506a40 (parse: accept CRLF line endings, a BOM, and no final newline,
+   32       -    2026-11-16)
+   33       -
+   34       -  - Accept keywords in uppercase, such as ~#+BEGIN_SRC~ and ~#+NAME:~, as Orgmode
+   35       -    does. 1f02f065 (parse: accept keywords in uppercase, 2026-11-16)
+   36       -
+   37       -  - Let ~#+lilac_~ settings, such as ~#+lilac_maxListLevel~, come anywhere among
+   38       -    the other document metadata, as the [[id:75bea01b-b487-4709-978b-2156f4233ebb][user manual]] says. They had to come
+   39       -    after all of it, and otherwise the error pointed at the first paragraph of
+   40       -    the document. c878ebd7 (parse: let Lilac extensions come anywhere in the
+   41       -    document metadata, 2026-11-16)
+   42       -
+   43       -  - Make error messages say what is wrong, and where.
+   44       -
+   45       -      - Name the object or archive that can't be decoded, such as one made by
+   46       -        an older version of Lilac, and suggest making it again. Only the error
+   47       -        from Aeson was printed. b46e8913 (cli: name the file that can't be
+   48       -        decoded, 2026-11-16)
+   49       -
+   50       -      - Name an input file that isn't valid UTF-8, instead of dying with an
+   51       -        uncaught exception and a Haskell backtrace. 63fb10f6 (util: report
+   52       -        input files that aren't valid UTF-8, 2026-11-16)
+   53       -
+   54       -      - Print each cycle of Noweb references as a list of its blocks, with the
+   55       -        paths of their objects, instead of the internal form of a tree.
+   56       -        b1d8b288 (archive: list the blocks of each Noweb cycle, 2026-11-16)
+   57       -
+   58       -      - Print the path at the start of a parse error without quotes, as in
+   59       -        ~a.org:6:4:~, so that editors can jump to it. c0fc79c6 (compile: print
+   60       -        the path in parse errors without quotes, 2026-11-16)
+   61       -
+   62       -      - Say what is wrong with a footnote definition that is also a glossary
+   63       -        term, instead of failing with ~Pattern match failure in 'do' block~.
+   64       -        582f52b9 (parse: fail properly for a footnote definition that is a
+   65       -        glossary term, 2026-11-16)
+   66       -
+   67       -      - Say that ~lilac lint~ must run inside a Git working tree, instead of
+   68       -        printing the raw ~git ls-files~ command and a Haskell backtrace.
+   69       -        e3a145e3 (lint: explain the failure outside of a Git repository,
+   70       -        2026-11-16)
+   71       -
+   72       -      - Don't mention a heading level 0, which doesn't exist, when the first
+   73       -        heading of a document is too deep. a28953de (parse: don't mention a
+   74       -        heading level 0, 2026-11-16)
+   75       -
+   76       -      - Fix a typo in the help of ~lilac tangle --out-dir~. f65a8e2c (cli: fix a
+   77       -        typo in the help of tangle --out-dir, 2026-11-16)
+   78       -
+   79       -      - Say that a broken link in a source block is a Noweb reference, name the
+   80       -        block that it is in, and suggest how to write a literal ~<<~. Only the
+   81       -        target of the link and the object were named. 9a2a3ee7 (archive: name
+   82       -        the block of a broken Noweb reference, 2026-11-17)
+   83       -
+   84       -      - Report a port that is already in use for ~lilac serve~ in one line that
+   85       -        suggests ~--port~. It printed that it was serving, then that it had
+   86       -        stopped, and then a Haskell backtrace. 9a0b50fd (serve: report a port
+   87       -        that is already in use, 2026-11-17)
+   88       -
+   89       -      - Correct and complete the help texts. The description of ~lilac lint~
+   90       -        left out half of what it reports, the help of ~--root-relative-prefix~
+   91       -        left out the links to pages, and only ~lilac archive~ described its
+   92       -        arguments. f0690a99 (cli: correct and complete the help texts,
+   93       -        2026-11-17)
+   94       -
+   95       -      - Say that Lilac doesn't read header arguments on the ~#+begin_src~ line,
+   96       -        as in ~#+begin_src haskell :tangle foo.hs~, and allow spaces after the
+   97       -        language. Both failed with ~unexpected space~. 96b04bf9 (parse: explain
+   98       -        header arguments on the #+begin\_src line, 2026-11-17)
+   99       -
+  100       -      - Say that inline footnotes, such as ~[fn:: a note]~, are not supported,
+  101       -        and point at them. They failed at the end of the document with
+  102       -        ~broken footnote links: : a note~, as though ~:~ and ~a note~ were the
+  103       -        names of footnotes. 96bcb187 (parse: explain inline footnotes,
+  104       -        2026-11-17)
+  105       -
+  106       -      - Point at the style marker that is never turned off, instead of failing
+  107       -        at the end of the paragraph with ~leftover active styles: [Underline]~.
+  108       -        cdb838f0 (parse: point at the style marker that is left open,
+  109       -        2026-11-17)
+  110       -
+  111       -      - Point at the start of a block or an equation that is never closed. It
+  112       -        failed at the end of the document with ~unexpected end of input~ and a
+  113       -        long list of what was expected. 64fa098c (parse: point at the start of a
+  114       -        block that is never closed, 2026-11-17)
+  115       -
+  116       -      - Say that ~\begin{equation}~ is the only LaTeX environment that Lilac
+  117       -        reads, for one such as ~\begin{align}~, and say that math must start a
+  118       -        line of its own. Such math failed with an error about the escapes that a
+  119       -        backslash can start. 47b16c2b (parse: explain math that doesn't start a
+  120       -        line of its own, 2026-11-17)
+  121       -
+  122       -      - Name the tangle path of the root block, and the document, of a Noweb
+  123       -        reference that can't expand. The error said ~block "(anonymous)"~ for
+  124       -        most root blocks. 13511fef (tangle: name the file and object of a Noweb
+  125       -        reference that can't expand, 2026-11-17)
+  126       -
+  127       -      - Say that an object is not an archive, when ~lilac tangle~,
+  128       -        ~lilac weave~, or ~lilac lint~ is given one by mistake, and that
+  129       -        ~lilac archive~ makes one. 7f8e5873 (cli: say that an object is not an
+  130       -        archive, 2026-11-17)
+  131       -
+  132       -      - Say what kind of file a bibliography or a CSL style that can't be parsed
+  133       -        is, and print the message of Citeproc as text instead of as a Haskell
+  134       -        value. f2ee65b4 (archive: say what is wrong with a bibliography or a
+  135       -        style, 2026-11-22)
+  136       -
+  137       -      - Say why a link to an ID may be broken: the document with that ID was not
+  138       -        compiled, or not given to ~lilac archive~. ae5b6d88 (archive: say why a
+  139       -        link to an ID is broken, 2026-11-22)
+  140       -
+  141       -      - Say that the ~--out-dir~ of ~lilac tangle~ or ~lilac weave~ is not a
+  142       -        directory, without a Haskell backtrace. 017babf5 (cli: say that
+  143       -        --out-dir is not a directory, 2026-11-22)
+  144       -
+  145       -      - Say that the ~--host~ of ~lilac serve~ can't be used, without a Haskell
+  146       -        backtrace. 0f13258f (serve: say when the host can't be used, 2026-11-22)
+  147       -
+  148       -      - Name both reasons why Git may fail to list the files that it tracks for
+  149       -        ~lilac lint~: a directory outside of a working tree, and a pathspec that
+  150       -        Git can't read. 1e09c4d6 (lint: say why Git could not list the files
+  151       -        that it tracks, 2026-11-22)
+  152       -
+  153       -      - Name a root block by its tangle path in the errors about Noweb
+  154       -        references, and when a block of the name of a broken reference is in
+  155       -        another document, show the reference that would reach it. 6dd58d4e
+  156       -        (archive: name a root block in errors about Noweb references,
+  157       -        2026-11-22)
+  158       -
+  159       -      - Say where the cell or line label of a broken link is, when another
+  160       -        document has one of that name, and show the link that would reach it, as
+  161       -        for Noweb references. e5dc6275 (archive: say where the cell of a broken
+  162       -        link is, 2026-11-24)
+  163       -
+  164       -      - Fail for a link whose ID is not a UUID, and point at the ID. Such a link
+  165       -        was taken as one to a block of the same document, with the whole ID in
+  166       -        its name. e412c0ff (parse: fail for an ID link whose ID is not a UUID,
+  167       -        2026-11-22)
+  168       -
+  169       -      - Say that a figure needs ~#+type: figure~, for an image with a
+  170       -        ~#+caption:~, which is a figure in Orgmode. 3a81b085 (parse: say that a
+  171       -        figure needs #+type: figure, 2026-11-22)
+  172       -
+  173       -      - Make the ~Makefile~ of ~lilac init~ stop first, and name the files, when
+  174       -        an Org file or an image has a name that ~make~ can't handle, such as one
+  175       -        with a space. It failed with messages that didn't point at the name.
+  176       -        802dd2c3 (init: stop early for file names that make can't handle,
+  177       -        2026-11-23)
+  178       -
+  179       -      - Say that a tab in a keyword line is the problem, and read a tab on a
+  180       -        ~#+begin_~ line as a space. 0e33d8af (parse: say what is wrong with a
+  181       -        tab in a keyword line, 2026-11-23)
+  182       -
+  183       -      - Say that an empty line must come before the next list item. eb9eade4
+  184       -        (parse: say that a list item needs an empty line before it, 2026-11-23)
+  185       -
+  186       -      - Say that ~-~ is the only bullet of an unordered list. 14ad3117 (parse:
+  187       -        say that - is the only bullet of an unordered list, 2026-11-23)
+  188       -
+  189       -      - Say that an ordered list only takes ~1)~, and that one space comes after
+  190       -        a bullet. b4896e8a (parse: say what is wrong with the bullet of a list
+  191       -        item, 2026-11-23)
+  192       -
+  193       -      - List the escapes that a backslash can start, and say how to write a
+  194       -        backslash. dede3d3c (parse: list the escapes that a backslash can start,
+  195       -        2026-11-23)
+  196       -
+  197       -      - Say that a block header needs a value. 25e8a776 (parse: say that a block
+  198       -        header needs a value, 2026-11-23)
+  199       -
+  200       -      - Say that ~lilac init~ wrote its files and that the first ~make~ failed,
+  201       -        without a Haskell backtrace. 1d745ea2 (init: say why the first build
+  202       -        failed, without a backtrace, 2026-11-23)
+  203       -
+  204       -      - Make ~lilac archive~ and ~lilac compile~ make the directory of their
+  205       -        output, and name a file that they can't write, without a Haskell
+  206       -        backtrace. 0112754c (archive, compile: say why the output can't be
+  207       -        written, 2026-11-23)
+  208       -
+  209       -      - Point the errors about footnotes at the first reference without a
+  210       -        definition, or at the definition that nothing refers to, instead of at
+  211       -        the end of the document. 2e0e3b4f (parse: point the errors about
+  212       -        footnotes at the footnote, 2026-11-23)
+  213       -
+  214       -      - Say what a keyword in the body of a document must come before, and that
+  215       -        a keyword needs a value and a heading needs text.
+  216       -
+  217       -          - 6f6ba4ba (parse: say what a keyword in the body has to come before,
+  218       -            2026-11-23)
+  219       -
+  220       -          - 6e5dbf9f (parse: say that a keyword or a heading needs text,
+  221       -            2026-11-23)
+  222       -
+  223       -      - Say that ~lilac archive~ takes objects and ~lilac compile~ takes Org
+  224       -        files, when they are given a file of another kind. b7dc578e (archive,
+  225       -        compile: say that a file is of the wrong kind, 2026-11-23)
+  226       -
+  227       -      - Start the error about the project configuration in lowercase, as the
+  228       -        other errors do. 9cdcbc0c (cli: start the error about the project
+  229       -        configuration in lowercase, 2026-11-23)
+  230       -
+  231       -      - Name the objects in the errors about tangle paths and IDs that are not
+  232       -        unique without the brackets and quotes of a Haskell list. b0f06bd3
+  233       -        (archive: name the objects in errors the way the other errors do,
+  234       -        2026-11-23)
+  235       -
+  236       -      - Name the directory of ~lilac serve~ as it was given, and say when there
+  237       -        is nothing at that path. 4c140698 (serve: name the directory as it was
+  238       -        given, and say when it is missing, 2026-11-23)
+  239       -
+  240       -      - Say that an entry of an ~index~ block can't lead out of its directory.
+  241       -        6a7473bd (archive: say that an entry of an index block can't leave its
+  242       -        directory, 2026-11-23)
+  243       -
+  244       -      - List each broken link, broken file path, and Noweb reference once in the
+  245       -        errors about them, sorted. They were listed once for each link, from the
+  246       -        last to the first.
+  247       -
+  248       -          - b3a80e8b (archive, weave: list each broken link once, sorted,
+  249       -            2026-11-23)
+  250       -
+  251       -          - be68bc19 (archive: list each Noweb reference and file link to a
+  252       -            document once, 2026-11-24)
+  253       -
+  254       -      - Say that a rich block can't have block headers. e5a9d621 (parse: say
+  255       -        that a rich block can't have block headers, 2026-11-23)
+  256       -
+  257       -      - Point an error in a ~#+caption:~ at the caption, instead of at the first
+  258       -        line of its table or figure. 648b6b93 (parse: point an error in a
+  259       -        caption at the caption, 2026-11-23)
+  260       -
+  261       -      - Say what ~#+print_glossary:~ needs when nothing or a tab comes after it.
+  262       -        b5c0895c (parse: say what #+print\_glossary: needs when it has nothing
+  263       -        after it, 2026-11-23)
+  264       -
+  265       -      - Make ~lilac compile~ report the errors of every file, in the order of
+  266       -        the files. It reported only one, whichever thread failed first. b30aecec
+  267       -        (compile: report the errors of every file, 2026-11-23)
+  268       -
+  269       -      - Say to run ~git init~ when ~lilac init~ runs outside of a Git
+  270       -        repository. b8c3fba8 (init: say to run git init outside of a Git
+  271       -        repository, 2026-11-23)
+  272       -
+  273       -      - Say that a ~file:~ link can't have a search option, as in
+  274       -        ~[[file:notes.org::*Heading]]~. It failed with
+  275       -        ~Found broken file paths~. 89b01369 (parse: say that a file: link can't
+  276       -        have a search option, 2026-11-23)
+  277       -
+  278       -      - Say that a keyword needs a space after its ~:~. 7ba0f9d1 (parse: say
+  279       -        that a keyword needs a space after its ":", 2026-11-23)
+  280       -
+  281       -      - Say what a link that no cell has the name of means in Orgmode: a link
+  282       -        type that Lilac doesn't know, such as ~doi:~, or a link to a heading by
+  283       -        its text or its ~:CUSTOM_ID:~. They failed with ~Found broken links~
+  284       -        alone.
+  285       -
+  286       -          - ab313444 (archive: say what an Orgmode link type is in a broken
+  287       -            link, 2026-11-24)
+  288       -
+  289       -          - da84ce4f (archive: say that a link to a heading by its text or
+  290       -            custom ID is not supported, 2026-11-24)
+  291       -
+  292       -      - Say that a citation needs a key. 88d9a13e (parse: say that a citation
+  293       -        needs a key, 2026-11-24)
+  294       -
+  295       -      - Say that a cell below keywords is indented, instead of failing as if it
+  296       -        were missing. fb6ad7ae (parse: read the lines between keywords and their
+  297       -        cell as Orgmode does, 2026-11-24)
+  298       -
+  299       -      - Say where a line of a paragraph must start, and that a line has only
+  300       -        spaces in it. They failed with errors of Megaparsec, such as
+  301       -        ~unexpected space~.
+  302       -
+  303       -          - 451da8e0 (parse: read the lines of paragraphs and lists as Orgmode
+  304       -            does, 2026-11-24)
+  305       -
+  306       -          - 67524db0 (parse: say that a line has only spaces in it, 2026-11-24)
+  307       -
+  308       -      - Say that a line label needs a name, for ~(ref:)~. db46329b (parse: say
+  309       -        that a line label needs a name, 2026-11-24)
+  310       -
+  311       -      - Point the error about a cell name that is not unique at the name, and
+  312       -        not at the cell. c8dfce5e (parse: point at the name of a cell whose name
+  313       -        is not unique, 2026-11-24)
+  314       -
+  315       -  - Add ~@<<~ to write a literal ~<<~ in a source block, and ~@@<<~ for a literal
+  316       -    ~@<<~, as in Ramsey's Noweb. Code such as ~(a<<b)>>c~ in C was read as a
+  317       -    Noweb reference, and the only way out was ~:noweb off~, which turns off every
+  318       -    reference in the block. A block that already has ~@<<~ in it now tangles
+  319       -    without the ~@~. 48d49b6b (parse: escape a literal << as @<<, 2026-11-17)
+  320       -
+  321       -  - Add the ~repoFilePrefix~ key to ~Lilac.toml~. When it is set, a ~file:~ link
+  322       -    to something that isn't a Lilac document is woven as a link to that file in
+  323       -    the repository. Such links were woven as relative links to the same path
+  324       -    next to the page, where nothing copied the file, so each one gave a 404.
+  325       -    529d9cae (weave: link files to the repository with repoFilePrefix,
+  326       -    2026-11-17)
+  327       -
+  328       -  - Give ~lilac lint~ the same ~--out-dir~ option as ~lilac tangle~. It only worked
+  329       -    from the directory that was tangled into, and from anywhere else it
+  330       -    reported every tangled file as not tracked. 80467098 (lint: take the
+  331       -    --out-dir of lilac tangle, 2026-11-17)
+  332       -
+  333       -  - Accept a footnote reference right after a word, as in ~Text[fn:a]~, as
+  334       -    Orgmode does. The reference was left in the text, and the document failed
+  335       -    at its end with ~unused footnote definitions~. acb9ea1a (parse: accept a
+  336       -    footnote reference right after a word, 2026-11-17)
+  337       -
+  338       -  - Accept a space in the target of a web link, as Orgmode does, and
+  339       -    percent-encode it. Such a link failed with ~unexpected '['~ at its start.
+  340       -    4da7cff1 (parse: accept a space in the target of a web link, 2026-11-17)
+  341       -
+  342       -  - Accept non-breaking spaces, thin spaces, and ideographic spaces in prose, as
+  343       -    parts of words. They failed with an error such as
+  344       -    ~unexpected non-breaking space~. A tab in prose now fails with a message
+  345       -    that says to use spaces, instead of a list of nine other things. 94e81472
+  346       -    (parse: accept non-breaking spaces in prose, and explain tabs, 2026-11-17)
+  347       -
+  348       -  - Copy the image of each figure into ~--out-dir~, next to its page. Every
+  349       -    figure was a broken image in a site woven with ~--out-dir site~, as the
+  350       -    ~Makefile~ of ~lilac init~ does. bfe71922 (weave: copy the images of figures
+  351       -    into the site, 2026-11-22)
+  352       -
+  353       -  - Show the title of a document, or the text of a heading, for a link to it
+  354       -    without a description, as Orgmode does. Such a link showed ~id:~ and the
+  355       -    UUID. 1ecf25f4 (weave: name the document or heading of an ID link without a
+  356       -    description, 2026-11-22)
+  357       -
+  358       -  - Make a file that is tangled from a root block with ~:shebang~ executable, as
+  359       -    Orgmode does. ~lilac tangle~ restores the bit each time it runs. 8837775f
+  360       -    (tangle: make a file with a shebang executable, 2026-11-22)
+  361       -
+  362       -  - Make the pages work better with the keyboard and with screen readers.
+  363       -
+  364       -      - Show the controls of a block when something in it has the focus, and on
+  365       -        screens without a mouse, so that Tab reaches them. 84c75617 (weave: let
+  366       -        the keyboard reach the controls of a block, 2026-11-22)
+  367       -
+  368       -      - Make the ~←~ after a line label a button that the keyboard can open, and
+  369       -        close its list of links on Escape. afdde352 (weave: let the keyboard
+  370       -        open the backlinks of a line, 2026-11-22)
+  371       -
+  372       -      - Close the sidebar of a narrow screen after following a link in it, and
+  373       -        on Escape. 484428a5 (fe: close the sidebar of a narrow screen after
+  374       -        following a link in it, 2026-11-22)
+  375       -
+  376       -      - Give the buttons of a page names, and say with ~aria-expanded~ whether
+  377       -        what they open is open. ed4a8f5b (weave: tell screen readers what the
+  378       -        buttons of a page do, 2026-11-22)
+  379       -
+  380       -  - Accept a web link whose target has characters that a URL doesn't allow as
+  381       -    they are, such as letters outside of ASCII, and percent-encode them, as
+  382       -    Orgmode and browsers do. Such a link failed with ~unexpected '['~. 32f41e31
+  383       -    (parse: percent-encode the characters of web links, 2026-11-22)
+  384       -
+  385       -  - Say what language each page is in, with the ~lang~ of its ~<html>~ element,
+  386       -    from the ~#+language:~ of its document, or English without one, as Orgmode
+  387       -    does. 99dab3ee (weave: say what language a page is in, 2026-11-22)
+  388       -
+  389       -  - Make ~lilac weave~ write the CSS and JavaScript files only when they change,
+  390       -    as for pages, so that their modification times stay the same. 7e3e65e6
+  391       -    (weave: write the CSS and JavaScript only when they change, 2026-11-22)
+  392       -
+  393       -  - Read angle links, such as ~<https://example.com/a b>~, as Orgmode does. They
+  394       -    were woven as text around a raw link. 8ef3d2e9 (parse: read angle links,
+  395       -    2026-11-24)
+  396       -
+  397       -  - Read rich blocks with digits, ~-~, or ~_~ in their type, such as
+  398       -    ~#+begin_my-box~, as Orgmode does, and say that nothing can come after the
+  399       -    type. Both failed with ~unexpected '#'~. 3fdc186e (parse: read rich blocks with digits,
+  400       -    "-", or "\_" in their type, 2026-11-24)
+  401       -
+  402       -  - Weave the ~#+subtitle:~ of a document under its title, as Orgmode does.
+  403       -    f30bdf6e (weave: weave the subtitle of a document, 2026-11-24)
+  404       -
+  405       -  - Read a raw ~mailto:~ link in prose, as Orgmode does. 2725fb04 (parse: read a
+  406       -    raw mailto: link, 2026-11-24)
+  407       -
+  408       -  - Highlight blocks in the names of languages that Orgmode maps to a mode in
+  409       -    ~org-src-lang-modes~, such as ~shell~, ~dash~, ~ksh~, ~sqlite~, ~beamer~,
+  410       -    and ~desktop~. They were woven as plain text.
+  411       -
+  412       -      - d9557cfa (weave: highlight blocks in Orgmode's shell, sqlite, and
+  413       -        screen, 2026-11-24)
+  414       -
+  415       -      - ba8f7857 (weave: highlight the rest of the languages that Orgmode maps
+  416       -        to a mode, 2026-11-24)
+         10 +This release comes mostly from a long series of audits of the code, the prose,
+         11 +the parser, the woven pages, and the command line, each followed by fixes for
+         12 +what it found. There are hundreds of these fixes, so this section only sums them
+         13 +up. See ~git log v0.3.0.0..v0.4.0.0~ for all of them.
+  417    14  
+  418    15  Changes:
+  419    16  
+  420       -  - Make ~lilac tangle~, ~lilac weave~, and ~lilac lint~ take exactly one archive.
+  421       -    They took any number of them, but an archive already holds all of the
+  422       -    documents of a project, and more than one archive only brought problems,
+  423       -    such as two archives that tangle the same file. A command that gives more
+  424       -    than one archive now fails with ~Invalid argument~. bac0d156 (cli: take
+         17 +  - Make ~lilac tangle~, ~lilac weave~, and ~lilac lint~ take exactly one
+         18 +    archive. An archive already holds all of the documents of a project. This
+         19 +    breaks any command that gives more than one archive. 51b376bc (cli: take
+  425    20      only one archive in tangle, weave, and lint, 2026-11-24)
+  426    21  
+         22 +  - Parse documents more strictly, and closer to Orgmode. Documents that
+         23 +    compiled with v0.3.0.0 may now fail to compile, with an error that says
+         24 +    what is wrong and where.
+         25 +
+         26 +      - Fail for Orgmode syntax that Lilac doesn't support, instead of weaving
+         27 +        it as text or dropping it. This covers macros, ~#+include~,
+         28 +        ~#+setupfile~, ~#+link:~, ~#+html_head:~, inline source blocks, targets,
+         29 +        export snippets, Babel keywords, the counters of ordered list items,
+         30 +        and unknown block headers.
+         31 +
+         32 +      - Fail for things that are given twice, such as a ~#+title:~, an ID, a
+         33 +        footnote, or a key of a properties drawer, and for heading IDs that
+         34 +        are not UUIDs.
+         35 +
+         36 +      - Fail for citations whose keys are in no bibliography, or that have no
+         37 +        bibliography or CSL style. 039461af (archive: fail for citation keys
+         38 +        that are in no bibliography, 2026-11-16) e48b76dd (archive: fail for
+         39 +        citations without exactly one bibliography, 2026-11-22)
+         40 +
+  427    41    - Make ~lilac serve~ listen on ~127.0.0.1~ by default, and add a ~--host~
+  428       -    option for serving to other machines. It printed a ~localhost~ URL, but
+  429       -    listened on every IPv4 interface, so the served directory was open to the
+  430       -    whole local network. bcd055fa (serve: listen on the loopback address by
+  431       -    default, 2026-11-16)
+  432       -
+  433       -  - Fail for a ~#+header:~ line with an unknown key, with a value that its key
+  434       -    doesn't take, or with more than one header. All of these were accepted
+  435       -    without a word. A misspelled ~:tangel~ left the block untangled, the Orgmode
+  436       -    value ~:noweb no~ left its Noweb references active, and ~#+header: :tangle
+  437       -    foo.txt :noweb off~ tangled to a file named ~foo.txt :noweb off~. The
+  438       -    [[id:75bea01b-b487-4709-978b-2156f4233ebb][user manual]] lists the headers that Lilac knows. Documents with other
+  439       -    headers no longer compile. 1e0119f9 (parse: reject block headers that Lilac
+  440       -    doesn't know, 2026-11-16)
+  441       -
+  442       -  - Fail for an unknown key in ~Lilac.toml~. A misspelled key, such as
+  443       -    ~citationstyle~, was ignored, so its setting didn't take effect. f793733e
+  444       -    (cli: reject unknown keys in the project configuration, 2026-11-16)
+  445       -
+  446       -  - Make ~lilac archive~ fail for a Noweb reference to something other than a
+  447       -    block, such as a table, a figure, an equation, a document, or a heading.
+  448       -    Such a reference passed the check for broken links, and tangling put
+  449       -    nothing in its place, so a file was written with text missing. 24425947
+  450       -    (archive: reject Noweb references to cells that are not blocks, 2026-11-16)
+  451       -
+  452       -  - Print in color only when standard output is a terminal that supports it,
+  453       -    and never when ~NO_COLOR~ is set. Piped output, CI logs, and the output that
+  454       -    ~lilac init~ passes on from its subcommands all had escape codes in them.
+  455       -    ed0c1936 (cli: print in color only to a terminal, 2026-11-16)
+  456       -
+  457       -  - Give every element of a woven page its own HTML ~id~. Different names could
+  458       -    get the same ~id~, because every character other than ASCII letters, digits,
+  459       -    and a few others became a dash. So blocks named ~a b~ and ~a-b~ both got
+  460       -    ~b-a-b~, and every link to the second one jumped to the first. Some names
+  461       -    also got the same ~id~ as an element of another kind, such as a block named
+  462       -    ~3~ and the third anonymous block. Now each kind of element has its own
+  463       -    prefix, and names are encoded in a way that keeps them apart (a block named
+  464       -    ~a b~ gets ~b-a_20b~). The [[id:75bea01b-b487-4709-978b-2156f4233ebb][user manual]] now says how these anchors are made.
+  465       -
+  466       -    This changes some published anchors, so links into a site from elsewhere
+  467       -    can break. These are the anchors of names, line labels, and citation keys
+  468       -    that use characters other than ASCII letters, digits, ~-~, ~.~, and ~:~, of
+  469       -    anonymous blocks (now ~ba-~ and ~rba-~ instead of ~b-~ and ~rb-~), and of
+  470       -    anonymous unnumbered equations (now ~eqa-~ instead of ~eq-anon-~). Heading
+  471       -    anchors did not change.
+  472       -
+  473       -    Some elements got the same ~id~ in other ways too: two links in one block to
+  474       -    the same child block, all links that come out of citation processing, and
+  475       -    the copies of headings in the table of contents and of glossary terms in the
+  476       -    collected glossary. These have their own ~id~ now, or none at all. Finally,
+  477       -    ~lilac weave~ now checks every page for an ~id~ that is used more than once,
+  478       -    and fails before writing any page if it finds one. That would be a bug in
+  479       -    Lilac.
+  480       -
+  481       -      - 85ffa8e4 (weave: fail when two elements would get the same HTML id,
+  482       -        2026-11-14)
+  483       -
+  484       -      - 2ee48835 (weave: give different names different HTML ids, 2026-11-15)
+  485       -
+  486       -      - 7195aa0b (weave: give each link to the same child block its own id,
+  487       -        2026-11-15)
+  488       -
+  489       -      - d80fbc22 (weave: leave out the ids of links from citation processing,
+  490       -        2026-11-15)
+  491       -
+  492       -      - 9925a545 (weave: leave out ids in the collected glossary, 2026-11-15)
+  493       -
+  494       -      - 1e6368df (weave: leave out ids in the table of contents, 2026-11-15)
+  495       -
+  496       -      - 73211389 (weave: check the woven pages for repeated HTML ids,
+  497       -        2026-11-15)
+  498       -
+  499       -  - Fail to parse a heading whose ~:ID:~ is not a UUID, as we already did for
+  500       -    the ~:ID:~ of a document. Such a heading was treated as if it had no ID, so
+  501       -    links to it failed as broken links, which pointed at the link instead of
+  502       -    at the ID. Documents with such headings no longer compile. The error for
+  503       -    either kind of ID now points at its value.
+  504       -
+  505       -      - b69f7028 (parse: reject heading IDs that are not UUIDs, 2026-11-14)
+  506       -
+  507       -      - fa940fe0 (parse: report an ID that isn't a UUID at the ID itself,
+  508       -        2026-11-16)
+  509       -
+  510       -  - Fail to tangle when a Noweb reference that is not the first one on its line
+  511       -    expands to more than one line. In a line like ~foo(<<a>>, <<b>>)~, the
+  512       -    continuation lines of ~<<b>>~ got only the comma and space before it as their
+  513       -    prefix, instead of the whole text before it on the line. There is no good
+  514       -    prefix for them once ~<<a>>~ has spanned several lines. 66d809b9 (tangle:
+  515       -    reject later Noweb references on a line that span lines, 2026-11-14)
+  516       -
+  517       -  - Reject an OID that is used more than once. If two documents in an archive
+  518       -    had the same ~:ID:~ (easy to do by copying an Org file to start a new one),
+  519       -    or two headings had the same one, nothing complained, and every Noweb
+  520       -    reference in both documents quietly resolved to the blocks of only one of
+  521       -    them. So ~lilac tangle~ wrote the wrong code into files. Now ~lilac archive~
+  522       -    fails with ~Found duplicate OIDs:~ and names the files. Archives with such
+  523       -    duplicates no longer build. 3de29822 (archive: reject OIDs that are used
+  524       -    more than once, 2026-11-14)
+  525       -
+  526       -  - Normalize the paths given to ~lilac archive~. The paths were used verbatim,
+  527       -    so ~./a.lobj~ and ~a.lobj~ were different documents. With a leading ~./~, the
+  528       -    breadcrumbs had a "." entry, links between documents contained ~/./~, and an
+  529       -    index given as ~index.lobj~ could not find a child given as ~./foo.lobj~.
+  530       -    c5f6f046 (cli: normalize the paths of objects and archives, 2026-11-14)
+  531       -
+  532       -  - Report problems with citations. They were silent: a misspelled citation key
+  533       -    gave no warning, and a document that cited something without a CSL style
+  534       -    (neither from its own ~#+cite_export~ nor from ~citationStyle~ in
+  535       -    ~Lilac.toml~) lost every citation from its woven page. Now ~lilac weave~
+  536       -    prints the warnings from Citeproc to standard error with the path of the
+  537       -    document, and fails for a document with citations but no style, and for a
+  538       -    citation key that is in none of the bibliographies that the document can
+  539       -    use.
+  540       -
+  541       -      - 7eb96ffc (weave: print citation warnings, 2026-11-14)
+  542       -
+  543       -      - b98be318 (archive: fail for citations without a CSL style, 2026-11-15)
+  544       -
+  545       -      - f734ec2b (archive: fail for citation keys that are in no bibliography,
+  546       -        2026-11-16)
+  547       -
+  548       -      - 93ac154a (archive: read nothing but the objects, 2026-11-23)
+  549       -
+  550       -  - Make ~lilac init~ refuse to run when any of the files that it would generate
+  551       -    already exists, and list the ones that do. It printed "already exists,
+  552       -    skipping" for an existing ~Lilac.toml~, but then overwrote it anyway, along
+  553       -    with the ~Makefile~, ~.gitignore~, ~.gitattributes~, and ~.git-orderfile~.
+  554       -    405a4d86 (init: refuse to run when generated files already exist,
+  555       -    2026-11-14)
+  556       -
+  557       -  - Make ~lilac archive --out-file~ write to exactly the path given. It replaced
+  558       -    the extension with ~.larc~ without saying so, so a ~make~ rule whose target
+  559       -    had another extension rebuilt the archive on every run. d4d05736 (cli:
+  560       -    write the archive to the path given with --out-file, 2026-11-14)
+  561       -
+  562       -  - Accept a relative ~homepage~ or ~repo~ in ~Lilac.toml~, such as ~index.html~,
+  563       -    and fail with the key and the value when one is not a URI at all. Both were
+  564       -    parsed as absolute URIs, and any other value was dropped without a word, so
+  565       -    the navbar lost its link. An empty value now means that there is no link.
+  566       -    2794a7ca (cli: accept relative homepage and repo URLs, and reject bad ones,
+  567       -    2026-11-14)
+  568       -
+  569       -  - Fail for a tangle path that is absolute or goes up with ~..~ out of the
+  570       -    directory that ~lilac tangle~ writes to. Such a path was joined onto
+  571       -    ~--out-dir~ as it was, so tangling someone else's archive could write any
+  572       -    file that the user can write. A ~..~ that stays inside, as in
+  573       -    ~sub/../foo.txt~, is now collapsed, so that path is the same as ~foo.txt~.
+  574       -    Both used to pass the checks for duplicate tangle paths, and were written
+  575       -    to the same file in turn. Documents with tangle paths that leave
+  576       -    ~--out-dir~ no longer compile; tangle them with ~--out-dir~ set to a
+  577       -    directory above them instead.
+  578       -
+  579       -      - 124e77dd (parse: collapse .. segments in tangle paths, 2026-11-17)
+  580       -
+  581       -      - db934149 (parse: keep tangle paths inside the output directory,
+  582       -        2026-11-17)
+  583       -
+  584       -  - Fail for a tangle path that names a directory, such as ~:tangle sub/~. It
+  585       -    tangled to a file named ~sub~. 6c8af0a5 (parse: reject a tangle path that
+  586       -    names a directory, 2026-11-17)
+  587       -
+  588       -  - Fail for ~:shebang~ in a block without ~:tangle~. Only root blocks get a
+  589       -    shebang, so it was ignored. 73748e5a (parse: fail for :shebang without
+  590       -    :tangle, 2026-11-17)
+  591       -
+  592       -  - Fail for ~#+include~ and ~#+setupfile~, which Lilac doesn't support. Among
+  593       -    the metadata at the top of a document they were dropped without a word,
+  594       -    and further down the error pointed at the paragraph after them. e8365e5b
+  595       -    (parse: fail for #+include and #+setupfile, 2026-11-17)
+  596       -
+  597       -  - Make ~lilac archive~ refuse an object path that is absolute or has a ~..~ in
+  598       -    it. ~lilac weave~ puts each page at the path of its object under
+  599       -    ~--out-dir~, so such an object put its page outside of ~--out-dir~, such as
+  600       -    next to the Org file, and linked the pages by their paths on the
+  601       -    filesystem. b7fac070 (archive: refuse objects outside of the current
+  602       -    directory, 2026-11-17)
+  603       -
+  604       -  - Make ~lilac weave~ refuse a ~--root-relative-prefix~ with a scheme (~://~) or a
+  605       -    ~..~ in it. The prefix goes after a ~/~ in every link, so such a value gave
+  606       -    broken links such as ~/https://example.com/x/foo.html~. 24dc1fa0 (weave:
+  607       -    refuse a --root-relative-prefix that isn't a path, 2026-11-17)
+  608       -
+  609       -  - Link to ~/favicon.png~ only if ~--out-dir~ has a ~favicon.png~. Every page
+  610       -    linked to it, so a site without one got a 404 on every page load. 1e47ae43
+  611       -    (weave: link to the favicon only if there is one, 2026-11-17)
+  612       -
+  613       -  - Fail for a cell with two ~#+name:~ lines, or with the same block header
+  614       -    given twice. The last one won without a word, so ~#+header: :tangle a.txt~
+  615       -    followed by ~#+header: :tangle b.txt~ only tangled to ~b.txt~. 5cda22fc
+  616       -    (parse: fail for a key that is given twice on a cell, 2026-11-17)
+  617       -
+  618       -  - Fail for a footnote that is defined twice. The second definition replaced
+  619       -    the first, and ~lilac weave~ then failed with an error that blamed Lilac.
+  620       -    bc920658 (parse: fail for a footnote that is defined twice, 2026-11-17)
+  621       -
+  622       -  - Fail for header arguments given with ~#+property: header-args~ or a
+  623       -    ~:header-args:~ property. They were accepted and did nothing, so the blocks
+  624       -    that they were meant for were not tangled. 9b834677 (parse: fail for header
+  625       -    arguments given as properties, 2026-11-17)
+  626       -
+  627       -  - Fail for a block inside a list item, as the User Manual says. An indented
+  628       -    ~#+begin_src~ started a block that went on to the next ~#+end_src~ at the
+  629       -    start of a line, and took everything up to there into its body without a
+  630       -    word. b5d04d33 (parse: fail for a block inside a list item, 2026-11-17)
+  631       -
+  632       -  - Fail for the values of ~:tangle~ that mean something else in Orgmode: ~no~,
+  633       -    ~yes~, a path in quotes, and a path that starts with ~\~~. Lilac wrote files
+  634       -    named ~no~, ~yes~, and ~"my file.txt"~, and made a directory named ~\~~.
+  635       -    6d8e93cf (parse: fail for values of :tangle that mean something else in
+  636       -    Orgmode, 2026-11-22)
+  637       -
+  638       -  - Make ~lilac lint~ fail for a pathspec in ~nonTangledPathspecs~ without the
+  639       -    ~exclude~ magic word, and say how to write it. Such a pathspec left nothing
+  640       -    out, so the files that it named were still reported. ca91ef52 (lint: fail
+  641       -    for a pathspec that doesn't exclude anything, 2026-11-22)
+  642       -
+  643       -  - End code and verbatim text at the end of a paragraph, heading, or table
+  644       -    cell, as the other styles end. A stray ~=~ or ~\~~ took in everything up to
+  645       -    the next one, even other paragraphs and blocks, so a root block in between
+  646       -    was not tangled, without an error. d43bac1b (parse: end code and verbatim
+  647       -    text at the end of a paragraph, 2026-11-22)
+  648       -
+  649       -  - End every style at the end of its table cell, and fail for a style that a
+  650       -    cell doesn't turn off. A style went on into the next cells and the paragraph
+  651       -    after the table. Let ~\vert{}~ stand for a ~|~ in code in a table, as it
+  652       -    does elsewhere. bda840d7 (parse: end every style at the end of its table
+  653       -    cell, 2026-11-22)
+  654       -
+  655       -  - End inline math at the end of its paragraph, heading, or table cell, and
+  656       -    fail for a ~\(~ that is not closed there. It went on to the next ~\)~,
+  657       -    however far away, and took any root block in between with it. fd53b9f6
+  658       -    (parse: end inline math at the end of a paragraph, 2026-11-22)
+  659       -
+  660       -  - Fail for a glossary item without a term, as in ~- :: text~. Its text was
+  661       -    lost. 8dc5f147 (parse: fail for a glossary term with no term, 2026-11-22)
+  662       -
+  663       -  - Fail for a citation in a heading. It was woven as text. 5e0d91dc (parse:
+  664       -    fail for a citation in a heading, 2026-11-22)
+  665       -
+  666       -  - Fail for a document with citations but without exactly one
+  667       -    ~#+print_bibliography:~ line. Without one, its citations linked to entries
+  668       -    that were not on the page, and with two, ~lilac weave~ failed with an error
+  669       -    that blamed Lilac. 5ba6a200 (archive: fail for citations without exactly one
+  670       -    bibliography, 2026-11-22)
+  671       -
+  672       -  - Make ~lilac archive~ read nothing but the objects, and check the ~file:~
+  673       -    links and citations in ~lilac weave~ instead, which also reads ~Lilac.toml~,
+  674       -    the bibliographies, and the CSL styles. ~lilac archive~ read the files that
+  675       -    ~lilac tangle~ was about to write, so a change to ~Lilac.toml~, or a link to
+  676       -    a file tangled in the same edit, could make ~make~ fail for good. A broken
+  677       -    ~file:~ link or citation is now reported by ~lilac weave~. Make ~weave~
+  678       -    depend on the bibliography and the CSL style in a ~Makefile~ of your own, as
+  679       -    the ~index.org~ of ~lilac init~ says. 93ac154a (archive: read nothing but
+  680       -    the objects, 2026-11-23)
+  681       -
+  682       -  - Fail for a ~:shebang~ that doesn't start with ~#!~. Such a value was put on
+  683       -    the first line of the file, which a shell then ran as a command. 02d7538e
+  684       -    (parse: fail for a :shebang that is not a shebang line, 2026-11-23)
+  685       -
+  686       -  - Make ~lilac lint~ report the files that don't match on standard error, as
+  687       -    the other checks do. ef1064c1 (lint: report the files that don't match on
+  688       -    standard error, 2026-11-23)
+  689       -
+  690       -  - Make ~lilac archive~ fail for a tangle path that another tangle path needs
+  691       -    as a directory, such as ~x~ and ~x/y~. ~lilac tangle~ wrote ~x~ and then
+  692       -    failed for ~x/y~. 874287e9 (archive: fail for a tangle path that another one
+  693       -    puts a file in, 2026-11-23)
+  694       -
+  695       -  - Fail for a link to an ~index~ block that is not woven, and say that
+  696       -    ~#+header: :hidden false~ weaves it. Such a link went to an anchor that was
+  697       -    nowhere on the page. 91e42287 (archive: fail for a link to an index block
+  698       -    that is not woven, 2026-11-23)
+  699       -
+  700       -  - Fail for a second ~#+title:~, ~#+language:~, ~#+cite_export:~, ~#+author:~,
+  701       -    or ~#+date:~ in a document. The last one won without a word, while Orgmode
+  702       -    joins the lines of some of them.
+  703       -
+  704       -      - 8a708512 (parse: fail for a repeated #+title:, #+language:, or
+  705       -        #+cite\_export:, 2026-11-23)
+  706       -
+  707       -      - e21a599c (parse: fail for a repeated #+author: or #+date:, 2026-11-23)
+  708       -
+  709       -  - Fail for a key that a properties drawer gives more than once. The last one
+  710       -    won without a word. 85309677 (parse: fail for a key that a properties drawer
+  711       -    gives more than once, 2026-11-23)
+  712       -
+  713       -  - Fail for a ~#+caption:~, ~#+type:~, ~#+width:~, or ~#+height:~ above a cell
+  714       -    that doesn't use it, such as a ~#+caption:~ above a block. It was dropped
+  715       -    without a word. aefd93a7 (parse: fail for a keyword above a cell that
+  716       -    doesn't use it, 2026-11-23)
+  717       -
+  718       -  - Fail for a word after ~#+begin_example~, ~#+begin_quote~, or
+  719       -    ~#+begin_verse~. ~#+begin_example haskell~ was highlighted as Haskell,
+  720       -    though only ~#+begin_src~ takes a language. 92451401 (parse: fail for a word
+  721       -    after #+begin\_example, quote, or verse, 2026-11-23)
+  722       -
+  723       -  - Fail for a ~file:~ link to a Lilac document, and give the ID link to use
+  724       -    instead. It led to a 404. ff41de18 (archive: fail for a file: link to a
+  725       -    Lilac document, 2026-11-23)
+  726       -
+  727       -  - Fail for ~:tangle~, ~:shebang~, and ~:noweb~ on a block that isn't a source
+  728       -    block. ~:tangle~ tangled an example block, though Orgmode only tangles
+  729       -    source blocks. 35dda7d7 (parse: fail for :tangle, :shebang, and :noweb on
+  730       -    other blocks, 2026-11-23)
+  731       -
+  732       -  - Fail for a properties drawer that isn't right after its heading. It was
+  733       -    woven as a paragraph, and the heading had no ID. f48d962b (parse: fail for a
+  734       -    properties drawer not right after its heading, 2026-11-24)
+  735       -
+  736       -  - Fail for a block, table, keyword, or heading on the line right after a line
+  737       -    of a paragraph, where Orgmode ends the paragraph. Such a block was woven as
+  738       -    part of the paragraph. ed9d2129 (parse: fail for a cell right after a
+  739       -    paragraph line, 2026-11-24)
+  740       -
+  741       -  - Fail for a Noweb reference to an example, quote, verse, or export block. It
+  742       -    was expanded with the text of the block, while Orgmode only expands
+  743       -    references to source blocks. b6f5c90f (archive: fail for a Noweb reference
+  744       -    to an example block, 2026-11-24)
+  745       -
+  746       -  - Fail for a ~#+width:~ or ~#+height:~ of a figure that is not a number of
+  747       -    pixels or a percentage. It was woven into the ~style~ of the image, which
+  748       -    browsers ignored. 18a0102a (parse: fail for a size of a figure that is not a
+  749       -    length, 2026-11-24)
+  750       -
+  751       -  - Fail for a ~#+language:~ that is not a language tag. It was put into the
+  752       -    ~lang~ of the page as it was. 861d6a3c (parse: fail for a #+language: that
+  753       -    is not a language tag, 2026-11-24)
+  754       -
+  755       -  - Fail for a citation style other than ~/t~ (or ~/text~) and ~/na~ (or
+  756       -    ~/noauthor~), and weave ~/text~ and ~/noauthor~ as ~/t~ and ~/na~. Every
+  757       -    other style was woven as a citation without a style. 78a8cc11 (parse: fail
+  758       -    for a citation style that Lilac doesn't weave, 2026-11-24)
+  759       -
+  760       -  - Fail for a ~|~ inside a link in a table cell, where Orgmode ends the cell.
+  761       -    It was woven as part of the link. d75b3348 (parse: fail for a | inside a
+  762       -    link in a table cell, 2026-11-24)
+  763       -
+  764       -  - Fail for syntax of Orgmode that Lilac doesn't support, instead of weaving it
+  765       -    as text, or leaving it out, without a word. Documents with any of these
+  766       -    compiled before.
+  767       -
+  768       -      - Headings that Orgmode leaves out of what it exports or tangles: a
+  769       -        heading that starts with ~COMMENT~ (also after a TODO keyword or a
+  770       -        priority, including the keywords of ~#+todo:~), and a heading tagged
+  771       -        ~:ARCHIVE:~ or ~:noexport:~, along with ~#+exclude_tags:~ and
+  772       -        ~#+select_tags:~.
+  773       -
+  774       -          - 5b2bbf9e (parse: fail for headings that Orgmode leaves out,
+  775       -            2026-11-24)
+  776       -
+  777       -          - 136a58ef (parse: fail for a commented heading with a TODO keyword or
+  778       -            a priority, 2026-11-24)
+  779       -
+  780       -          - d8f6d71c (parse: skip the TODO keywords of #+todo: before COMMENT,
+  781       -            2026-11-24)
+  782       -
+  783       -      - Targets (~<<here>>~), radio targets (~<<<here>>>~), and export snippets
+  784       -        (~@@html:<b>@@~). 84259a4e (parse: fail for targets and export snippets,
+  785       -        2026-11-24)
+  786       -
+  787       -      - Fixed-width lines (~: text~), dynamic blocks (~#+begin: clocktable~),
+  788       -        tables of the table.el package, and planning and clock lines right after
+  789       -        a heading. 5e343931 (parse: fail for lines that Orgmode doesn't read as
+  790       -        a paragraph, 2026-11-24)
+  791       -
+  792       -      - Inline source blocks (~src_sh{echo hi}~) and inline calls
+  793       -        (~call_square(4)~). 2a6629c9 (parse: fail for inline source blocks and
+  794       -        inline calls, 2026-11-24)
+  795       -
+  796       -      - Macros (~{{{title}}}~) and ~#+macro:~ lines. 6d84d402 (parse: fail for
+  797       -        macros, 2026-11-24)
+  798       -
+  799       -      - The counter of an ordered list item, as in ~1) [@5] five~. a4e3be86
+  800       -        (parse: fail for the counter of an ordered list item, 2026-11-24)
+  801       -
+  802       -      - ~#+headers:~ and the old spellings of ~#+name:~, such as ~#+tblname:~,
+  803       -        which Orgmode reads as ~#+header:~ and ~#+name:~, so a block with
+  804       -        ~#+headers: :tangle x.txt~ was not tangled. 90b78ef9 (parse: fail for
+  805       -        Babel keywords and old spellings of keywords, 2026-11-24)
+  806       -
+  807       -      - ~#+call:~, ~#+results:~, and ~#+toc:~ lines. 90b78ef9 (parse: fail for
+  808       -        Babel keywords and old spellings of keywords, 2026-11-24)
+  809       -
+  810       -      - ~#+link:~ lines, which define abbreviations of links. 081e3b7d (parse:
+  811       -        fail for #+link:, 2026-11-24)
+  812       -
+  813       -      - ~#+html_head:~ and ~#+html_head_extra:~ lines. The ~htmlHead~ of
+  814       -        ~Lilac.toml~ does this for Lilac. 2747f211 (parse: fail for
+  815       -        #+html\_head: and #+html\_head\_extra:, 2026-11-24)
+  816       -
+  817       -      - A figure of a file that is not an image, such as ~x.pdf~, and a figure
+  818       -        whose link has a description, which Orgmode shows as links. fd28e549
+  819       -        (parse: fail for a figure that Orgmode would not show as an image,
+  820       -        2026-11-24)
+  821       -
+  822       -      - A ~file:~ link to an absolute path. 7cc5aaa6 (parse: fail for a file:
+  823       -        link to an absolute path, 2026-11-23)
+  824       -
+  825       -  - Fail for a row of a table without a ~|~ at its end, and say that it needs
+  826       -    one. Such a row was woven as a paragraph, without a word. Allow a row
+  827       -    without a space after its first ~|~, as Orgmode does. 2beff4ed (parse: say
+  828       -    that a table row needs a "|" at its end, 2026-11-24)
+  829       -
+  830       -  - Fail for an empty line or a comment line between the keywords of a cell,
+  831       -    such as ~#+header: :tangle x.txt~, and the cell. Orgmode doesn't take the
+  832       -    keywords for the cell then, so it doesn't tangle such a block, while Lilac
+  833       -    did. fb6ad7ae (parse: read the lines between keywords and their cell as
+  834       -    Orgmode does, 2026-11-24)
+  835       -
+  836       -  - Fail for two empty lines in a row in a list, also with comment lines after
+  837       -    them, where Orgmode ends the list. Lilac read them as one empty line.
+  838       -
+  839       -      - 451da8e0 (parse: read the lines of paragraphs and lists as Orgmode does,
+  840       -        2026-11-24)
+  841       -
+  842       -      - 5e25c2ee (parse: look past comment lines after footnotes and two empty
+  843       -        lines, 2026-11-24)
+  844       -
+  845       -  - Fail for a cell after a footnote definition with only one empty line (or
+  846       -    comment lines) between them, which Orgmode takes as part of the footnote. It
+  847       -    was woven where it was.
+  848       -
+  849       -      - 2ec00703 (parse: fail for a cell that Orgmode takes as part of a
+  850       -        footnote, 2026-11-24)
+  851       -
+  852       -      - 5e25c2ee (parse: look past comment lines after footnotes and two empty
+  853       -        lines, 2026-11-24)
+  854       -
+  855       -  - Fail for a heading with the ~:ID:~ of its document or of another heading of
+  856       -    the same document, and point at the ID. Only ~lilac archive~ failed for it,
+  857       -    without a line. f307065b (parse: fail for an ID that a document gives twice,
+         42 +    option to serve to other machines. It listened on every interface, which
+         43 +    opened the served directory to the whole local network. f6c2bb19 (serve:
+         44 +    listen on the loopback address by default, 2026-11-16)
+         45 +
+         46 +  - Keep the output of ~lilac tangle~ and ~lilac weave~ inside the output
+         47 +    directory, and check every path before writing anything. 2ac3f1aa (parse:
+         48 +    keep tangle paths inside the output directory, 2026-11-17) 9cb5fe30
+         49 +    (tangle, weave: check the paths of the output before writing any of it,
+  858    50      2026-11-24)
+  859    51  
+  860       -  - Show ~.~ as the default ~--out-dir~ of ~lilac tangle~ and ~lilac lint~, as
+  861       -    for ~lilac weave~. A tangle without ~--out-dir~ now lists the files it wrote
+  862       -    as ~./foo~ instead of ~foo~. a318809d (cli: show "." as the default
+  863       -    --out-dir of tangle and lint, 2026-11-23)
+         52 +  - Fail for an unknown key in ~Lilac.toml~, and make ~lilac init~ refuse to
+         53 +    overwrite the files that it generates. fabda6b3 (cli: reject unknown keys
+         54 +    in the project configuration, 2026-11-16) 7bac1994 (init: refuse to run
+         55 +    when generated files already exist, 2026-11-14)
+  864    56  
+  865       -  - Make ~lilac weave~ only say which archive it weaves with ~--verbose~, as
+  866       -    ~lilac tangle~ does. e91d21f4 (weave: only say which archive it weaves with
+  867       -    --verbose, 2026-11-23)
+         57 +Improvements:
+         58 +
+         59 +  - Make ~lilac compile~ and ~lilac weave~ work on documents in parallel, make
+         60 +    ~lilac tangle~ expand each root block only once, and make ~lilac weave~
+         61 +    write only the pages that changed. For Lilac's own documents, ~lilac
+         62 +    compile~ went from 8.6 to 3.5 seconds, and ~lilac weave~ from 4.2 to 2.5
+         63 +    seconds. f4b33838 (compile, weave: work on documents in parallel,
+         64 +    2026-11-16) cbfff595 (tangle: expand each root block only once,
+         65 +    2026-11-16) 5ab5bcc5 (weave: only write pages that changed, 2026-11-16)
+         66 +
+         67 +  - Read more input as Orgmode does, such as Windows line endings, a byte order
+         68 +    mark, keywords in uppercase, angle links, ~mailto:~ links, and the lines of
+         69 +    paragraphs, lists, and tables. dad3d1c7 (parse: accept CRLF line endings, a
+         70 +    BOM, and no final newline, 2026-11-16) 11b184e1 (parse: accept keywords in
+         71 +    uppercase, 2026-11-16)
+         72 +
+         73 +  - Make error messages say what is wrong and point at where it is, instead of
+         74 +    printing an internal value, a Haskell backtrace, or a position at the end of
+         75 +    the document.
+         76 +
+         77 +  - Add ~@<<~ to write a literal ~<<~ in a source block, and the
+         78 +    ~repoFilePrefix~ key of ~Lilac.toml~ to link ~file:~ links to the
+         79 +    repository. 5d6160a9 (parse: escape a literal << as @<<, 2026-11-17)
+         80 +    91c52fcc (weave: link files to the repository with repoFilePrefix,
+         81 +    2026-11-17)
+         82 +
+         83 +  - Improve the woven pages.
+         84 +
+         85 +      - Make the pages work better with the keyboard and with screen readers.
+         86 +        1bb87c04 (weave: let the keyboard reach the controls of a block,
+         87 +        2026-11-22) 4fc3e8fa (weave: tell screen readers what the buttons of a
+         88 +        page do, 2026-11-22)
+         89 +
+         90 +      - Leave the buttons out of a printed page, and keep a figure on one page.
+         91 +        53a027cb (weave: leave the buttons out of a printed page, 2026-11-22)
+         92 +
+         93 +      - Copy the images of figures into the site. 6ef57a5c (weave: copy the
+         94 +        images of figures into the site, 2026-11-22)
+         95 +
+         96 +      - Weave the ~#+subtitle:~ of a document, and the markup in its title,
+         97 +        author, and date. 2776f6cf (weave: weave the subtitle of a document,
+         98 +        2026-11-24)
+         99 +
+        100 +      - Highlight every language that Orgmode maps to a mode. a5cec0ed (weave:
+        101 +        highlight the rest of the languages that Orgmode maps to a mode,
+        102 +        2026-11-24)
+  868   103  
+  869   104  Fixes:
+  870   105  
+  871       -  - Accept any language name without whitespace after ~#+begin_src~, such as ~C~,
+  872       -    ~c++~, or ~python3~. Only lowercase ASCII letters and the dash were allowed.
+  873       -    dfe43ed1 (parse: accept any language name in #+begin\_src, 2026-11-14)
+        106 +  - Give every element of a woven page its own HTML ~id~, and check the woven
+        107 +    pages for repeated ones. 82fb5e77 (weave: give different names different
+        108 +    HTML ids, 2026-11-15) e6d42988 (weave: check the woven pages for repeated
+        109 +    HTML ids, 2026-11-15)
+  874   110  
+  875       -  - Let a backslash followed by whitespace stand for itself inside ~code~ or
+  876       -    =verbatim=, as in a shell line continuation. It was a parse error with only
+  877       -    the message ~unexpected space~. e1f1f39e (parse: let a backslash before
+  878       -    whitespace stand for itself in code, 2026-11-14)
+        111 +  - Don't let ~lilac serve~ send HTML files from outside of the served
+        112 +    directory, and make its live reload more reliable. 73cb4306 (serve: don't
+        113 +    read HTML files outside of the served directory, 2026-11-16)
+  879   114  
+  880       -  - Make ~lilac weave --write-css~ and ~--write-js~ work without archives and
+  881       -    without a ~Lilac.toml~, as their help texts say. a1364267 (cli: let weave
+  882       -    write CSS and JS without archives, 2026-11-14)
+  883       -
+  884       -  - Apply ~--root-relative-prefix~ to links to whole documents, to line labels
+  885       -    in other documents, and to the favicon. Only links to named blocks got the
+  886       -    prefix, so a site hosted under a prefix had broken links. 9a84563b (weave:
+  887       -    apply the root-relative prefix to all document links, 2026-11-14)
+  888       -
+  889       -  - Give a named unnumbered equation (written as ~\\[ ... \\]~) an anchor made
+  890       -    from its name. Such equations all got the anchor ~eq-num-error~, so links
+  891       -    to them jumped to the first one. 4692278d (weave: give named ~\\[ ... \\]~
+  892       -    equations their own anchor, 2026-11-14)
+  893       -
+  894       -  - Don't show a bogus ~.org~ entry under "Site contents" when there is no root
+  895       -    ~index.org~. Now no site contents are shown at all. 8ca1fae1 (weave: hide
+  896       -    site contents when there is no root index, 2026-11-14)
+  897       -
+  898       -  - Apply text alignment markers to the right column in tables with a marking
+  899       -    column. Every alignment was shifted one column to the right. A row of
+  900       -    alignment markers is also no longer taken as the header row, which showed
+  901       -    the internal text ~text-align-l~ to readers. 441e1caa (weave: fix table
+  902       -    alignment with a marking column, 2026-11-14)
+  903       -
+  904       -  - Report a missing input file by its path. ~lilac~ read a file that doesn't
+  905       -    exist as an empty one, so the user saw a parse error for it, such as
+  906       -    ~required document ID property not found~ or ~Unexpected end-of-input~. This
+  907       -    applied to every subcommand, and to the project configuration, the
+  908       -    bibliography, and the CSL style. An error in the project configuration now
+  909       -    also names the file that ~--project-conf~ gave instead of ~Lilac.toml~.
+  910       -    989abdfd (cli: report missing input files by name, 2026-11-14)
+  911       -
+  912       -  - Exit with an error when writing a file fails. A failed write was printed to
+  913       -    standard output and otherwise ignored, so ~lilac tangle~ and ~lilac weave~
+  914       -    exited with status 0, and a ~make~ build carried on with stale files.
+  915       -    2f0a86e5 (util: exit with an error when a write fails, 2026-11-14)
+  916       -
+  917       -  - Use the parsed caption of a figure as its ~alt~ text. It was the raw Org
+  918       -    source of the caption, including link brackets and URLs, which screen
+  919       -    readers read aloud. 97b48201 (weave: use the parsed caption as the alt text
+  920       -    of figures, 2026-11-14)
+  921       -
+  922       -  - Fix three problems with the files that ~lilac init --only-local-imports~
+  923       -    generates. The ~.gitignore~ didn't ignore the ~vendor~ directory, so ~make
+  924       -    lint~ failed after a ~git add~ of everything. The script that downloads
+  925       -    MathJax failed when run a second time. And the vendored sections of ~index.org~ were nested
+  926       -    under the "Git" heading. dfd82cd4 (init: fix the files made with
+  927       -    --only-local-imports, 2026-11-14)
+  928       -
+  929       -  - Make ~lilac serve~ live reload pages at directory URLs (such as ~/design/~)
+  930       -    and pages whose file names have spaces or non-ASCII characters. These pages
+  931       -    never reloaded. 112268c1 (serve: match live reload paths like the file
+  932       -    server does, 2026-11-14)
+  933       -
+  934       -  - Make links to a footnote with a space or punctuation in its name work. The
+  935       -    footnote and the links to it used different anchors. 3c48fb49 (weave: build
+  936       -    footnote anchors in one way, 2026-11-14)
+  937       -
+  938       -  - Download release builds from Cachix instead of compiling them. Our release
+  939       -    tags are annotated, so ~builtins.fetchGit~ gives the hash of the tag object
+  940       -    as ~rev~, not the hash of the commit. But CI only cached builds named after
+  941       -    the commit, so a consumer that fetched a release tag never found its build in
+  942       -    the cache. Now CI also caches each release tag under the tag object's hash.
+  943       -    The Nix setup in the [[id:be668181-6a9f-4dac-8e5a-8dc57fd5a651][Basic initial setup]] passed ~lilacGitVersion~, which
+  944       -    no cached build uses, so if you copied it, change it to pass ~{ rev =
+  945       -    lilacSrc.rev; }~ instead.
+  946       -
+  947       -      - 119a45f3 (build: push a Cachix build for each release tag, 2026-11-07)
+  948       -
+  949       -      - 73ef5884 (user manual: pass rev to release.nix in the Nix setup,
+  950       -        2026-11-07)
+  951       -
+  952       -  - Remove the comma that escapes ~*~ or ~#+~ at the start of a line in a block
+  953       -    even when the line has another comma later on. So ~,* foo, bar~ was tangled
+  954       -    and woven as it was, while ~,* foo~ became ~* foo~. f55bc606 (parse: drop a
+  955       -    special comma when the line has other commas, 2026-11-16)
+  956       -
+  957       -  - Treat ~:tangle ./foo.txt~ and ~:tangle foo.txt~ as the same path. Both got
+  958       -    past the checks for duplicate tangle paths, and were then written to the
+  959       -    same file in turn, which rewrote it on every run. 80bd42da (parse:
+  960       -    normalize tangle paths, 2026-11-16)
+  961       -
+  962       -  - Report the error of a ~#+header:~ line that can't be parsed, also for a block
+  963       -    without a ~#+name~. Such a block was parsed as a paragraph from its
+  964       -    ~#+header:~ line on, so two blocks without a name could tangle to the same
+  965       -    path, and the second one was woven as prose. b2e0be82 (parse: don't parse a
+  966       -    block with a bad header as a paragraph, 2026-11-16)
+  967       -
+  968       -  - Keep the citations in the definitions that ~#+print_glossary: global~ brings
+  969       -    in from other pages. They came out as nothing, or as some other citation
+  970       -    of the current page. Their links, like those of footnotes there, now go
+  971       -    to the page of the definition. b41f4fdf (weave: keep citations in
+  972       -    definitions from other pages, 2026-11-16)
+  973       -
+  974       -  - Don't let ~lilac serve~ send HTML files from outside of the served directory.
+  975       -    A request for ~/../outside.html~ returned that file from the parent
+  976       -    directory, so any HTML file that the user could read was reachable.
+  977       -    9ddbf0fd (serve: don't read HTML files outside of the served directory,
+  978       -    2026-11-16)
+  979       -
+  980       -  - Make ~lilac serve~ fail for a directory that doesn't exist. It started
+  981       -    anyway, printed an uncaught exception from the thread that watches for
+  982       -    changes, and answered every request with a 404. It also stops now if that
+  983       -    thread dies for any other reason. 217f8016 (serve: fail when there is no
+  984       -    directory, or no file watcher, 2026-11-16)
+  985       -
+  986       -  - Make ~lilac lint~ work with tracked files that have non-ASCII characters in
+  987       -    their names. Git quoted such names, so ~lilac lint~ reported each one twice:
+  988       -    once as tracked but not tangled, and once as tangled but not tracked.
+  989       -    a21fbdc9 (lint: read the paths from git ls-files -z, 2026-11-16)
+  990       -
+  991       -  - Skip blank lines in an ~index~ block. One gave ~Invalid GTOC object paths:
+  992       -    /index.lobj~. 4c00bfab (archive: skip blank lines in index blocks,
+  993       -    2026-11-16)
+  994       -
+  995       -  - Make ~lilac init~ run its subcommands with its own binary. It ran whichever
+  996       -    ~lilac~ was first on ~PATH~, which for a binary started by its path (such as
+  997       -    ~result/bin/lilac init~) was another version of Lilac, or nothing at all.
+  998       -    The generated ~Makefile~ now runs the binary in its ~LILAC~ variable, which
+  999       -    defaults to ~lilac~.
+ 1000       -    5ec7c0d5 (init: run the subcommands with the binary that runs init,
+ 1001       -    2026-11-16)
+ 1002       -
+ 1003       -  - Fix the order of the rules in the ~Makefile~ that ~lilac init~ generates.
+ 1004       -    ~weave~ and ~lint~ didn't depend on ~tangle~, so ~make weave~ alone used the
+ 1005       -    old ~Lilac.toml~, and ~make -j~ could read it while it was being written. A
+ 1006       -    ~Makefile~ made by an older ~lilac init~ keeps these problems until you
+ 1007       -    change it in the same way. f8bfc2a3 (init: make weave and lint depend on
+ 1008       -    tangle in the generated Makefile, 2026-11-16)
+ 1009       -
+ 1010       -  - Check the files that the scripts from ~lilac init --only-local-imports~
+ 1011       -    download against known hashes, and fail on HTTP errors, which were saved
+ 1012       -    as if they were the file. The MathJax script also skipped a package that
+ 1013       -    was there in another version, so a change of its ~VERSION~ had no effect.
+ 1014       -    6ef1a4ec (build: verify the vendored downloads, 2026-11-16)
+ 1015       -
+ 1016       -  - Accept entries such as ~sub/~ and ~./foo.org~ in an ~index~ block. They failed
+ 1017       -    with ~Invalid GTOC object paths~ and a path that the user never wrote, such
+ 1018       -    as ~sub//index.lobj~. The message for a bad entry now quotes the entry and
+ 1019       -    its index. An entry that names the same document as an earlier one is now
+ 1020       -    an error, because the document showed up twice in the site contents.
+ 1021       -    8fb6ddeb (archive: normalize the entries of index blocks, 2026-11-17)
+ 1022       -
+ 1023       -  - Make ~lilac serve~ redirect a directory URL without a slash at the end, such
+ 1024       -    as ~/design~, to the one with it. The page was served as it was, without the
+ 1025       -    live reload script, so it never reloaded. e3163f21 (serve: redirect a
+ 1026       -    directory path to the path with a slash, 2026-11-17)
+ 1027       -
+ 1028       -  - Leave comment lines out of paragraphs, as Orgmode does. A comment line in a
+ 1029       -    paragraph was woven as part of it, so a note that the author meant for
+ 1030       -    themselves was published. 70b574b5 (parse: leave comment lines out of
+ 1031       -    paragraphs, 2026-11-17)
+ 1032       -
+ 1033       -  - Keep the caption of a table or figure that comes right after the keywords at
+ 1034       -    the top of a document. It was taken as a keyword of the document and
+ 1035       -    dropped, and such a figure lost its ~#+type: figure~ too and was woven as a
+ 1036       -    paragraph. e0a22370 (parse: keep the caption of a table or figure at the
+ 1037       -    start, 2026-11-17)
+ 1038       -
+ 1039       -  - Keep each space in the target of a web link. ~[[https://x.y/a b]]~ linked to
+ 1040       -    ~https://x.y/a%20b~, with one space instead of two. 46884ec8 (parse: keep
+ 1041       -    each space in the target of a web link, 2026-11-17)
+ 1042       -
+ 1043       -  - Read ~#+tblfm:~ in any case, as other keywords are. A table followed by
+ 1044       -    ~#+Tblfm:~ failed at the end of the document with ~unexpected end of input~.
+ 1045       -    279afb63 (parse: read #+tblfm: in any case, 2026-11-17)
+ 1046       -
+ 1047       -  - Keep links in a heading out of the link of the heading to itself, and keep a
+ 1048       -    footnote reference in a heading out of its ~id~. Such a heading gave an
+ 1049       -    ~<a>~ inside an ~<a>~, which HTML doesn't allow. cfdd59a8 (weave: keep links
+ 1050       -    in headings out of the self-link of the heading, 2026-11-17)
+ 1051       -
+ 1052       -  - Read a table whose first line is a horizontal line. It was woven as a
+ 1053       -    paragraph. 7cf64fd2 (parse: read a table that starts with a horizontal line,
+ 1054       -    2026-11-17)
+ 1055       -
+ 1056       -  - Let a named rich block, such as a ~#+begin_note~ with a ~#+name:~, be linked
+ 1057       -    to, and list it under "Named cells". A link to it failed with
+ 1058       -    ~Found broken links~. ab6ef74c (archive: let a named rich block be linked
+ 1059       -    to, 2026-11-17)
+ 1060       -
+ 1061       -  - Read a raw link that comes right after punctuation, as in
+ 1062       -    ~(https://example.com/x)~. It was woven as text, without its slashes.
+ 1063       -    38bbd61f (parse: read a raw link that comes right after punctuation,
+ 1064       -    2026-11-17)
+ 1065       -
+ 1066       -  - Keep two style markers in a row, such as the ~//~ in ~a // b~, as text, as
+ 1067       -    Orgmode does. Both markers were dropped. 53076e82 (parse: keep a pair of
+ 1068       -    style markers with nothing between them, 2026-11-17)
+ 1069       -
+ 1070       -  - Keep the space between a cite and its prefix or suffix, as Orgmode and
+ 1071       -    Pandoc do. ~[cite:see @key p. 5]~ was woven as ~see[1, p. 5]~. e59439aa
+ 1072       -    (weave: keep the space between a cite and its affixes, 2026-11-17)
+ 1073       -
+ 1074       -  - Keep the spaces that a line of a block ends with when tangling, and only
+ 1075       -    trim those that a Noweb prefix leaves on an empty line. All of them were
+ 1076       -    trimmed, so a Markdown line that ends with two spaces (a hard line break)
+ 1077       -    lost them, while tabs were never trimmed, not even those of a prefix.
+ 1078       -    19df3132 (tangle: keep the trailing spaces that a block has, 2026-11-17)
+ 1079       -
+ 1080       -  - Give a table a header only if a horizontal line comes after it, as Orgmode
+ 1081       -    does, and align the cells of the header like the rest of their columns. The
+ 1082       -    first row was always the header. d1785ef1 (weave: give a table a head only
+ 1083       -    if a horizontal line comes after it, 2026-11-17)
+ 1084       -
+ 1085       -  - Give the terms of a glossary markup that HTML allows. Each one was in two
+ 1086       -    ~<div>~ elements inside the ~<dl>~, which HTML doesn't allow. 972ba79d
+ 1087       -    (weave: give glossary terms markup that HTML allows, 2026-11-22)
+ 1088       -
+ 1089       -  - Give a size of a figure that is not a plain number of pixels, such as
+ 1090       -    ~#+width: 50%~, in the ~style~ of its ~<img>~, which HTML allows. b69544d6
+ 1091       -    (weave: give the size of a figure in a way that HTML allows, 2026-11-22)
+ 1092       -
+ 1093       -  - Expand a collapsed block when a link goes to one of its lines. The line
+ 1094       -    stayed hidden, so the link did nothing that the reader could see. 45ac0b0f
+ 1095       -    (fe: show a line of a collapsed block when a link goes to it, 2026-11-22)
+ 1096       -
+ 1097       -  - Take a file that is given to ~lilac compile~ or ~lilac archive~ twice only
+ 1098       -    once. ~lilac compile index.org ./index.org~ compiled it twice at once, and
+ 1099       -    could leave ~index.lobj~ empty, and ~lilac archive~ failed with
+ 1100       -    ~Found duplicate OIDs~. ce93bea9 (cli: take a file that is given twice only
+ 1101       -    once, 2026-11-22)
+ 1102       -
+ 1103       -  - Print pages better.
+ 1104       -
+ 1105       -      - Leave the buttons of a page out when it is printed, and only use the CSS
+ 1106       -        for narrow screens on a screen. 0507d0bf (weave: leave the buttons out
+ 1107       -        of a printed page, 2026-11-22)
+ 1108       -
+ 1109       -      - Keep a figure on one page, and a heading on the page of what follows it.
+ 1110       -        91adf7cb (weave: keep a figure on one page when printing, 2026-11-22)
+ 1111       -
+ 1112       -  - Trim the spaces around the value of a block header, as Orgmode does. A space
+ 1113       -    after ~:tangle trail.txt~ was part of the name of the file. 9c3ff385 (parse:
+ 1114       -    trim the spaces around the value of a block header, 2026-11-22)
+ 1115       -
+ 1116       -  - Percent-encode the paths of files, images, and pages in links. A ~#~ or a
+ 1117       -    ~?~ in the name of a file or a document ended the path. 88bb0951 (weave:
+ 1118       -    percent-encode the paths of files and documents in links, 2026-11-22)
+ 1119       -
+ 1120       -  - Weave the markup in the title of a document. Its tildes and other markers
+ 1121       -    were shown as they were written. ffa1fa68 (weave: weave the markup in the
+ 1122       -    title of a document, 2026-11-22)
+ 1123       -
+ 1124       -  - Name a document without a title by its file name in the tab of the browser
+ 1125       -    and in links to it without a description, as in the site contents. 68c6a7ac
+ 1126       -    (weave: name a document without a title by its file name, 2026-11-22)
+ 1127       -
+ 1128       -  - Give each link in a block an ID of its own. A block that used two blocks of
+ 1129       -    the same name in two documents, or the same block by two IDs, failed to
+ 1130       -    weave with ~Found HTML ids used by more than one element~. ff2c6eb7 (weave:
+ 1131       -    give each link in a block an ID of its own, 2026-11-22)
+ 1132       -
+ 1133       -  - Trim the spaces at the end of the value of a keyword or a property, as
+ 1134       -    Orgmode does. ~#+name: b~ with a space after it named the block ~b~ and a
+ 1135       -    space, so ~<<b>>~ failed. 3f8543bd (parse: trim the spaces at the end of
+ 1136       -    keywords and properties, 2026-11-22)
+ 1137       -
+ 1138       -  - Name a root block by its tangle path in the "Used by" list of the blocks
+ 1139       -    that it uses, and in links to its lines, instead of as
+ 1140       -    ~Anonymous Block Cell 1~. 12462e97 (weave: name a root block by its tangle
+ 1141       -    path, 2026-11-22)
+ 1142       -
+ 1143       -  - Start a footnote definition at the start of any line, as Orgmode does. One
+ 1144       -    that came right after another definition was read as part of it. a14e9c58
+ 1145       -    (parse: start a footnote definition at the start of any line, 2026-11-22)
+ 1146       -
+ 1147       -  - Tell MathJax to read only the delimiters of math that Lilac reads, so that
+ 1148       -    ~$$10$$~ in prose stays text, as Lilac weaves it. This is in the default
+ 1149       -    settings and in those that ~lilac init --only-local-imports~ writes.
+ 1150       -    07ce1733 (weave: keep MathJax away from $$ in prose, 2026-11-22)
+ 1151       -
+ 1152       -  - Link the footnotes of the terms that ~#+print_glossary: global~ brings from
+ 1153       -    other documents to the pages of those documents. ae1024f3 (weave: link
+ 1154       -    footnotes of global glossary terms to their pages, 2026-11-22)
+ 1155       -
+ 1156       -  - Leave footnote numbers out of the ~id~ and the name of a glossary term, and
+ 1157       -    out of the ~alt~ text of a figure. a289af1c (weave: leave footnote numbers
+ 1158       -    out of names and alt text, 2026-11-22)
+ 1159       -
+ 1160       -  - Name a paragraph by the heading that it is under in backlinks and in the
+ 1161       -    links back from footnotes, instead of as ~¶ (Cell 200)~. 069be32c (weave:
+ 1162       -    name a paragraph by its heading in backlinks, 2026-11-22)
+ 1163       -
+ 1164       -  - Allow spaces after ~#+print_bibliography:~ and ~#+print_glossary:~, and fail
+ 1165       -    for other text after them. ~#+print_glossary: localx~ was taken as ~local~.
+ 1166       -    8db7f992 (parse: allow spaces at the end of #+print\_ lines, 2026-11-22)
+ 1167       -
+ 1168       -  - Find the Org files of a project in the ~Makefile~ of ~lilac init~, so that
+ 1169       -    adding a document needs no change to it. Adding one to the list in the
+ 1170       -    ~Makefile~ block, and linking to it, made ~make~ fail for good, because the
+ 1171       -    new ~Makefile~ was never tangled. A ~Makefile~ made by an older ~lilac init~
+ 1172       -    keeps this problem. 62303f9d (init: find the Org files of a project without
+ 1173       -    a list, 2026-11-22)
+ 1174       -
+ 1175       -  - Weave again in the ~Makefile~ of ~lilac init~ when the image of a figure
+ 1176       -    changes. c88c2c15 (init: weave again when the image of a figure changes,
+ 1177       -    2026-11-22)
+ 1178       -
+ 1179       -  - Make ~lilac serve~ reload pages when it should, and keep their places.
+ 1180       -
+ 1181       -      - Reload the open pages when a file of the site other than a page changes,
+ 1182       -        such as the image of a figure. 9d2960dd (serve: reload open pages when
+ 1183       -        another file of the site changes, 2026-11-22)
+ 1184       -
+ 1185       -      - Watch the site again after its directory is removed and made again.
+ 1186       -        6ec8c349 (serve: watch the site again after its directory is replaced,
+ 1187       -        2026-11-23)
+ 1188       -
+ 1189       -      - Tell the browser to check every file again before using it, so that a
+ 1190       -        reloaded page shows a changed image. e915fe6c (serve: make the browser
+ 1191       -        check for a changed image or CSS file, 2026-11-23)
+ 1192       -
+ 1193       -      - Ignore changes in hidden directories of the site, such as ~site/.git~.
+ 1194       -        183775cb (serve: ignore changes inside hidden directories of the site,
+ 1195       -        2026-11-23)
+ 1196       -
+ 1197       -      - Keep the scroll positions of the page and of both tables of contents
+ 1198       -        across a reload. 3fc1078f (serve: save the scroll positions of what
+ 1199       -        scrolls, 2026-11-22)
+ 1200       -
+ 1201       -      - Keep the scroll positions of each tab to itself. 0ecf8bce (serve: keep
+ 1202       -        the scroll positions of each tab to itself, 2026-11-23)
+ 1203       -
+ 1204       -      - Reload a page when it connects again to a server that was restarted.
+ 1205       -        99c0d32b (serve: reload a page when it reconnects to a restarted server,
+ 1206       -        2026-11-23)
+ 1207       -
+ 1208       -  - Drop a byte order mark at the start of ~Lilac.toml~, a bibliography, or a
+ 1209       -    CSL style, as for Org files. 68b9bd6d (util: drop a byte order mark from
+ 1210       -    every file we read, 2026-11-23)
+ 1211       -
+ 1212       -  - Make ~lilac init~ check the files of the first build too (~index.lobj~,
+ 1213       -    ~hello-world.larc~, and the site) before writing anything. It overwrote
+ 1214       -    ~site/index.html~ and deleted ~site/vendor~. d08f53eb (init: leave the site
+ 1215       -    and the other generated files alone, 2026-11-23)
+ 1216       -
+ 1217       -  - Allow spaces and tabs at the end of lines, as Orgmode does.
+ 1218       -
+ 1219       -      - At the end of the lines that start and end blocks, rich blocks,
+ 1220       -        equations, tables, and figures. 7c6fe326 (parse: allow spaces at the end
+ 1221       -        of the lines that start and end things, 2026-11-23)
+ 1222       -
+ 1223       -      - At the end of the lines of a properties drawer. A heading with such a
+ 1224       -        drawer had no ID. 4d5fc3c9 (parse: allow spaces at the end of the lines
+ 1225       -        of a properties drawer, 2026-11-23)
+ 1226       -
+ 1227       -      - At the end of a heading, where they were woven, and put into its ~id~.
+ 1228       -        7b942411 (parse: leave the spaces at the end of a heading out of it,
+ 1229       -        2026-11-23)
+ 1230       -
+ 1231       -  - Count a tangled file that a pathspec of ~nonTangledPathspecs~ leaves out as
+ 1232       -    tracked in ~lilac lint~, as ~gen.org~ with the ~:(exclude,top)*.org~ of
+ 1233       -    ~lilac init~. fadbd676 (lint: count a tangled file that a pathspec leaves
+ 1234       -    out as tracked, 2026-11-23)
+ 1235       -
+ 1236       -  - Keep a ~)~ that closes a ~(~ in a raw link, and leave punctuation out of its
+ 1237       -    end before any character. 1ac0bdff (parse: keep the parentheses of a raw
+ 1238       -    link, and leave punctuation out, 2026-11-23)
+ 1239       -
+ 1240       -  - Take the global options anywhere on the command line, as the prose says.
+ 1241       -    ~lilac weave --verbose a.larc~ failed with ~Invalid argument~. 1951b17e
+ 1242       -    (cli: take the global options anywhere, as the prose says, 2026-11-23)
+ 1243       -
+ 1244       -  - Weave the line labels of example, quote, verse, and export blocks. They were
+ 1245       -    missing from the page, so every link to one went nowhere. 25ce4eb7 (weave:
+ 1246       -    weave the line labels of blocks without a language, 2026-11-23)
+ 1247       -
+ 1248       -  - Read the keys of a properties drawer in any case, as Orgmode does. A heading
+ 1249       -    with ~:id:~ had no ID. 8be24d46 (parse: read the keys of a properties drawer
+ 1250       -    in any case, 2026-11-23)
+ 1251       -
+ 1252       -  - Read a rich block whose type starts like the type of a block, such as
+ 1253       -    ~#+begin_quotes~, as Orgmode does. It failed with an error about header
+ 1254       -    arguments. 6bc3bcb4 (parse: read a rich block whose type starts like the
+ 1255       -    type of a block, 2026-11-23)
+ 1256       -
+ 1257       -  - Give the page of a document without a title its heading. It had no ~<h1>~,
+ 1258       -    where the ~#top~ anchor is, so the breadcrumbs led nowhere. 10bfded3 (weave:
+ 1259       -    give the page of a document without a title its heading, 2026-11-23)
+ 1260       -
+ 1261       -  - Leave ~<<x >>~, with a space before the ~>>~, alone in a source block, as
+ 1262       -    Orgmode does, so that ~cat <<EOF >>log~ is not a Noweb reference. b1508d5e
+ 1263       -    (parse: don't take "<<x >>" as a Noweb reference, 2026-11-24)
+ 1264       -
+ 1265       -  - Read a name with spaces in a row, as in ~#+name: x y~, as Noweb references
+ 1266       -    and links do, as one space. Such a block couldn't be referred to at all.
+ 1267       -    4d546b8c (parse: read a name with spaces in a row as references to it do,
+ 1268       -    2026-11-24)
+ 1269       -
+ 1270       -  - Allow a comment line or a comment block in a list item right before the next
+ 1271       -    item. It failed at the bullet of that item. ee20c8d8 (parse: allow an
+ 1272       -    indented comment in a list item before the next item, 2026-11-24)
+ 1273       -
+ 1274       -  - Read the ~#+lilac_~ extensions in any case, as other keywords, and fail for
+ 1275       -    one that Lilac doesn't know, for a value that is not a whole number, and for
+ 1276       -    text after the value. ~#+LILAC_MAXHEADINGLEVEL: 5~ was ignored, and ~3.0~
+ 1277       -    set the level to 3 and wove ~.0~ as a paragraph. 96108cdb (parse: read the
+ 1278       -    #+lilac\_ extensions like other keywords, 2026-11-24)
+ 1279       -
+ 1280       -  - Weave the markup in the ~#+author:~ and ~#+date:~ of a document, as for its
+ 1281       -    title. 774cdd00 (weave: weave the markup in the author and the date of a
+ 1282       -    document, 2026-11-24)
+ 1283       -
+ 1284       -  - Read ~\]~ in the target of a link as a ~]~, as Orgmode writes it. It failed
+ 1285       -    with ~expecting '[' or ']'~. ee442cf8 (parse: read escaped brackets in the
+ 1286       -    target of a link, 2026-11-24)
+ 1287       -
+ 1288       -  - Keep the style of a raw link, as in ~*https://x.y*~, which was not bold.
+ 1289       -    1a1429bb (parse: keep the style of a raw link, 2026-11-24)
+ 1290       -
+ 1291       -  - Keep the markup of a heading in the name of a link to it and in backlinks.
+ 1292       -    ~* The \~x\~ tool~ was named ~The x tool~.
+ 1293       -
+ 1294       -      - eb9969b5 (weave: keep the markup of a heading in the name of a link to
+ 1295       -        it, 2026-11-24)
+ 1296       -
+ 1297       -      - 1f962e92 (weave: keep the markup of a heading in backlinks, 2026-11-24)
+ 1298       -
+ 1299       -  - Read the marking characters, column groups, and cookies of tables as Orgmode
+ 1300       -    does.
+ 1301       -
+ 1302       -      - Only leave out a first column whose cells are all empty or marking
+ 1303       -        characters, and only leave out the rows that start with ~^~, ~_~, ~$~,
+ 1304       -        or ~!~ in such a table, and end a column group after a column marked
+ 1305       -        ~>~. A table with ~*~ and ~_~ in its first column lost that column and a
+ 1306       -        row. 8291884a (weave: read marking characters and column groups as
+ 1307       -        Orgmode does, 2026-11-24)
+ 1308       -
+ 1309       -      - Leave out a row of width cookies, such as ~<10>~, and keep a row with a
+ 1310       -        cookie and other text. 88da75ef (weave: leave out rows of width cookies,
+ 1311       -        2026-11-24)
+ 1312       -
+ 1313       -      - Weave a row with one empty cell as an empty row, and not as a horizontal
+ 1314       -        line. 6210250d (weave: weave a row with one empty cell as a row,
+ 1315       -        2026-11-24)
+ 1316       -
+ 1317       -      - Give a table as many column groups as it has columns. A table with a
+ 1318       -        column of marking characters got an empty column at its right. e3dc11f5
+ 1319       -        (weave: give a table as many column groups as it has columns,
+ 1320       -        2026-11-24)
+ 1321       -
+ 1322       -  - End a table cell at a ~|~ right after a word, as in ~| a|b |~, which was one
+ 1323       -    cell. d55a0d40 (parse: end a table cell at a "|" right after a word,
+ 1324       -    2026-11-24)
+ 1325       -
+ 1326       -  - Only drop the special comma of ~,*~ or ~,#+~ at the start of a line, as
+ 1327       -    Orgmode does. The comma of ~a <<b>>,* c~ was dropped too. a6b4b0cd (parse:
+ 1328       -    only drop a special comma at the start of a line, 2026-11-24)
+ 1329       -
+ 1330       -  - Give the lines of a Noweb reference the right prefix and line labels.
+ 1331       -
+ 1332       -      - Keep the text before a line label in the prefix of a Noweb reference, as
+ 1333       -        the ~--~ of ~-- (ref:x) <<two>>~. e835d1ba (tangle: keep the text before
+ 1334       -        a line label in a Noweb prefix, 2026-11-24)
+ 1335       -
+ 1336       -      - Give the prefix to the empty line between Noweb references on lines next
+ 1337       -        to each other, as to an empty line that is written there. 88244e2f
+ 1338       -        (tangle: give the prefix to the padding between Noweb references,
+ 1339       -        2026-11-24)
+ 1340       -
+ 1341       -      - Keep a line label on the line of its Noweb reference with
+ 1342       -        ~:line-label tangle~. dfd5718d (parse: put padding after the line label
+ 1343       -        of a Noweb reference, 2026-11-24)
+ 1344       -
+ 1345       -  - Don't link to an ~index~ block that is not woven from the list of the files
+ 1346       -    that a page tangles. a438a9c3 (weave: do not link to a tangled index block
+ 1347       -    that is not woven, 2026-11-24)
+ 1348       -
+ 1349       -  - Keep the copies of equations in a printed glossary out of the numbering of
+ 1350       -    MathJax. Every equation after ~#+print_glossary:~ was shown with a number
+ 1351       -    that was one too high. ae7cfbc4 (weave: keep the copies of equations in a
+ 1352       -    glossary out of the numbering, 2026-11-24)
+ 1353       -
+ 1354       -  - Only highlight the target of a link in the popup of backlinks when it is on
+ 1355       -    the same page. An element of the current page with the same ~id~ was
+ 1356       -    highlighted. 0c210d4d (fe: only highlight the target of a backlink on its
+ 1357       -    own page, 2026-11-24)
+ 1358       -
+ 1359       -  - Sort the "Named cells" of a page, and the backlinks to its cells, without
+ 1360       -    regard to case, as the "Used by" list of a block and a printed glossary are.
+ 1361       -    250140db (weave: sort named cells and backlinks without regard to case,
+ 1362       -    2026-11-24)
+ 1363       -
+ 1364       -  - Make ~lilac tangle~ and ~lilac weave~ check every path that they will write,
+ 1365       -    for a directory at the path of a file or a file where a directory is needed,
+ 1366       -    before writing anything. They failed after writing some of the files, and
+ 1367       -    ~lilac tangle~ didn't say which.
+ 1368       -
+ 1369       -      - fafce57d (tangle, weave: check the paths of the output before writing
+ 1370       -        any of it, 2026-11-24)
+ 1371       -
+ 1372       -      - dccc1963 (weave: check the paths of CSS, JavaScript, and images before
+ 1373       -        writing anything, 2026-11-24)
+        115 +  - Fix many smaller bugs in parsing, weaving, tangling, and the files that
+        116 +    ~lilac init~ generates, which the audits found.
+ 1374   117  
+ 1375   118  Documentation:
+ 1376   119  
+ 1377       -  - Correct places where the prose disagreed with the code or with other prose.
+ 1378       -
+ 1379       -      - The ~resources/public~ symlink points to the ~site~ directory, not to the
+ 1380       -        project root. e4bc8bdf (index: say that resources/public points to
+ 1381       -        site, 2026-11-13)
+ 1382       -
+ 1383       -      - The project configuration is read by ~lilac lint~ too, not only during
+ 1384       -        weaving. 4022d905 (cli: say which
+ 1385       -        subcommands read the project config, 2026-11-14)
+ 1386       -
+ 1387       -      - The table of list markers now gives the HTML that glossary items really
+ 1388       -        get. 089433f9 (parse: correct the HTML for glossary list markers,
+ 1389       -        2026-11-14)
+ 1390       -
+ 1391       -      - Headings reach ~h6~ at 5 asterisks, not 6, because ~h1~ is the document
+ 1392       -        title. 758f944f (parse: say that headings reach <h6> at 5 asterisks,
+ 1393       -        2026-11-14)
+ 1394       -
+ 1395       -      - Say what the "official" ClojureScript tooling is, instead of referring to
+ 1396       -        a description that didn't exist. 30eaffce (fe: say what the official
+ 1397       -        ClojureScript tooling is, 2026-11-14)
+ 1398       -
+ 1399       -      - Say that the live reload script reconnects whenever the WebSocket closes
+ 1400       -        for any reason other than a reload, instead of calling network issues
+ 1401       -        deliberate. c7877906 (serve: describe when the live reload script
+ 1402       -        reconnects, 2026-11-14)
+ 1403       -
+ 1404       -      - The settings of Lilac's Orgmode extensions can come anywhere among the
+ 1405       -        other document metadata, not only after it. ff5cef2f (parse: say that
+ 1406       -        Lilac extensions can come anywhere in the metadata, 2026-11-17)
+ 1407       -
+ 1408       -      - Say that the indentation of the lines of a block is kept, as Orgmode
+ 1409       -        does with ~org-src-preserve-indentation~ set to ~t~. f287f1b6 (doc: say
+ 1410       -        that the indentation of the lines of a block is kept, 2026-11-24)
+ 1411       -
+ 1412       -      - Say that ~#+options:~ and the ~:UNNUMBERED:~ property are not read, and
+ 1413       -        that Noweb references on lines next to each other get an empty line
+ 1414       -        between them. 0066c8f7 (doc: say what Lilac does with export settings
+ 1415       -        and next Noweb references, 2026-11-24)
+ 1416       -
+ 1417       -      - Say that a style can go on over any number of lines, while Orgmode only
+ 1418       -        styles text over at most two. 39806292 (doc: say that a style can go on
+ 1419       -        over any number of lines, 2026-11-24)
+ 1420       -
+ 1421       -      - Say where Lilac reads line labels, and what their names can have in
+ 1422       -        them. db46329b (parse: say that a line label needs a name, 2026-11-24)
+ 1423       -
+ 1424       -      - Say that a list item needs an empty line before it after a paragraph.
+ 1425       -        7add42ac (doc: say that a list item needs an empty line before it after
+ 1426       -        a paragraph, 2026-11-24)
+ 1427       -
+ 1428       -      - Say that special strings, such as ~--~, and center blocks are woven as
+ 1429       -        they are. e4a8f8f1 (doc: say that special strings and center blocks are
+ 1430       -        woven as they are, 2026-11-24)
+ 1431       -
+ 1432       -      - Say that raw ~file:~ and ~id:~ links are woven as text. c078e4b3 (doc:
+ 1433       -        say that plain file: and id: links are woven as text, 2026-11-24)
+ 1434       -
+ 1435       -      - Say that a Noweb reference without an ID looks for its block in the
+ 1436       -        whole document. 0d3e85aa (doc: say that a Noweb reference without an ID
+ 1437       -        looks in the whole document, 2026-11-24)
+ 1438       -
+ 1439       -      - Say where ~file:~ links go when ~repoFilePrefix~ is set. 9f21e255 (doc:
+ 1440       -        say where file: links go when repoFilePrefix is set, 2026-11-24)
+ 1441       -
+ 1442       -      - Give the reason why the project configuration is not in the archive.
+ 1443       -        45b73b93 (doc: give the reason why the project configuration is not in
+ 1444       -        the archive, 2026-11-24)
+ 1445       -
+ 1446       -      - Say what else ~--root-relative-prefix~ goes in front of, and that the
+ 1447       -        ~injection~ of ~htmlHead~ needs it too. cb4fbd18 (doc: say what else
+ 1448       -        --root-relative-prefix goes in front of, 2026-11-24)
+ 1449       -
+ 1450       -      - Say that a source block needs a language. f590efd0 (doc: say that a
+ 1451       -        source block needs a language, 2026-11-24)
+ 1452       -
+ 1453       -  - List horizontal rules among the Orgmode features that Lilac doesn't
+ 1454       -    support. 9f4c54a0 (user manual: list horizontal rules as unsupported,
+ 1455       -    2026-11-17)
+ 1456       -
+ 1457       -  - Describe in the User Manual how Lilac reads style markers and backslashes,
+ 1458       -    which are among the differences from Orgmode that authors run into most
+ 1459       -    often. 1740e07b (user manual: describe how Lilac reads style markers,
+ 1460       -    2026-11-17)
+ 1461       -
+ 1462       -  - Say in the User Manual that TODO keywords, priorities, and tags of headings
+ 1463       -    are woven as text. c9862fc7 (user manual: list heading keywords and planning
+ 1464       -    lines, 2026-11-17)
+ 1465       -
+ 1466       -  - Say how to add a document to a project, in the ~index.org~ of ~lilac init~
+ 1467       -    and in the User Manual. e5fa7b2e (doc: say how to add a document to a
+ 1468       -    project, 2026-11-22)
+ 1469       -
+ 1470       -  - List the settings of ~Lilac.toml~ in the User Manual, and say which ones are
+ 1471       -    required. 5d98a30c (doc: list the settings of Lilac.toml in the User Manual,
+ 1472       -    2026-11-22)
+ 1473       -
+ 1474       -  - Say in the User Manual that quote, verse, and export blocks are woven as
+ 1475       -    example blocks. cabc9c3f (doc: say how quote, verse, and export blocks are
+ 1476       -    woven, 2026-11-23)
+ 1477       -
+ 1478       -  - Say in the User Manual that drawers other than the properties drawer are
+ 1479       -    woven as text. dd4f5f1d (doc: say that drawers other than the properties
+ 1480       -    drawer are woven, 2026-11-23)
+ 1481       -
+ 1482       -  - Say that the name of a Noweb reference can't start or end with a space.
+ 1483       -    5973648f (doc: say that a Noweb reference can't start or end with a space,
+ 1484       -    2026-11-24)
+ 1485       -
+ 1486       -  - Say in the User Manual which citation styles and languages Lilac takes.
+ 1487       -    9c63b009 (doc: say which citation styles and languages Lilac takes,
+ 1488       -    2026-11-24)
+ 1489       -
+ 1490       -  - Say that subscripts and superscripts are woven as text. 324c243b (doc: say
+ 1491       -    that subscripts and superscripts are woven as text, 2026-11-24)
+        120 +  - Correct the places where the prose disagreed with the code or with other
+        121 +    prose, and describe more of what Lilac does and doesn't support in the
+        122 +    [[id:75bea01b-b487-4709-978b-2156f4233ebb][user manual]].
+ 1492   123  
+ 1493   124  Development:
+ 1494   125  
+ 1495       -  - Define ~archive_file~ in the ~Makefile~ before the ~lint~ rule uses it as a
+ 1496       -    prerequisite. The variable was still empty when Make read the rule, so the
+ 1497       -    prerequisite silently vanished. 17b3293d (build: define archive\_file before
+ 1498       -    rules that use it, 2026-11-14)
+        126 +  - Keep ~lilac --version~ up to date in Cabal builds. 75f51140 (build: keep
+        127 +    lilac --version up to date in Cabal builds, 2026-11-16)
+ 1499   128  
+ 1500       -  - List ~serve.org~ in the Git orderfile. It was the only implementation
+ 1501       -    document that sorted by the catch-all pattern. 2cf1e83c (build: list
+ 1502       -    serve.org in the Git orderfile, 2026-11-14)
+        129 +  - Fail CI on GHC warnings, verify the vendored downloads, and test every
+        130 +    subcommand of the CLI. 814d2394 (build: fail CI on GHC warnings,
+        131 +    2026-11-17) 86a34acc (build: verify the vendored downloads, 2026-11-16)
+        132 +    affeae1c (test: run the lilac binary in temporary projects, 2026-11-16)
+ 1503   133  
+ 1504       -  - Make ~tangle-loop.sh~ reset the tangled files when one of them is not
+ 1505       -    tracked by Git yet. ~git checkout~ refused the whole command because of the
+ 1506       -    unknown path, so no file was reset in exactly the case the reset is for (a
+ 1507       -    new module that doesn't compile). 8d5a18ee (build: reset untracked tangled
+ 1508       -    files in tangle-loop.sh, 2026-11-14)
+        134 +  - Build with nixos-26.11 and its default GHC, 9.12.5, and take ~citeproc~
+        135 +    from Nixpkgs again. ed2ea4ba (build: update Nixpkgs to nixos-26.11,
+        136 +    2026-12-04) a4a3023d (build: use GHC 9.12.5, the default in nixos-26.11,
+        137 +    2026-12-04) 653d7cfa (build: use citeproc from Nixpkgs again, 2026-12-04)
+ 1509   138  
+ 1510       -  - Weave again when the bibliography or the CSL style changes. After an edit
+ 1511       -    to ~bib.json~ alone, ~make weave~ had nothing to do.
+ 1512       -
+ 1513       -      - 2e710506 (build: rebuild the archive when its other inputs change,
+ 1514       -        2026-11-16)
+ 1515       -
+ 1516       -      - 93ac154a (archive: read nothing but the objects, 2026-11-23)
+ 1517       -
+ 1518       -  - Make ~make publish~ fail unless ~site~ is a Git repository of its own, and
+ 1519       -    unless ~site/js/lilac.js~ is the production build. Otherwise its ~git add
+ 1520       -    -A~, ~git commit~, and ~git push -f~ would act on Lilac's own repository.
+ 1521       -    24cc9512 (build: check the site directory before publishing, 2026-11-16)
+ 1522       -
+ 1523       -  - Make ~stamp-new-version.sh~ fail unless ~lilac.cabal~ has the version from
+ 1524       -    ~index.org~, which it only gets from ~make tangle~. a99f1e1e (build: check
+ 1525       -    the tangled version before stamping a release, 2026-11-16)
+ 1526       -
+ 1527       -  - Keep ~lilac --version~ up to date in Cabal builds. It kept naming the commit
+ 1528       -    at which ~bin/Main.hs~ was last compiled, often with a ~-dirty~ that no longer
+ 1529       -    held. Now the ~lilac~ wrapper and the ~Makefile~ write the output of ~git
+ 1530       -    describe~ to ~.lilac-git-version~, which Cabal and GHC both watch.
+ 1531       -
+ 1532       -      - c6807344 (build: make the version splice depend on HEAD, 2026-11-16)
+ 1533       -
+ 1534       -      - 61de532f (build: keep lilac --version up to date in Cabal builds,
+ 1535       -        2026-11-16)
+ 1536       -
+ 1537       -  - Fill in the package metadata and the dependency bounds that ~cabal check~
+ 1538       -    asks for, with the versions in the nixos-26.05 channel.
+ 1539       -
+ 1540       -      - 12855888 (build: fill in the package metadata that cabal check asks
+ 1541       -        for, 2026-11-16)
+ 1542       -
+ 1543       -      - d73759cf (build: bound the dependencies to the versions in
+ 1544       -        nixos-26.05, 2026-11-16)
+ 1545       -
+ 1546       -  - Build with the nixos-26.11 channel of Nixpkgs and its default GHC, a
+ 1547       -    prerelease of 9.12.5, instead of nixos-26.05 and GHC 9.10.3. Use the
+ 1548       -    ~citeproc~ in Nixpkgs again, instead of a newer one from GitHub.
+ 1549       -
+ 1550       -      - 38e89691 (build: update Nixpkgs to nixos-26.11, 2026-12-04)
+ 1551       -
+ 1552       -      - ba5f6362 (build: use GHC 9.12.5, the default in nixos-26.11,
+ 1553       -        2026-12-04)
+ 1554       -
+ 1555       -      - 439cc413 (build: use citeproc from Nixpkgs again, 2026-12-04)
+ 1556       -
+ 1557       -  - Test ~lilac serve~ and every subcommand of the CLI. The CLI tests run the
+ 1558       -    ~lilac~ binary in a temporary project made with ~lilac init~.
+ 1559       -
+ 1560       -      - 723e97dc (serve: test how request paths map to files, 2026-11-16)
+ 1561       -
+ 1562       -      - 77da4774 (test: run the lilac binary in temporary projects,
+ 1563       -        2026-11-16)
+ 1564       -
+ 1565       -  - Make ~make publish~ publish only the woven pages and their assets. It
+ 1566       -    published everything in ~site~, including the intermediate files of both
+ 1567       -    ClojureScript builds and the pages of documents that had been renamed or
+ 1568       -    deleted. c4ea6d56 (build: publish only the pages and their assets,
+ 1569       -    2026-11-17)
+ 1570       -
+ 1571       -  - Fail CI on GHC warnings. The library listed two dependencies that it didn't
+ 1572       -    use, and GHC warned about them on every build without anyone noticing.
+ 1573       -
+ 1574       -      - f97cede7 (build: drop the unused dependencies of the library,
+ 1575       -        2026-11-17)
+ 1576       -
+ 1577       -      - 8f97d04a (parse: avoid a monomorphism warning in a test, 2026-11-17)
+ 1578       -
+ 1579       -      - b655899c (build: fail CI on GHC warnings, 2026-11-17)
+ 1580       -
+ 1581       -  - Fix the warnings that fail the ~-Werror~ build of CI, which a build that
+ 1582       -    only compiles the changed modules again doesn't show.
+ 1583       -
+ 1584       -      - ed9aa488 (compile: remove an unused import of getProseContents,
+ 1585       -        2026-11-17)
+ 1586       -
+ 1587       -      - f4c01e3a (parse: fix the GHC warnings in Lilac.Parse, 2026-11-17)
+ 1588       -
+ 1589       -      - 1d18331f (parse: fix the GHC warnings in the tests of Lilac.Parse,
+ 1590       -        2026-11-17)
+ 1591       -
+ 1592       -      - 7f743596 (build: fix the warnings that fail the -Werror build of CI,
+ 1593       -        2026-11-24)
+ 1594       -
+ 1595       -      - 9166dd22 (parse: don't shadow the key in failIfUnsupportedKeyword,
+ 1596       -        2026-11-24)
+ 1597       -
+ 1598       -  - Make ~make lint~ weave first, so that it fails for a broken ~file:~ link or
+ 1599       -    citation, which ~lilac weave~ reports since 93ac154a. deae6ee4 (build: weave
+ 1600       -    before linting, 2026-11-23)
+        139 +  - Draft release notes only when preparing a release, from the commits since
+        140 +    the last one. 457269ca (build: draft release notes only when preparing a
+        141 +    release, 2026-12-18)
+ 1601   142  
+ 1602   143  ** v0.3.0.0
+ 1603   144  
