@@ -335,9 +335,11 @@ the page.
 
 [[f:readStableHtmlFile]] [[(f:liveReloadMiddleware-readStableHtmlFile)]] reads the file
 until it stabilizes (it was not modified while we read it, and it has a ~</html>~
-tag inside it), retrying every 200ms. This is needed because we cannot really predict exactly how the
-file will be saved by Lilac when it is overwritten (when woven), such as whether
-the file is truncated to 0 bytes first and then saved again. It gives up after
+tag inside it), retrying every 200ms. Lilac itself never shows us half of a page,
+because it replaces the whole file in one go (see
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]]). But ~lilac serve~ can serve any directory, and we can't
+predict how another program saves its files, such as whether it truncates a file
+to 0 bytes first and then writes it again. It gives up after
 20 attempts (4 seconds) and then serves whatever is on disk. So an HTML file
 without a closing ~</html>~ tag, such as a hand-written fragment, takes 4 seconds
 to load.

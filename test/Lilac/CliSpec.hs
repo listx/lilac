@@ -27,6 +27,7 @@ import Relude
     readFileBS,
     rightToMaybe,
     show,
+    sort,
     toString,
     unless,
     when,
@@ -43,10 +44,13 @@ import Relude
 import System.Directory
   ( createDirectory,
     createDirectoryIfMissing,
+    createFileLink,
     doesDirectoryExist,
     doesFileExist,
     executable,
     getPermissions,
+    listDirectory,
+    pathIsSymbolicLink,
     removeDirectoryRecursive,
     setOwnerExecutable,
     setOwnerWritable,
@@ -175,6 +179,14 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       doesFileExist (dir </> "foo.lobj") `shouldReturn` False
       doesFileExist (dir </> "bad.lobj") `shouldReturn` False
+    it "writes no object when it can't write one of them" $ \dir -> do
+      writeFooOrg dir helloBlock
+      writeFileText (dir </> "z.org") ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-00000000c0b0\n:END:\n"
+      createDirectory (dir </> "z.lobj")
+      (exitCode, output) <- runIn dir "lilac" ["compile", "foo.org", "z.org"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "could not write \"z.lobj\""
+      doesFileExist (dir </> "foo.lobj") `shouldReturn` False
     it "compiles a file that is given twice only once" $ \dir -> do
       writeFooOrg dir helloBlock
       runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
@@ -195,6 +207,10 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "could not write \"Lilac.toml/project.larc\""
       toString output `shouldNotContain` "HasCallStack"
+    it "can write the archive to standard output" $ \dir -> do
+      (exitCode, output) <- runIn dir "lilac" ["archive", "index.lobj", "--out-file", "/dev/stdout"]
+      exitCode `shouldBe` ExitSuccess
+      toString output `shouldContain` "\"objects\":"
     it "writes the archive to --out-file" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
@@ -303,6 +319,35 @@ spec = around withProject $ do
       runInOk dir "lilac" ["tangle", "project.larc"]
       makeReadOnly (dir </> "hello.txt")
       runInOk dir "lilac" ["tangle", "project.larc"]
+    it "writes no file when it can't write one of them" $ \dir -> do
+      let build text = do
+            writeFooOrg dir
+              $ "#+header: :tangle out/a.txt\n#+begin_src txt\n"
+              <> text
+              <> "\n#+end_src\n\n#+header: :tangle out/z.txt\n#+begin_src txt\n"
+              <> text
+              <> "\n#+end_src\n"
+            buildFoo dir
+      build "old"
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      makeReadOnly (dir </> "out" </> "z.txt")
+      build "new"
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "out/z.txt\": "
+      readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
+      (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "z.txt"] --
+    it "keeps the symbolic link and the mode of a file that it rewrites" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      writeFileText (dir </> "real.txt") "old\n"
+      permissions <- getPermissions (dir </> "real.txt")
+      setPermissions (dir </> "real.txt") $ setOwnerExecutable True permissions
+      createFileLink "real.txt" (dir </> "hello.txt")
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      pathIsSymbolicLink (dir </> "hello.txt") `shouldReturn` True
+      readFileBS (dir </> "real.txt") `shouldReturn` "hello\n"
+      isExecutable (dir </> "real.txt") `shouldReturn` True
     it "makes a file with a shebang executable" $ \dir -> do
       writeFooOrg dir
         $ helloBlock
