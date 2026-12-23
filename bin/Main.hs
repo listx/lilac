@@ -631,7 +631,7 @@ lilacCompile _globalOpts compileOpts = do
   results <-
     mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs --
   case [err | Left err <- results] of
-    [] -> LU.writeFilesRobustly [output | Right output <- results] --
+    [] -> LU.writeFilesRobustly =<< LU.changedFiles [output | Right output <- results] --
     errs -> die $ intercalate "\n" errs --
   where
     genObject inputPath = do
@@ -673,7 +673,7 @@ lilacArchive archiveOpts = do
         die
           $ "Found Noweb references that form cycles, between these blocks:\n"
           <> intercalate "\n\n" (map (showCycle archive) cycles) --
-      LU.writeFilesRobustly [(archiveOpts.outFile, toStrict $ encode archive)] --
+      LU.writeFilesRobustly =<< LU.changedFiles [(archiveOpts.outFile, toStrict $ encode archive)] --
   where
     showCycle :: Archive -> Tree LinkOid -> String
     showCycle archive = intercalate "\n" . map (showBlock archive) . toList

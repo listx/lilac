@@ -45,6 +45,7 @@ $(obj_files) &: $(org_files)
 
 $(archive_file): $(obj_files)
 	$(LILAC) archive $^ --out-file $@
+	touch $@
 
 tangle: $(archive_file)
 	$(LILAC) tangle $< --out-dir .
@@ -82,6 +83,10 @@ looks like an option to ~lilac~ and ~touch~. So if an Org file or an image has a
 name like that, ~make~ stops before it does anything else, and names the files in
 ~unsafe_files~. Lilac itself can handle these names, so it is only the ~Makefile~
 that needs them renamed.
+
+Lilac doesn't write an object or an archive again if it would stay the same. So the
+rules for them ~touch~ their files at the end. Otherwise these would stay older than
+the files that they are made from, and ~make~ would run the rules again every time.
 
 The archive depends only on the objects, because ~lilac archive~ reads nothing
 else. The ~weave~ and ~lint~ rules read ~Lilac.toml~, so they depend on ~tangle~,

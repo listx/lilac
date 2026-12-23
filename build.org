@@ -1176,7 +1176,15 @@ citation_files := bib.json csl-styles/ieee.csl # (ref:make:Build citation-files)
 
 $(archive_file): $(obj_files)
 	$(LILAC) archive $^ --out-file $@
+	touch $@ # (ref:make:Build archive-touch)
 #+end_src
+
+~lilac archive~ leaves the archive alone if it would stay the same, for example after
+a change to an Org file that is undone again. The archive would then stay older
+than the objects, and Make would run this rule every time. So we ~touch~ the archive
+at the end [[(make:Build archive-touch)]]. The ~touch~ of the object files above
+[[(touch obj_files)]] does the same for ~lilac compile~, which leaves an object alone
+in the same way.
 
 In order to create the ~lilac.larc~ archive file of the entire Lilac project, for
 example, do ~make lilac.larc~.

@@ -143,6 +143,11 @@ spec = around withProject $ do
       runInOk dir "make" ["tangle", "weave"]
       foo <- readFileBS (dir </> "site" </> "foo.html")
       (decodeUtf8 foo :: String) `shouldContain` "A Book"
+    it "has nothing left to build after an Org file is saved without a change" $ \dir -> do
+      indexOrg <- readFileBS (dir </> "index.org")
+      writeFileBS (dir </> "index.org") indexOrg
+      runInOk dir "make" ["tangle", "weave"]
+      runInOk dir "make" ["--question", "tangle", "weave"] --
     it "names the files whose names make can't handle" $ \dir -> do
       for_ ["a b.org", "-x.org", "it's.png"] $ \name -> writeFileText (dir </> name) "x" --
       (exitCode, output) <- runIn dir "make" ["tangle"]
@@ -187,6 +192,11 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "could not write \"z.lobj\""
       doesFileExist (dir </> "foo.lobj") `shouldReturn` False
+    it "leaves an object alone when it is the same" $ \dir -> do
+      writeFooOrg dir helloBlock
+      runInOk dir "lilac" ["compile", "foo.org"]
+      makeReadOnly (dir </> "foo.lobj")
+      runInOk dir "lilac" ["compile", "foo.org"]
     it "compiles a file that is given twice only once" $ \dir -> do
       writeFooOrg dir helloBlock
       runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
@@ -215,6 +225,11 @@ spec = around withProject $ do
       writeFooOrg dir helloBlock
       buildFoo dir
       doesFileExist (dir </> "project.larc") `shouldReturn` True
+    it "leaves the archive alone when it is the same" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      makeReadOnly (dir </> "project.larc")
+      buildFoo dir
     it "fails for a broken link" $ \dir -> do
       writeFooOrg dir "See [[nowhere]].\n"
       runInOk dir "lilac" ["compile", "index.org", "foo.org"]

@@ -22,6 +22,7 @@ import Relude
     const,
     either,
     filterM,
+    fmap,
     fromMaybe,
     mapM,
     mapM_,
@@ -39,6 +40,7 @@ import Relude
     (<$>),
     (<>),
     (=<<),
+    (==),
     (>>),
     (||),
   )
@@ -73,8 +75,10 @@ readBytesOrDie path = catch (P.IO.readFile' path) readHandler
 
 changedFiles :: [(OsPath, ByteString)] -> IO [(OsPath, ByteString)]
 changedFiles = filterM $ \(path, bytes) -> do
-  existing <- try @IOException $ P.IO.readFile' path
-  pure $ either (const True) (/= bytes) existing
+  isRegular <- try @IOException $ fmap isRegularFile . getFileStatus =<< P.decodeUtf path
+  if isRegular == Right True --
+    then either (const True) (/= bytes) <$> try @IOException (P.IO.readFile' path)
+    else pure True
 
 writeFilesRobustly :: [(OsPath, ByteString)] -> IO ()
 writeFilesRobustly files = do

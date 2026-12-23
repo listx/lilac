@@ -25,6 +25,7 @@ citation_files := bib.json csl-styles/ieee.csl #
 
 $(archive_file): $(obj_files)
 	$(LILAC) archive $^ --out-file $@
+	touch $@ #
 
 CABAL_FLAGS ?=
 

@@ -902,7 +902,8 @@ then write all of the objects [[(lilacCompile-writeFilesRobustly)]]. The binary
 runs with ~-N~ (see [[id:fd28007a-3f93-4393-979b-30b0d18416ff::GHC threaded flags][GHC threaded flags]]), so these threads run on all cores, and the
 whole run takes about as long as the largest document does on its own. We still
 parse all files before we write any object, so that an error in one of them
-leaves all objects as they were.
+leaves all objects as they were. We also leave an object alone if it would stay the
+same (see [[f:changedFiles]]), as [[f:tangle]] does for tangled files.
 
 Each thread has to do all of the work for its file itself. Haskell is lazy, so a
 thread that just returned the object would hand back an unevaluated expression
@@ -942,7 +943,7 @@ lilacCompile _globalOpts compileOpts = do
   results <-
     mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs -- (ref:lilacCompile-mapConcurrently)
   case [err | Left err <- results] of
-    [] -> LU.writeFilesRobustly [output | Right output <- results] -- (ref:lilacCompile-writeFilesRobustly)
+    [] -> LU.writeFilesRobustly =<< LU.changedFiles [output | Right output <- results] -- (ref:lilacCompile-writeFilesRobustly)
     errs -> die $ intercalate "\n" errs -- (ref:lilacCompile-all-errors)
   where
     genObject inputPath = do
@@ -1053,6 +1054,12 @@ extension is only a convention, which the default value follows. We don't
 enforce it, because if we changed the name behind the user's back, a Makefile
 rule would wait for a target that never appears.
 
+We leave the archive alone if it would stay the same
+[[(f:lilacArchive-writeFilesRobustly)]]. For ~make~, this means that the archive can
+stay older than an object. A Makefile rule for it has to ~touch~ the archive
+afterwards, or ~make~ would run ~lilac archive~ every time (see
+[[id:fd28007a-3f93-4393-979b-30b0d18416ff::(make:Build archive-touch)]]).
+
 We only read an object once, even if it is named twice
 [[(f:lilacArchive-ordNub)]], for the same reason as in [[f:lilacCompile]]. Otherwise it
 would be in the archive twice, and [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]] would fail with
@@ -1078,7 +1085,7 @@ lilacArchive archiveOpts = do
         die
           $ "Found Noweb references that form cycles, between these blocks:\n"
           <> intercalate "\n\n" (map (showCycle archive) cycles) -- (ref:f:lilacArchive-showCycle)
-      LU.writeFilesRobustly [(archiveOpts.outFile, toStrict $ encode archive)] -- (ref:f:lilacArchive-writeFilesRobustly)
+      LU.writeFilesRobustly =<< LU.changedFiles [(archiveOpts.outFile, toStrict $ encode archive)] -- (ref:f:lilacArchive-writeFilesRobustly)
   where
     showCycle :: Archive -> Tree LinkOid -> String
     showCycle archive = intercalate "\n" . map (showBlock archive) . toList
@@ -2681,6 +2688,7 @@ $(obj_files) &: $(org_files)
 
 $(archive_file): $(obj_files)
 	$(LILAC) archive $^ --out-file $@
+	touch $@
 
 tangle: $(archive_file)
 	$(LILAC) tangle $< --out-dir .
@@ -2718,6 +2726,10 @@ looks like an option to ~lilac~ and ~touch~. So if an Org file or an image has a
 name like that, ~make~ stops before it does anything else, and names the files in
 ~unsafe_files~. Lilac itself can handle these names, so it is only the ~Makefile~
 that needs them renamed.
+
+Lilac doesn't write an object or an archive again if it would stay the same. So the
+rules for them ~touch~ their files at the end. Otherwise these would stay older than
+the files that they are made from, and ~make~ would run the rules again every time.
 
 The archive depends only on the objects, because ~lilac archive~ reads nothing
 else. The ~weave~ and ~lint~ rules read ~Lilac.toml~, so they depend on ~tangle~,
@@ -3261,6 +3273,7 @@ import Relude
     const,
     either,
     filterM,
+    fmap,
     fromMaybe,
     mapM,
     mapM_,
@@ -3278,6 +3291,7 @@ import Relude
     (<$>),
     (<>),
     (=<<),
+    (==),
     (>>),
     (||),
   )
@@ -3353,14 +3367,19 @@ readBytesOrDie path = catch (P.IO.readFile' path) readHandler
 
 [[f:changedFiles]] takes the files that a subcommand is about to write, and only
 keeps those that differ from what is on disk. A file that isn't there yet, or that
-we can't read, counts as different.
+we can't read, counts as different. So does anything that isn't a regular file
+[[(f:changedFiles-special)]], such as the pipe behind ~lilac archive --out-file
+/dev/stdout~. It has no contents to compare, and if we tried to read it, we would
+wait forever for someone to write into it.
 
 #+name: f:changedFiles
 #+begin_src haskell
 changedFiles :: [(OsPath, ByteString)] -> IO [(OsPath, ByteString)]
 changedFiles = filterM $ \(path, bytes) -> do
-  existing <- try @IOException $ P.IO.readFile' path
-  pure $ either (const True) (/= bytes) existing
+  isRegular <- try @IOException $ fmap isRegularFile . getFileStatus =<< P.decodeUtf path
+  if isRegular == Right True -- (ref:f:changedFiles-special)
+    then either (const True) (/= bytes) <$> try @IOException (P.IO.readFile' path)
+    else pure True
 #+end_src
 
 [[f:writeFilesRobustly]] writes all of the output of a subcommand, or none of it.
@@ -3725,6 +3744,11 @@ with the rest of the same edit. Here a citation needs the new ~citationStyle~ an
 files. So the new ones would never be tangled, and every later ~make~ would fail
 in the same way (see [[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside the documents]]).
 
+If an Org file is saved without a change, its object and the archive stay the same,
+so Lilac doesn't write them again. ~make~ must still see that it is done, instead of
+building them again every time [[(t:cli-init-up-to-date)]]. ~make --question~ only
+succeeds if there is nothing left to do.
+
 A file name that ~make~ can't handle makes it stop before anything else, and name
 the file [[(t:cli-init-unsafe-names)]].
 
@@ -3797,6 +3821,11 @@ describe "lilac init" $ do
     runInOk dir "make" ["tangle", "weave"]
     foo <- readFileBS (dir </> "site" </> "foo.html")
     (decodeUtf8 foo :: String) `shouldContain` "A Book"
+  it "has nothing left to build after an Org file is saved without a change" $ \dir -> do
+    indexOrg <- readFileBS (dir </> "index.org")
+    writeFileBS (dir </> "index.org") indexOrg
+    runInOk dir "make" ["tangle", "weave"]
+    runInOk dir "make" ["--question", "tangle", "weave"] -- (ref:t:cli-init-up-to-date)
   it "names the files whose names make can't handle" $ \dir -> do
     for_ ["a b.org", "-x.org", "it's.png"] $ \name -> writeFileText (dir </> name) "x" -- (ref:t:cli-init-unsafe-names)
     (exitCode, output) <- runIn dir "make" ["tangle"]
@@ -3846,6 +3875,11 @@ describe "lilac compile" $ do
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "could not write \"z.lobj\""
     doesFileExist (dir </> "foo.lobj") `shouldReturn` False
+  it "leaves an object alone when it is the same" $ \dir -> do
+    writeFooOrg dir helloBlock
+    runInOk dir "lilac" ["compile", "foo.org"]
+    makeReadOnly (dir </> "foo.lobj")
+    runInOk dir "lilac" ["compile", "foo.org"]
   it "compiles a file that is given twice only once" $ \dir -> do
     writeFooOrg dir helloBlock
     runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
@@ -3882,6 +3916,11 @@ describe "lilac archive" $ do
     writeFooOrg dir helloBlock
     buildFoo dir
     doesFileExist (dir </> "project.larc") `shouldReturn` True
+  it "leaves the archive alone when it is the same" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    makeReadOnly (dir </> "project.larc")
+    buildFoo dir
   it "fails for a broken link" $ \dir -> do
     writeFooOrg dir "See [[nowhere]].\n"
     runInOk dir "lilac" ["compile", "index.org", "foo.org"]
