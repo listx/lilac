@@ -8,7 +8,7 @@ import Control.Concurrent.STM
     newTVarIO,
   )
 import Control.Exception (SomeException, catch, evaluate, finally, throwIO, try)
-import Data.Aeson (FromJSON, ToJSON, Value, eitherDecodeStrictText, encode)
+import Data.Aeson (FromJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict qualified as M
@@ -630,7 +630,7 @@ lilacCompile _globalOpts compileOpts = do
   results <-
     mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs --
   case [err | Left err <- results] of
-    [] -> mapConcurrently_ writeObjToPath [objAndPath | Right objAndPath <- results]
+    [] -> mapConcurrently_ (uncurry LU.writeBytesRobustly) [output | Right output <- results] --
     errs -> die $ intercalate "\n" errs --
   where
     genObject inputPath = do
@@ -646,19 +646,20 @@ lilacCompile _globalOpts compileOpts = do
               (runStateT LP.orgDocParser defaultOrgParserState) --
               sourceName --
               (LP.normalizeInput input) --
-      pure
-        $ case ( whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input, --
-                 whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input
-               ) of
-          (Just kind, _) -> Left $ wrongKind kind
-          (_, Just kind) -> Left $ wrongKind kind
-          _ -> case parseResult of
-            Left errBundle -> Left $ MP.errorBundlePretty errBundle
-            Right (orgDoc, _) -> Right (LC.mkObject orgDoc, inputPath) --
-    writeObjToPath :: (ToJSON a) => (a, OsPath) -> IO ()
-    writeObjToPath (obj, inputPath) = do
-      let outPath = P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj"
-      LU.writeBytesRobustly outPath . toStrict $ encode obj --
+      case ( whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input, --
+             whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input
+           ) of
+        (Just kind, _) -> pure . Left $ wrongKind kind
+        (_, Just kind) -> pure . Left $ wrongKind kind
+        _ -> case parseResult of
+          Left errBundle -> pure . Left $ MP.errorBundlePretty errBundle
+          Right (orgDoc, _) -> do
+            json <-
+              evaluate --
+                . toStrict
+                . encode
+                $ LC.mkObject orgDoc --
+            pure $ Right (P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj", json)
 
 lilacArchive :: ArchiveOpts -> IO ()
 lilacArchive archiveOpts = do

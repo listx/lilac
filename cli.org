@@ -28,7 +28,7 @@ import Control.Concurrent.STM
     newTVarIO,
   )
 import Control.Exception (SomeException, catch, evaluate, finally, throwIO, try)
-import Data.Aeson (FromJSON, ToJSON, Value, eitherDecodeStrictText, encode)
+import Data.Aeson (FromJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict qualified as M
@@ -900,7 +900,15 @@ then write the objects at once too [[(lilacCompile-mapConcurrently)]]. The binar
 runs with ~-N~ (see [[id:fd28007a-3f93-4393-979b-30b0d18416ff::GHC threaded flags][GHC threaded flags]]), so these threads run on all cores, and the
 whole run takes about as long as the largest document does on its own. We still
 parse all files before we write any object, so that an error in one of them
-leaves all objects as they were. The text of the
+leaves all objects as they were.
+
+Each thread has to do all of the work for its file itself. Haskell is lazy, so a
+thread that just returned the object would hand back an unevaluated expression
+for it. The main thread would then parse one file after another, when it looks
+for errors. So each thread turns its object into the JSON that we write, and
+evaluates that [[(lilacCompile-evaluate)]]. The JSON is a strict ~ByteString~, so
+evaluating it evaluates all of it, which includes parsing the file.
+[[f:weavePage]] does the same for the HTML of a page. The text of the
 Org file goes through [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:normalizeInput][f:normalizeInput]] first [[(lilacCompile-normalizeInput)]], as it
 does in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:parseOrgDoc][f:parseOrgDoc]].
 
@@ -933,7 +941,7 @@ lilacCompile _globalOpts compileOpts = do
   results <-
     mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs -- (ref:lilacCompile-mapConcurrently)
   case [err | Left err <- results] of
-    [] -> mapConcurrently_ writeObjToPath [objAndPath | Right objAndPath <- results]
+    [] -> mapConcurrently_ (uncurry LU.writeBytesRobustly) [output | Right output <- results] -- (ref:lilacCompile-writeBytesRobustly)
     errs -> die $ intercalate "\n" errs -- (ref:lilacCompile-all-errors)
   where
     genObject inputPath = do
@@ -949,19 +957,20 @@ lilacCompile _globalOpts compileOpts = do
               (runStateT LP.orgDocParser defaultOrgParserState) -- (ref:run-orgDocParser)
               sourceName -- (ref:lilacCompile-sourceName)
               (LP.normalizeInput input) -- (ref:lilacCompile-normalizeInput)
-      pure
-        $ case ( whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input, -- (ref:lilacCompile-wrong-kind)
-                 whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input
-               ) of
-          (Just kind, _) -> Left $ wrongKind kind
-          (_, Just kind) -> Left $ wrongKind kind
-          _ -> case parseResult of
-            Left errBundle -> Left $ MP.errorBundlePretty errBundle
-            Right (orgDoc, _) -> Right (LC.mkObject orgDoc, inputPath) -- (ref:run-mkObject)
-    writeObjToPath :: (ToJSON a) => (a, OsPath) -> IO ()
-    writeObjToPath (obj, inputPath) = do
-      let outPath = P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj"
-      LU.writeBytesRobustly outPath . toStrict $ encode obj -- (ref:lilacCompile-writeBytesRobustly)
+      case ( whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input, -- (ref:lilacCompile-wrong-kind)
+             whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input
+           ) of
+        (Just kind, _) -> pure . Left $ wrongKind kind
+        (_, Just kind) -> pure . Left $ wrongKind kind
+        _ -> case parseResult of
+          Left errBundle -> pure . Left $ MP.errorBundlePretty errBundle
+          Right (orgDoc, _) -> do
+            json <-
+              evaluate -- (ref:lilacCompile-evaluate)
+                . toStrict
+                . encode
+                $ LC.mkObject orgDoc -- (ref:run-mkObject)
+            pure $ Right (P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj", json)
 #+end_src
 
 * Archiving
