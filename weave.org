@@ -527,6 +527,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:weaveCollectedGlossaryTerm>>
 <<f:pointPageAnchorsTo>>
 <<f:weaveRemainingGlossaryDefinition>>
+<<f:closeOpenLists>>
 <<f:getRootRelativeOrgDocCellLink>>
 <<f:getRootRelativeOrgDocLink>>
 <<f:toNormalizedText>>
@@ -6614,6 +6615,66 @@ weaveRemainingGlossaryDefinition (lciStart, lciEnd) cells = do
       selected = take (end - start + 1) $ drop start cells
       remaining = drop 1 $ zip (map LCI [start .. end]) selected
   forM_ remaining weaveCell
+  forM_ (closeOpenLists selected) weaveListMarker -- (ref:f:weaveRemainingGlossaryDefinition-close)
+#+end_src
+
+A definition can hold lists of its own. If it ends with one, the markers that
+close that list are not among the cells of the definition. That's because the
+parser puts all of the markers between two list items into a single cell. The
+cell that closes the nested list also ends the glossary term, and maybe the whole
+glossary, so [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:markEndOfActiveGlossaryTerm][f:markEndOfActiveGlossaryTerm]] ends the definition just before it.
+If we did nothing about this, the ~<ul>~ and ~<li>~ of the nested list would stay
+open in the collection, and every term after it would end up inside that list.
+So we close the lists ourselves
+[[(f:weaveRemainingGlossaryDefinition-close)]], with [[f:closeOpenLists]].
+
+#+name: f:closeOpenLists
+#+begin_src haskell
+closeOpenLists :: [Cell] -> [ListMarker]
+closeOpenLists cells =
+  foldl' update [] [marker | CListItem markers <- cells, marker <- markers]
+  where
+    update :: [ListMarker] -> ListMarker -> [ListMarker]
+    update open = \case
+      LOrderedStart -> LOrderedEnd : open
+      LUnorderedStart -> LUnorderedEnd : open
+      LItemStart -> LItemEnd : open
+      LGlossaryGroupStart -> LGlossaryGroupEnd : open
+      LGlossaryItemStart -> LGlossaryItemEnd : open
+      _ -> drop 1 open -- (ref:f:closeOpenLists-end)
+#+end_src
+
+[[f:closeOpenLists]] goes through the markers in order, and keeps a stack of the end
+markers that are still missing, with the innermost one first. Every other
+marker ends the innermost list or item, so it takes one off the stack
+[[(f:closeOpenLists-end)]]. What is left are the markers that we have to add.
+
+[[t:0300-weave-glossary-nested-lists]] checks a definition that ends with two
+nested lists, followed by another term. In the collection, every tag of the first
+term is closed before the second term starts.
+
+#+name: ti:0300-weave-glossary-nested-lists
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-glossary-nested-lists
+#+begin_src org
+  - one :: First.
+
+      - x
+
+          1) y
+
+  - two :: Second.
+
+,#+print_glossary: local
+#+end_src
+
+#+name: t:0300-weave-glossary-nested-lists
+#+begin_src haskell
+weaveExpect
+  "0300-weave-glossary-nested-lists"
+  [ "<dl class=\"global-glossary\">",
+    "<dt>one</dt>",
+    "y</span></p></li></ol></li></ul></dd></div><div class=\"glossary-term\"><dt>two</dt>"
+  ]
 #+end_src
 
 ** CSS
@@ -9799,6 +9860,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-named-cells-order>>
 <<t:0300-weave-glossary-equations>>
 <<t:0300-weave-glossary-term-markup>>
+<<t:0300-weave-glossary-nested-lists>>
 <<t:0300-weave-footnotes-in-names>>
 <<t:0300-weave-toc-ids>>
 <<t:0300-weave-heading-links>>

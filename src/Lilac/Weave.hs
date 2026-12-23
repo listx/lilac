@@ -2062,6 +2062,20 @@ weaveRemainingGlossaryDefinition (lciStart, lciEnd) cells = do
       selected = take (end - start + 1) $ drop start cells
       remaining = drop 1 $ zip (map LCI [start .. end]) selected
   forM_ remaining weaveCell
+  forM_ (closeOpenLists selected) weaveListMarker --
+
+closeOpenLists :: [Cell] -> [ListMarker]
+closeOpenLists cells =
+  foldl' update [] [marker | CListItem markers <- cells, marker <- markers]
+  where
+    update :: [ListMarker] -> ListMarker -> [ListMarker]
+    update open = \case
+      LOrderedStart -> LOrderedEnd : open
+      LUnorderedStart -> LUnorderedEnd : open
+      LItemStart -> LItemEnd : open
+      LGlossaryGroupStart -> LGlossaryGroupEnd : open
+      LGlossaryItemStart -> LGlossaryItemEnd : open
+      _ -> drop 1 open --
 
 getRootRelativeOrgDocCellLink ::
   WeaveConf ->
