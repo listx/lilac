@@ -243,5 +243,5 @@ in
       logo
     '';
   }; # (ref:devShell drv)
-  lilac = ourHaskell.lilac; # (ref:lilac drv)
+  lilac = hlib.justStaticExecutables ourHaskell.lilac; # (ref:lilac drv)
 }

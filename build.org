@@ -566,7 +566,7 @@ We expose it now as just ~lilac~.
 
 #+name: nix:Lilac derivation
 #+begin_src nix
-lilac = ourHaskell.lilac;
+lilac = hlib.justStaticExecutables ourHaskell.lilac;
 #+end_src
 
 So this means any Nix expression that imports [[nix/packages.nix]] will be able to
@@ -575,6 +575,18 @@ where we decide to name the attribute set from the evaluation of
 [[nix/packages.nix]] as ~lilacPkgs~ (so it would be ~lilacPkgs.lilac~). And
 consequently, [[nix/release.nix]] references ~lilacPkgs.lilac~ so that only this
 particular package gets built if we choose to feed this file into ~nix-build~.
+
+The people who install Lilac only want to run the ~lilac~ binary. However, Nix
+packages up our Haskell libraries too, and those libraries refer to GHC and to
+all of the Haskell packages that we depend on. Anyone who installs Lilac would
+then have to download several gigabytes that the binary never uses. The
+~justStaticExecutables~ function from Nixpkgs avoids this, because it links the
+Haskell libraries into the binary and leaves everything else out of the package.
+
+We only call it here, and not in [[nix:Haskell overlays]], because [[nix:ghc]] reads
+the list of our Haskell dependencies from ~ourHaskell.lilac~. This way, the
+development shell doesn't depend on how we slim down the package that we
+release.
 
 You can inspect the ~lilacPkgs.lilac~ derivation by running =nix repl= from the
 project root, then typing into the REPL the following example:
