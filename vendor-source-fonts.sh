@@ -27,8 +27,11 @@ download()
 	check_sha256 "$(basename "${1}")" "${2}"
 }
 
-mkdir -p vendor/source-fonts
-pushd vendor/source-fonts
+partial="${PWD}/vendor/source-fonts.partial" #
+trap 'rm -rf -- "${partial}"' EXIT
+rm -rf -- "${partial}"
+mkdir -p "${partial}"
+pushd "${partial}"
 
 download "${url_sans}/WOFF2/VF/SourceSans3VF-Italic.otf.woff2" \
 	2cac627e742dec5b6fa73a0ad243a97e189c362ea11ae85c22b2e52b214d00a3
@@ -94,3 +97,7 @@ cat <<EOF >source-fonts.css
     src: url('SourceSerif4Variable-Italic.otf.woff2') format('woff2');
 }
 EOF
+
+popd
+rm -rf vendor/source-fonts
+mv "${partial}" vendor/source-fonts #
