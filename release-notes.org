@@ -5,6 +5,71 @@
 
 * Versions
 
+** v0.5.0.0
+
+Changes:
+
+  - Leave the Haskell libraries, GHC, and its docs out of the Nix package of
+    Lilac, and only ship the ~lilac~ binary. This shrinks what an installation
+    pulls in from 5.4 GiB to 96.8 MiB. Anything that used the Haskell libraries
+    from that package will break. a8a4cc90 (build: drop GHC from the release
+    package, 2026-12-23)
+
+  - Make ~lilac serve~ refuse files that a symbolic link leads to outside of the
+    served directory. It answers with a 404 for them. Links that stay inside
+    still work, and so does serving a directory that is itself a link. If your
+    site relies on a link that leads outside, copy those files into the site
+    instead. 58d64145 (serve: refuse files that a link leads to outside,
+    2026-12-23)
+
+  - Make ~lilac compile~ and ~lilac archive~ leave their output alone if it would
+    stay the same, as ~lilac tangle~ and ~lilac weave~ do. If your project has a
+    ~Makefile~ from an earlier ~lilac init~, add ~touch $@~ to the end of its rule
+    for the archive. Without it, ~make~ can run ~lilac archive~ and ~lilac tangle~
+    more often than it needs to, but nothing breaks. 4395c6f8 (compile, archive:
+    leave the output alone when it is the same, 2026-12-23)
+
+Improvements:
+
+  - Write all of the output of a subcommand, or none of it. If a write failed,
+    such as on a full disk, the files before it stayed written, and the failed
+    one was cut off in the middle. Lilac writes every file under a temporary
+    name first, and only renames them once every write has worked. This needs
+    room for the old and the new files at the same time, and other hard links to
+    a file keep the old contents. 96a94642 (write all of the output of a
+    subcommand, or none of it, 2026-12-23)
+
+  - Make ~lilac compile~ really parse documents in parallel. It started a thread
+    for each document, but then parsed them one after another. For Lilac's own
+    documents on 12 cores, it went from 17.7 to 7.6 seconds. d29d8dc2 (compile:
+    parse the documents in parallel, 2026-12-23)
+
+  - Make the "Used by" list of a block link to every place where a parent names
+    the block, as in ~x (1, 2)~ for a parent ~x~ that names it twice. It only
+    linked to the first one. bc9a53f8 (weave: make "Used by" link to every link
+    to the block, 2026-12-23)
+
+Documentation:
+
+  - Add the [[id:caccf55f-6ce3-48fe-9060-2c5e27a6f775][Living Docs]], which describe how the pieces of Lilac fit together, and
+    what Lilac promises to its users. 8743efc6 (living: add the index and the
+    overview, 2026-12-19)
+
+Development:
+
+  - Test that a failed subcommand writes nothing, that unchanged files stay as
+    they are, and that ~lilac serve~ only listens on the loopback address by
+    default. 527b6fe4 (test: check that a failed subcommand writes nothing,
+    2026-12-23) 23354e5c (test: check that unchanged files stay as they are,
+    2026-12-23) 0edff92d (test: check the default host of "lilac serve",
+    2026-12-23)
+
+  - Decide against failing for citations without a CSL style in ~lilac compile~,
+    so ~lilac weave~ still makes this check. ~lilac compile~ would have to read
+    ~Lilac.toml~, which can itself be tangled, so a stale one could keep the build
+    from ever tangling the new one. 2018dea9 (plan: decide against checking CSL
+    styles in "lilac compile", 2026-12-23)
+
 ** v0.4.0.0
 
 This release comes mostly from a long series of audits of the code, the prose,
