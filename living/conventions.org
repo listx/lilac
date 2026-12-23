@@ -3,7 +3,7 @@
 :END:
 #+title: Conventions
 
-Freshness: bf5a19962659c3bfffc9c390aaa2c58f17c7b943 (2026-12-21)
+Freshness: 2c859f6d1ec5eae5d75246546b685a7a39de4106 (2026-12-23)
 
 * Literate programming
 
@@ -69,12 +69,15 @@ Freshness: bf5a19962659c3bfffc9c390aaa2c58f17c7b943 (2026-12-21)
     before it writes any file, so that a failure leaves the files as they were.
     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]] is the example to copy: it expands every root block,
     then checks every output path with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForOutputPathsInTheWay][f:dieForOutputPathsInTheWay]],
-    and only then writes.
+    and only then writes. Write all of the files with one call of
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]], because it changes none of them if one
+    of the writes fails.
 
   - Write only what changed: Compare the new contents with the file on disk,
-    and leave the file alone if they're the same, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] does.
-    Otherwise the file's modification time changes, and ~make~ and ~lilac serve~
-    take it as changed.
+    and leave the file alone if they're the same. Otherwise the file's
+    modification time changes, and ~make~ and ~lilac serve~ take it as changed.
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:changedFiles][f:changedFiles]] makes this comparison, and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] is
+    an example of its use.
 
   - Error messages: Fail with ~die~ and a message that names the file, says
     what is wrong, and says what to do about it, as
@@ -87,8 +90,7 @@ Freshness: bf5a19962659c3bfffc9c390aaa2c58f17c7b943 (2026-12-21)
     independent of the others, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] does. Force the
     result inside the thread with ~evaluate~, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]] does,
     because Haskell is lazy, and the work would otherwise happen later, in the
-    main thread. Don't copy [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] for this, because it
-    doesn't force its results.
+    main thread.
 
   - Command-line options: Each subcommand has a record of options and an
     ~OptionHandler~ for it ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:OptionHandler][data:OptionHandler]]), built with
@@ -118,7 +120,11 @@ Freshness: bf5a19962659c3bfffc9c390aaa2c58f17c7b943 (2026-12-21)
   - Tests of the CLI: Run the real ~lilac~ binary in a temporary directory,
     and check its exit code, its output, and the files that it leaves behind.
     The helpers are [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:runIn][f:runIn]], [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFooOrg][f:writeFooOrg]], and
-    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:buildFoo][f:buildFoo]]. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] is an example to copy.
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:buildFoo][f:buildFoo]]. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] is an example to copy. To
+    check that a subcommand leaves a file alone, make the file read-only with
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeReadOnly][f:makeReadOnly]], and run the subcommand again. To test ~lilac
+    serve~, start it with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:withServer][f:withServer]], which finds a free port, and
+    send it requests with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:httpGet][f:httpGet]].
 
 * Other languages
 
