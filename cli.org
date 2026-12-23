@@ -3448,28 +3448,40 @@ way they never see each other's files.
 #+begin_src haskell
 module Lilac.CliSpec (spec) where
 
+import Control.Concurrent (threadDelay)
+import Control.Exception (IOException, bracket, try)
 import Data.Text qualified as T
+import Network.Socket qualified as N
+import Network.Socket.ByteString qualified as N
 import Relude
   ( Bool (False, True),
     ByteString,
     FilePath,
     IO,
+    Int,
+    Maybe (Nothing),
     String,
     Text,
+    Word8,
     appendFileText,
     decodeUtf8,
     filterM,
     fmap,
     for_,
+    fromMaybe,
+    isNothing,
     not,
     pure,
     readFileBS,
+    rightToMaybe,
     show,
     toString,
     unless,
+    when,
     writeFileBS,
     writeFileText,
     ($),
+    (-),
     (.),
     (<$>),
     (<>),
@@ -3491,7 +3503,15 @@ import System.Directory
 import System.Exit (ExitCode (ExitFailure, ExitSuccess))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Process.Typed (proc, readProcess, setWorkingDir)
+import System.Process.Typed
+  ( nullStream,
+    proc,
+    readProcess,
+    setStderr,
+    setStdout,
+    setWorkingDir,
+    withProcessTerm,
+  )
 import Test.Hspec
   ( Spec,
     around,
@@ -3522,6 +3542,8 @@ spec = around withProject $ do
 <<f:buildFoo>>
 <<f:isExecutable>>
 <<f:makeReadOnly>>
+<<f:withServer>>
+<<f:httpGet>>
 #+end_src
 
 ** Helpers
@@ -4179,11 +4201,74 @@ describe "lilac lint" $ do
 
 ** ~lilac serve~
 
-A test that starts the server would have to find a free port, wait for the
-server to come up, and stop it again. Instead we only check that ~lilac serve~
-fails right away for bad arguments, before it starts listening (see
-[[(f:lilacServe-isDir)]] and [[f:serveOptsHandler]]). The [[id:e2e4e12d-8a06-4647-81f0-d24a59af80e4][tests of ~Lilac.Serve~]]
-cover how the server finds the files to send.
+Most of these tests check that ~lilac serve~ fails right away for bad arguments,
+before it starts listening (see [[(f:lilacServe-isDir)]] and
+[[f:serveOptsHandler]]). The others start the server with [[f:withServer]], and send
+it requests with [[f:httpGet]]. The [[id:e2e4e12d-8a06-4647-81f0-d24a59af80e4][tests of ~Lilac.Serve~]] cover how the server
+finds the files to send.
+
+[[f:withServer]] runs a test with a server for the given directory. The server
+needs a port of its own, because the tests run in parallel. So we let the system
+pick a free one [[(f:withServer-port)]], by binding a socket to port 0. We close that
+socket again before the server starts, and then wait until the server answers
+[[(f:withServer-wait)]]. It stops when the test is over, whether the test passes or
+not.
+
+#+name: f:withServer
+#+begin_src haskell
+withServer :: FilePath -> FilePath -> (N.PortNumber -> IO ()) -> IO ()
+withServer dir served test = do
+  port <- bracket newSocket N.close $ \sock -> do
+    N.bind sock . N.SockAddrInet 0 $ N.tupleToHostAddress (127, 0, 0, 1) -- (ref:f:withServer-port)
+    N.socketPort sock
+  let server =
+        setWorkingDir dir
+          . setStdout nullStream
+          . setStderr nullStream
+          $ proc "lilac" ["serve", served, "--port", show port]
+      waitUntilUp :: Int -> IO ()
+      waitUntilUp 0 = expectationFailure "lilac serve did not start"
+      waitUntilUp n = do
+        response <- httpGet (127, 0, 0, 1) port "/"
+        when (isNothing response) $ do
+          threadDelay 50_000
+          waitUntilUp (n - 1)
+  withProcessTerm server $ \_ -> do
+    waitUntilUp 200 -- (ref:f:withServer-wait)
+    test port
+  where
+    newSocket = N.socket N.AF_INET N.Stream N.defaultProtocol
+#+end_src
+
+[[f:httpGet]] asks for a path, and returns the whole response, headers included. It
+returns ~Nothing~ if there is no server at the address. An HTTP/1.0 request is two
+lines, and the server closes the connection after its response. So a plain socket
+is enough, and we don't need an HTTP client.
+
+#+name: f:httpGet
+#+begin_src haskell
+httpGet :: (Word8, Word8, Word8, Word8) -> N.PortNumber -> ByteString -> IO (Maybe ByteString)
+httpGet address port path = do
+  result <-
+    try @IOException
+      . bracket (N.socket N.AF_INET N.Stream N.defaultProtocol) N.close
+      $ \sock -> do
+        N.connect sock . N.SockAddrInet port $ N.tupleToHostAddress address
+        N.sendAll sock $ "GET " <> path <> " HTTP/1.0\r\n\r\n"
+        receiveAll sock
+  pure $ rightToMaybe result
+  where
+    receiveAll sock = do
+      chunk <- N.recv sock 65536
+      if chunk == ""
+        then pure ""
+        else (chunk <>) <$> receiveAll sock
+#+end_src
+
+To check that the server listens only on ~127.0.0.1~ by default, we also try to
+reach it at ~127.0.0.2~ [[(t:cli-serve-other-address)]]. On Linux, all addresses that
+start with ~127~ belong to the machine itself. So a server that listened on every
+address would answer there too.
 
 #+name: t:cli-serve
 #+begin_src haskell
@@ -4205,6 +4290,11 @@ describe "lilac serve" $ do
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "lilac serve: cannot serve at nosuchhost.invalid:8080: "
     toString output `shouldNotContain` "backtrace"
+  it "listens only on the loopback address by default" $ \dir -> do
+    withServer dir "site" $ \port -> do
+      response <- httpGet (127, 0, 0, 1) port "/index.html"
+      toString (decodeUtf8 @Text $ fromMaybe "" response) `shouldContain` "200 OK"
+      httpGet (127, 0, 0, 2) port "/index.html" `shouldReturn` Nothing -- (ref:t:cli-serve-other-address)
 #+end_src
 
 * Footnotes

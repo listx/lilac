@@ -1,27 +1,39 @@
 module Lilac.CliSpec (spec) where
 
+import Control.Concurrent (threadDelay)
+import Control.Exception (IOException, bracket, try)
 import Data.Text qualified as T
+import Network.Socket qualified as N
+import Network.Socket.ByteString qualified as N
 import Relude
   ( Bool (False, True),
     ByteString,
     FilePath,
     IO,
+    Int,
+    Maybe (Nothing),
     String,
     Text,
+    Word8,
     appendFileText,
     decodeUtf8,
     filterM,
     fmap,
     for_,
+    fromMaybe,
+    isNothing,
     not,
     pure,
     readFileBS,
+    rightToMaybe,
     show,
     toString,
     unless,
+    when,
     writeFileBS,
     writeFileText,
     ($),
+    (-),
     (.),
     (<$>),
     (<>),
@@ -43,7 +55,15 @@ import System.Directory
 import System.Exit (ExitCode (ExitFailure, ExitSuccess))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Process.Typed (proc, readProcess, setWorkingDir)
+import System.Process.Typed
+  ( nullStream,
+    proc,
+    readProcess,
+    setStderr,
+    setStdout,
+    setWorkingDir,
+    withProcessTerm,
+  )
 import Test.Hspec
   ( Spec,
     around,
@@ -545,6 +565,11 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "lilac serve: cannot serve at nosuchhost.invalid:8080: "
       toString output `shouldNotContain` "backtrace"
+    it "listens only on the loopback address by default" $ \dir -> do
+      withServer dir "site" $ \port -> do
+        response <- httpGet (127, 0, 0, 1) port "/index.html"
+        toString (decodeUtf8 @Text $ fromMaybe "" response) `shouldContain` "200 OK"
+        httpGet (127, 0, 0, 2) port "/index.html" `shouldReturn` Nothing --
 
 withProject :: (FilePath -> IO ()) -> IO ()
 withProject test =
@@ -591,3 +616,43 @@ makeReadOnly :: FilePath -> IO ()
 makeReadOnly path = do
   permissions <- getPermissions path
   setPermissions path $ setOwnerWritable False permissions
+
+withServer :: FilePath -> FilePath -> (N.PortNumber -> IO ()) -> IO ()
+withServer dir served test = do
+  port <- bracket newSocket N.close $ \sock -> do
+    N.bind sock . N.SockAddrInet 0 $ N.tupleToHostAddress (127, 0, 0, 1) --
+    N.socketPort sock
+  let server =
+        setWorkingDir dir
+          . setStdout nullStream
+          . setStderr nullStream
+          $ proc "lilac" ["serve", served, "--port", show port]
+      waitUntilUp :: Int -> IO ()
+      waitUntilUp 0 = expectationFailure "lilac serve did not start"
+      waitUntilUp n = do
+        response <- httpGet (127, 0, 0, 1) port "/"
+        when (isNothing response) $ do
+          threadDelay 50_000
+          waitUntilUp (n - 1)
+  withProcessTerm server $ \_ -> do
+    waitUntilUp 200 --
+    test port
+  where
+    newSocket = N.socket N.AF_INET N.Stream N.defaultProtocol
+
+httpGet :: (Word8, Word8, Word8, Word8) -> N.PortNumber -> ByteString -> IO (Maybe ByteString)
+httpGet address port path = do
+  result <-
+    try @IOException
+      . bracket (N.socket N.AF_INET N.Stream N.defaultProtocol) N.close
+      $ \sock -> do
+        N.connect sock . N.SockAddrInet port $ N.tupleToHostAddress address
+        N.sendAll sock $ "GET " <> path <> " HTTP/1.0\r\n\r\n"
+        receiveAll sock
+  pure $ rightToMaybe result
+  where
+    receiveAll sock = do
+      chunk <- N.recv sock 65536
+      if chunk == ""
+        then pure ""
+        else (chunk <>) <$> receiveAll sock
