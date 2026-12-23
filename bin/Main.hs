@@ -19,6 +19,7 @@ import Data.Text.IO qualified as T
 import Data.Tree (Tree)
 import Data.UUID (UUID)
 import Data.UUID.V4 (nextRandom)
+import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding)
 import GHC.IO.Exception (IOException (ioe_description))
 import Lilac.Compile qualified as LC
 import Lilac.Parse qualified as LP
@@ -204,6 +205,7 @@ import Relude
     show,
     sort,
     stderr,
+    stdin,
     stdout,
     take,
     takeMVar,
@@ -235,6 +237,7 @@ import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
 import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
+import System.IO (hSetEncoding, mkTextEncoding, utf8)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
@@ -545,6 +548,7 @@ boldWhite =
 
 main :: IO ()
 main = do
+  useUtf8 --
   opts <- customExecParser (prefs $ showHelpOnEmpty <> subparserInline) mainOptions --
   isTerminal <- C.hSupportsANSI stdout
   noColorEnv <- lookupEnv "NO_COLOR"
@@ -565,6 +569,12 @@ main = do
       infoOption
         $(lilacVersion)
         (long "version" <> short 'v' <> help "Show version.")
+
+useUtf8 :: IO ()
+useUtf8 = do
+  setLocaleEncoding utf8
+  setFileSystemEncoding =<< mkTextEncoding "UTF-8//ROUNDTRIP" --
+  mapM_ (`hSetEncoding` utf8) [stdin, stdout, stderr] --
 
 lilac :: GlobalOpts -> IO ()
 lilac globalOpts = case globalOpts.subcommand of

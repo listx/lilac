@@ -395,6 +395,21 @@ spec = around withProject $ do
       isExecutable (dir </> "hello.sh") `shouldReturn` True
 
   describe "lilac weave" $ do
+    it "works with any locale" $ \dir -> do
+      let inC args = runIn dir "sh" ["-c", "LC_ALL=C lilac " <> args] --
+      writeFooOrg dir "#+header: :tangle caf\233.txt\n#+begin_src txt\nx\n#+end_src\n"
+      runInOk dir "sh" ["-c", "mv foo.org \"$(printf 'caf\\303\\251.org')\""]
+      for_
+        [ ("compile index.org caf*.org", ""),
+          ("archive index.lobj caf*.lobj --out-file project.larc", ""),
+          ("tangle project.larc --out-dir .", "caf\233.txt"),
+          ("weave project.larc --out-dir out", "")
+        ]
+        $ \(args, message) -> do
+          (exitCode, output) <- inC args
+          exitCode `shouldBe` ExitSuccess
+          toString output `shouldContain` message
+      runInOk dir "sh" ["-c", "test -f out/caf*.html"]
     it "writes a page for each document" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir

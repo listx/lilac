@@ -39,6 +39,7 @@ import Data.Text.IO qualified as T
 import Data.Tree (Tree)
 import Data.UUID (UUID)
 import Data.UUID.V4 (nextRandom)
+import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding)
 import GHC.IO.Exception (IOException (ioe_description))
 import Lilac.Compile qualified as LC
 import Lilac.Parse qualified as LP
@@ -224,6 +225,7 @@ import Relude
     show,
     sort,
     stderr,
+    stdin,
     stdout,
     take,
     takeMVar,
@@ -255,6 +257,7 @@ import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
 import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
+import System.IO (hSetEncoding, mkTextEncoding, utf8)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
@@ -275,6 +278,7 @@ import WaiAppStatic.Types
 <<Basic colors>>
 
 <<f:lilac-main>>
+<<f:useUtf8>>
 <<f:lilac>>
 <<f:readProjectConf>>
 <<f:parseProjectConf>>
@@ -324,6 +328,7 @@ In Haskell, like C, execution starts with the =main= function.
 #+begin_src haskell
 main :: IO ()
 main = do
+  useUtf8 -- (ref:f:lilac-main-useUtf8)
   opts <- customExecParser (prefs $ showHelpOnEmpty <> subparserInline) mainOptions -- (ref:f:lilac-main-prefs)
   isTerminal <- C.hSupportsANSI stdout
   noColorEnv <- lookupEnv "NO_COLOR"
@@ -353,6 +358,35 @@ variable is unset or empty, as described at https://no-color.org. Otherwise the
 escape codes would end up in files, in
 the logs of CI, and in the output that [[f:bootstrapLilac]] passes on from the
 subcommands that it runs.
+
+Before all of that, [[f:useUtf8]] makes us use UTF-8 for all text, whatever the
+locale is [[(f:lilac-main-useUtf8)]]. It has to come first, because the encoding
+also decides how we read the command line arguments.
+
+#+name: f:useUtf8
+#+begin_src haskell
+useUtf8 :: IO ()
+useUtf8 = do
+  setLocaleEncoding utf8
+  setFileSystemEncoding =<< mkTextEncoding "UTF-8//ROUNDTRIP" -- (ref:f:useUtf8-roundtrip)
+  mapM_ (`hSetEncoding` utf8) [stdin, stdout, stderr] -- (ref:f:useUtf8-handles)
+#+end_src
+
+By default, Haskell takes these encodings from the locale. In containers and cron
+jobs, that is often the ~C~ locale, which only knows ASCII. Then we would refuse a
+file named ~café.org~ on the command line, and die with ~cannot encode character~ as
+soon as we print such a name, or a broken link with such a character in it. Org
+files are always UTF-8 for us (see [[f:readFileOrDie]]), so there is no reason to
+write anything else.
+
+The three standard handles already have an encoding when the program starts, so we
+have to change them one by one [[(f:useUtf8-handles)]]. A file name on Linux can be
+any sequence of bytes, even one that isn't valid UTF-8. The ~//ROUNDTRIP~
+[[(f:useUtf8-roundtrip)]] is what GHC itself adds to the encoding of the locale for
+file names. It makes such a name survive when we read it and use it again.
+
+The CLI test "works with any locale" checks this, by running ~lilac~ with
+~LC_ALL=C~ [[(t:cli-weave-locale)]].
 
 Once the CLI arguments and options are handled, we call [[f:lilac]], which branches
 out into various subcommands.
@@ -4235,6 +4269,21 @@ write.
 #+name: t:cli-weave
 #+begin_src haskell
 describe "lilac weave" $ do
+  it "works with any locale" $ \dir -> do
+    let inC args = runIn dir "sh" ["-c", "LC_ALL=C lilac " <> args] -- (ref:t:cli-weave-locale)
+    writeFooOrg dir "#+header: :tangle caf\233.txt\n#+begin_src txt\nx\n#+end_src\n"
+    runInOk dir "sh" ["-c", "mv foo.org \"$(printf 'caf\\303\\251.org')\""]
+    for_
+      [ ("compile index.org caf*.org", ""),
+        ("archive index.lobj caf*.lobj --out-file project.larc", ""),
+        ("tangle project.larc --out-dir .", "caf\233.txt"),
+        ("weave project.larc --out-dir out", "")
+      ]
+      $ \(args, message) -> do
+        (exitCode, output) <- inC args
+        exitCode `shouldBe` ExitSuccess
+        toString output `shouldContain` message
+    runInOk dir "sh" ["-c", "test -f out/caf*.html"]
   it "writes a page for each document" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir
