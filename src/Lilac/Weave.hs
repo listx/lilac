@@ -936,10 +936,8 @@ weaveBlockAncestry block = case lookup "name" block.meta of
           selfGCI <- lookup selfLinkOid archive.symbols
           lookup selfGCI archive.ancestry
         parents = sortOn getName . mapMaybe f $ fromMaybe [] parentGCIs
-        f :: GCI -> Maybe (GCI, [GCI], GPath, Block, Prose)
+        f :: GCI -> Maybe (GCI, GPath, Block, Prose)
         f parentGCI = do
-          grandParentGCIs <-
-            pure . fromMaybe [] $ lookup parentGCI archive.ancestry
           (_, cell) <- gciToObjCell archive parentGCI
           parentBlock <-
             case cell of
@@ -947,9 +945,9 @@ weaveBlockAncestry block = case lookup "name" block.meta of
               _ -> Nothing
           (offset, path) <- IntMap.lookupLE parentGCI.unGCI archive.offsets
           prose <- gciToName archive offset parentGCI
-          pure (parentGCI, grandParentGCIs, path, parentBlock, prose)
-        getName :: (GCI, [GCI], GPath, Block, Prose) -> Text
-        getName (_, _, _, b, _) =
+          pure (parentGCI, path, parentBlock, prose)
+        getName :: (GCI, GPath, Block, Prose) -> Text
+        getName (_, _, b, _) =
           T.toLower
             . fromMaybe (fromMaybe "" $ lookup "tangle" b.meta) --
             $ lookup "name" b.meta
@@ -963,9 +961,9 @@ weaveBlockAncestry block = case lookup "name" block.meta of
 
 weaveParentBlock ::
   Block ->
-  (GCI, [GCI], GPath, Block, Prose) ->
+  (GCI, GPath, Block, Prose) ->
   HtmlWeaver ()
-weaveParentBlock childBlock (gci, _, objPath, _, name) = do
+weaveParentBlock childBlock (gci, objPath, _, name) = do
   weaveConf <- ask
   case getLinkToGCI weaveConf gci of
     Nothing -> pure ()
