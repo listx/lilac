@@ -1199,8 +1199,10 @@ site would then keep the old bibliography until some Org file changed.
 archive_file := lilac.larc
 citation_files := bib.json csl-styles/ieee.csl # (ref:make:Build citation-files)
 
-$(archive_file): $(obj_files)
-	$(LILAC) archive $^ --out-file $@
+<<make:List of objects>>
+
+$(archive_file): $(obj_files) $(obj_list)
+	$(LILAC) archive $(obj_files) --out-file $@
 	touch $@ # (ref:make:Build archive-touch)
 #+end_src
 
@@ -1213,6 +1215,31 @@ in the same way.
 
 In order to create the ~lilac.larc~ archive file of the entire Lilac project, for
 example, do ~make lilac.larc~.
+
+The archive also has to change when we delete an Org file. Make can't tell this from
+the objects, because it only sees the ones that are left, and none of these is
+newer than the archive. The deleted document would stay in the archive, and in the
+site, until some other Org file changed. We also wouldn't hear about the links to
+it that are broken. So we keep the list of objects in a file, and make the
+archive depend on that file too.
+
+#+name: make:List of objects
+#+begin_src makefile
+obj_list := .objects
+
+ifneq ($(file <$(obj_list)),$(sort $(obj_files))) # (ref:make:List of objects-ifneq)
+.PHONY: $(obj_list)
+endif
+$(obj_list):
+	@echo '$(sort $(obj_files))' > $@
+#+end_src
+
+The file must only change when the list does, because otherwise we would build the
+archive every time. Make compares the file with the list as it reads the
+~Makefile~ [[(make:List of objects-ifneq)]], and declares the file phony only if they
+differ. A phony target always gets built, and so does everything that depends on it.
+If they are the same, the file is an ordinary one that is up to date. We sort the
+list, because ~find~ can give the same files in another order.
 
 The [[Makefile]] includes [[make:Compile sources]] before any rule that names
 ~$(archive_file)~ as a prerequisite, such as [[make:Run linters]]. This order
@@ -1230,7 +1257,8 @@ The ~clean~ rule cleans up compilation artifacts, for debugging.
 clean:
 	rm -rf \
 		$(archive_file) \
-		$(obj_files)
+		$(obj_files) \
+		$(obj_list)
 .PHONY: clean
 #+end_src
 

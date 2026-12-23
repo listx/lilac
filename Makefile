@@ -25,8 +25,16 @@ $(obj_files) &: $(org_files)
 archive_file := lilac.larc
 citation_files := bib.json csl-styles/ieee.csl #
 
-$(archive_file): $(obj_files)
-	$(LILAC) archive $^ --out-file $@
+obj_list := .objects
+
+ifneq ($(file <$(obj_list)),$(sort $(obj_files))) #
+.PHONY: $(obj_list)
+endif
+$(obj_list):
+	@echo '$(sort $(obj_files))' > $@
+
+$(archive_file): $(obj_files) $(obj_list)
+	$(LILAC) archive $(obj_files) --out-file $@
 	touch $@ #
 
 CABAL_FLAGS ?=
@@ -136,7 +144,8 @@ update-nix: tangle
 clean:
 	rm -rf \
 		$(archive_file) \
-		$(obj_files)
+		$(obj_files) \
+		$(obj_list)
 .PHONY: clean
 
 gitconfig:

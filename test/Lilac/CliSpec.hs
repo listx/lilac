@@ -53,6 +53,7 @@ import System.Directory
     listDirectory,
     pathIsSymbolicLink,
     removeDirectoryRecursive,
+    removeFile,
     setOwnerExecutable,
     setOwnerWritable,
     setPermissions,
@@ -149,6 +150,15 @@ spec = around withProject $ do
       writeFileBS (dir </> "index.org") indexOrg
       runInOk dir "make" ["tangle", "weave"]
       runInOk dir "make" ["--question", "tangle", "weave"] --
+    it "leaves a deleted document out of the archive" $ \dir -> do
+      let mentionsFoo = T.isInfixOf "foo.lobj" . decodeUtf8 <$> readFileBS (dir </> "hello-world.larc")
+      writeFooOrg dir helloBlock
+      runInOk dir "make" ["tangle", "weave"]
+      mentionsFoo `shouldReturn` True
+      removeFile (dir </> "foo.org")
+      runInOk dir "make" ["tangle", "weave"] --
+      mentionsFoo `shouldReturn` False
+      runInOk dir "make" ["--question", "tangle", "weave"]
     it "names the files whose names make can't handle" $ \dir -> do
       for_ ["a b.org", "-x.org", "it's.png"] $ \name -> writeFileText (dir </> name) "x" --
       (exitCode, output) <- runIn dir "make" ["tangle"]
