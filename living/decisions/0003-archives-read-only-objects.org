@@ -1,0 +1,36 @@
+:PROPERTIES:
+:ID:       4b6e03bb-a636-4e91-b05e-6f4383479d43
+:END:
+#+title: ADR-3: Keep files outside the documents out of the archive
+
+Status: Accepted
+
+* Context
+
+Documents need files outside of them: the CSL styles and bibliographies of
+citations, and the targets of ~file:~ links. A block of the same project often
+tangles these files. If ~lilac archive~ read them, it would read the ones from
+the tangle before. A new citation, added along with the style that formats it,
+would then fail the archive. The tangle that writes the new style needs that
+archive, so the build could never recover on its own.
+
+* Decision
+
+~lilac archive~ reads only the objects, not even the project configuration
+([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]]). ~lilac weave~ reads the outside files when it runs,
+after ~make~ has tangled them, and checks the links and citations then
+([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:readExternalFiles][f:readExternalFiles]]). See [[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside the documents]].
+
+* Alternatives
+
+  - Read the files in ~lilac archive~: Fails earlier, but can deadlock the
+    build, as above.
+
+* Consequences
+
+  - A broken ~file:~ link or an unknown citation key fails ~lilac weave~, not
+    ~lilac archive~. So ~make lint~ depends on ~make weave~, to catch them before
+    CI does ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run linters][make:Run linters]]).
+
+  - ~lilac weave~ has to run in the directory where ~lilac archive~ ran, because
+    the paths of these files are relative to it.

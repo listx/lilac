@@ -1,0 +1,36 @@
+:PROPERTIES:
+:ID:       06fa355b-ce71-4289-b851-c86ac3879ae2
+:END:
+#+title: ADR-4: Link to documents and headings only by their IDs
+
+Status: Accepted
+
+* Context
+
+A link to another document could name its file, its heading text, or an ID.
+File names and heading texts change when a document is moved or a heading is
+reworded, and nothing would notice the broken link.
+
+* Decision
+
+Every document must have an ~:ID:~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:OrgDoc][data:OrgDoc]]), and links to
+documents and headings use ~id:~ links, optionally with the name of a block
+or a line label. ~lilac archive~ fails for a ~file:~ link to a document
+([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findFileLinksToDocuments][f:findFileLinksToDocuments]]), and for a link to a heading by its text.
+
+* Alternatives
+
+  - ~file:~ links to Org files: The woven site has no Org files to link to,
+    so the link would lead nowhere.
+
+  - Links by heading text, as in Orgmode: Break silently when a heading is
+    reworded.
+
+* Consequences
+
+  - Moving a document or rewording a heading never breaks a link.
+
+  - Backlinks come from the same IDs ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkBacklinks][f:mkBacklinks]]).
+
+  - Authors have to give each document, and each heading that they link to,
+    an ID.

@@ -1,0 +1,46 @@
+:PROPERTIES:
+:ID:       26e9c06a-7dfe-412e-948e-a18b5241efc6
+:END:
+#+title: ADR-1: Compile documents into objects and archives
+
+Status: Accepted
+
+* Context
+
+Tangling and weaving both need every document of a project at once, because
+links and Noweb references cross from one document to another. They also need
+the same checks: that every link resolves, and that no Noweb references form a
+cycle. Parsing every document again for each subcommand would repeat this work
+on every run, even for documents that didn't change.
+
+* Decision
+
+Add two steps before tangling and weaving. ~lilac compile~ parses one document
+into an object ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Object][data:Object]]), and ~lilac archive~ combines all objects
+into an archive ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]]), where it checks the links across
+documents. ~lilac tangle~, ~lilac weave~, and ~lilac lint~ each read one archive.
+Objects and archives are JSON, because JSON is easy to debug and widely
+supported (see [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8][Compile]] and [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7][Weave]]).
+
+* Alternatives
+
+  - Parse all documents in each subcommand: Simple, but repeats the parsing
+    and the checks on every run, and ~make~ couldn't skip the documents that
+    didn't change.
+
+  - A typed format such as Protobufs, Transit, or EDN: None of them supports
+    both Haskell and ClojureScript well.
+
+* Consequences
+
+  - ~make~ compiles again only the documents that changed, and the checks of the
+    archive run once for tangling, weaving, and linting alike.
+
+  - Tangling and weaving can trust that every ~id:~ link and every Noweb
+    reference resolves.
+
+  - The format of objects and archives changes between versions of Lilac, so a
+    file from another version fails to decode, and has to be made again
+    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFileOrDie][f:decodeFileOrDie]]).
+
+  - An object stays on disk after its document is renamed or removed.
