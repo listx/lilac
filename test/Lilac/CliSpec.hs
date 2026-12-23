@@ -566,9 +566,13 @@ spec = around withProject $ do
     it "says what is wrong with a bibliography or a style" $ \dir -> do
       writeFileText (dir </> "bad.json") "[{\"id\": \"a\""
       writeFileText (dir </> "bad.csl") "<style><info>"
+      writeFileText
+        (dir </> "dependent.csl")
+        "<style><info><link href=\"https://example.org/parent\" rel=\"independent-parent\"/></info></style>"
       for_
         [ ("#+bibliography: bad.json", "could not parse the bibliography \"bad.json\": "),
-          ("#+cite_export: csl bad.csl", "could not parse the CSL style \"bad.csl\": CiteprocXMLError: ")
+          ("#+cite_export: csl bad.csl", "could not parse the CSL style \"bad.csl\": CiteprocXMLError: "),
+          ("#+cite_export: csl dependent.csl", "only names another style to use: https://example.org/parent;")
         ]
         $ \(metaLine, message) -> do
           writeFileText (dir </> "foo.org")
