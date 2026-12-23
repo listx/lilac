@@ -2485,6 +2485,22 @@ the run is for a pull request, it then pushes the binary to Cachix (see
 [[make:Push binary to Cachix]]). The last thing it does is publish the site to
 GitHub pages (if it is the ~main~ branch).
 
+Only that last part may write to the repository, so it has a job of its own
+[[(GHA-publish-write)]], which runs nothing of ours but a ~git push~. Everything
+else, such as our tests and the packages that they pull in, runs with a token that
+can only read. The first job has the site, and the second one has the right to push
+it. So the first one runs [[make:Publish]] with a local repository as the remote
+[[(GHA-publish-local-remote)]], and hands the commit over as a [[https://git-scm.com/docs/git-bundle][Git bundle]]. A bundle
+is a single file that Git can clone from.
+
+We name each action by the hash of a commit, and not by a tag such as ~v4~. The owner
+of an action can move a tag to other code at any time, and some of these steps can
+read our Cachix token. The comment next to each hash says which release it is.
+To update an action, pick a release, and look up its commit with ~git ls-remote
+--tags https://github.com/actions/checkout~. If the output has a second line for
+the tag that ends with ~^{}~, use the hash of that line, because the other one is
+the hash of the tag object.
+
 The tests run with ~-Werror~ [[(GHA-Werror)]], so that a change that makes GHC warn
 fails CI (see [[make:Run tests]]).
 
@@ -2500,7 +2516,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-and-publish-site-${{ github.ref }}
@@ -2508,19 +2524,19 @@ concurrency:
 
 jobs:
   site:
-    name: Build, test, and publish
+    name: Build and test
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           submodules: true
 
       - name: Install Nix
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
 
       - name: Set up Cachix
-        uses: cachix/cachix-action@v17
+        uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
           name: funloop
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -2563,15 +2579,46 @@ jobs:
         if: github.event_name != 'pull_request'
         run: nix-shell --run "make push-release"
 
-      - name: Publish to gh-pages
+      - name: Commit site for gh-pages
         if: github.ref == 'refs/heads/main'
         env:
-          PAGES_REMOTE: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+          PAGES_REMOTE: ${{ runner.temp }}/pages.git # (ref:GHA-publish-local-remote)
           PAGES_GIT_NAME: github-actions[bot]
           PAGES_GIT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: |
+          git init -q --bare "${PAGES_REMOTE}"
           git -C site init -q -b gh-pages
           nix-shell --run "make publish"
+          git -C "${PAGES_REMOTE}" bundle create "${RUNNER_TEMP}/gh-pages.bundle" gh-pages
+
+      - name: Upload commit for gh-pages
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gh-pages
+          path: ${{ runner.temp }}/gh-pages.bundle
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish to gh-pages
+    if: github.ref == 'refs/heads/main'
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # (ref:GHA-publish-write)
+    steps:
+      - name: Download commit for gh-pages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gh-pages
+
+      - name: Push to gh-pages
+        env:
+          PAGES_REMOTE: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+        run: |
+          git clone -q --bare gh-pages.bundle pages.git
+          git -C pages.git push -f "${PAGES_REMOTE}" gh-pages
 #+end_src
 
 ** Cachix builds for release tags
@@ -2622,16 +2669,16 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/tags/${{ env.TAG }}
           submodules: true
 
       - name: Install Nix
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
 
       - name: Set up Cachix
-        uses: cachix/cachix-action@v17
+        uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
           name: funloop
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
