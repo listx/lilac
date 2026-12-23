@@ -143,6 +143,19 @@ default. A test in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-serve][t:cli
 ~--host~, and check that it announces ~http://127.0.0.1:~, or that a connection
 to another address of the machine is refused.
 
+** TODO compile: parse the documents in parallel
+
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] starts a thread for each document, but the parsing doesn't
+happen in those threads. Each thread hands back an unevaluated result, because
+Haskell is lazy, and the main thread then parses one document after another when
+it looks for errors. Compiling the top-level Org files of this repository takes
+just as long on 8 cores as on 1 (about 16 seconds).
+
+Force the result inside the thread with ~evaluate~, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]] does.
+Evaluating it only as far as ~Left~ or ~Right~ runs the parser, but may still leave
+other work for later, such as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkObject][f:mkObject]], so measure it again afterwards. The
+prose of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] already claims that the parsing uses all cores.
+
 * Icebox
 :PROPERTIES:
 :ID:       dcfbeff2-5a2e-4a84-bdb7-dae80e867838
