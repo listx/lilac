@@ -1,0 +1,53 @@
+From 64ff467a3f6f8b81305a82f75c240ba5d6e305c9 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Wed, 23 Dec 2026 18:31:15 +1100
+Subject: [PATCH] plan: add a TODO to compile documents in parallel
+
+While checking the living docs against the code, we found that "lilac
+compile" parses its documents one after another, even though it starts a
+thread for each and its prose says that they run on all cores. With the
+top-level Org files, the mutator time was
+
+    -N1: 15.736s elapsed
+    -N8: 15.875s elapsed
+
+The architecture describes what the code does. Add a Backlog item for
+the fix, which is a change to the code and so not part of these docs.
+
+Co-Authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ plan.org | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/plan.org b/plan.org
+index e723ef2e..199cbaa9 100644
+--- a/plan.org
++++ b/plan.org
+@@ -141,10 +141,23 @@ checks it. The test "copies the images of figures into --out-dir" in
+ [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:serveOptsHandler][f:serveOptsHandler]] defaults ~--host~ to ~127.0.0.1~. No test checks the
+ default. A test in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-serve][t:cli-serve]] could start ~lilac serve~ without
+ ~--host~, and check that it announces ~http://127.0.0.1:~, or that a connection
+ to another address of the machine is refused.
+ 
++** TODO compile: parse the documents in parallel
++
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] starts a thread for each document, but the parsing doesn't
++happen in those threads. Each thread hands back an unevaluated result, because
++Haskell is lazy, and the main thread then parses one document after another when
++it looks for errors. Compiling the top-level Org files of this repository takes
++just as long on 8 cores as on 1 (about 16 seconds).
++
++Force the result inside the thread with ~evaluate~, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]] does.
++Evaluating it only as far as ~Left~ or ~Right~ runs the parser, but may still leave
++other work for later, such as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkObject][f:mkObject]], so measure it again afterwards. The
++prose of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] already claims that the parsing uses all cores.
++
+ * Icebox
+ :PROPERTIES:
+ :ID:       dcfbeff2-5a2e-4a84-bdb7-dae80e867838
+ :END:
+ 
+-- 
+2.56.1
+

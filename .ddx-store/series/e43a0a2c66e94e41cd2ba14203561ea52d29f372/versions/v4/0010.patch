@@ -1,0 +1,73 @@
+From 246361b7cadf292a3f84f4f3dde21f4af627ad0b Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Wed, 23 Dec 2026 18:41:14 +1100
+Subject: [PATCH] plan: add TODOs for the broken invariants
+
+The invariants doc marks three of its rules as broken, because the code
+does not keep them: a failed write leaves earlier files changed, compile
+and archive rewrite files that did not change, and "lilac serve" follows
+symbolic links out of its directory. In the review, we decided to keep
+these promises and fix the code instead. Add a Backlog item for each.
+
+Co-Authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ plan.org | 38 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/plan.org b/plan.org
+index 09bfc189..f37d035b 100644
+--- a/plan.org
++++ b/plan.org
+@@ -154,10 +154,48 @@ just as long on 8 cores as on 1 (about 16 seconds).
+ Force the result inside the thread with ~evaluate~, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]] does.
+ Evaluating it only as far as ~Left~ or ~Right~ runs the parser, but may still leave
+ other work for later, such as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkObject][f:mkObject]], so measure it again afterwards. The
+ prose of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] already claims that the parsing uses all cores.
+ 
++** TODO write all of the output of a subcommand, or none of it
++
++[[id:233b2c1f-8180-4c3e-b8c8-f0249869f91c][A failed subcommand leaves the files on disk as they were]], but not if one of
++its writes fails, such as on a full disk. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeBytesRobustly][f:writeBytesRobustly]] writes
++each file in place, so the files before the failed one stay written.
++
++Write each new file to a temporary file next to its target first, and rename
++them all only once every write has worked. A full disk or a missing permission
++then fails before any target changes. A crash between two renames can still leave
++a mix, because no filesystem call renames several files at once. This comes from
++the review of the living docs (series e43a0a2, thread 90db76e).
++
++** TODO compile, archive: leave the output alone when it is the same
++
++[[id:7fb37a08-7e0f-4c3a-af84-2af82be8fb2f][Lilac only rewrites a file whose contents changed]], but [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]
++and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]] always write. Compare before writing, as
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] does.
++
++~make~ needs the archive to end up newer than the objects, or it runs ~lilac
++archive~ every time. So our ~Makefile~ and the one of ~lilac init~ need a ~touch $@~
++after it, like the ~touch~ that they already have for the objects (see
++[[id:fd28007a-3f93-4393-979b-30b0d18416ff::(touch obj_files)]]). This comes from the review of the living docs (series
++e43a0a2, thread 90db76e).
++
++** TODO serve: refuse files that a symbolic link leads to outside of the directory
++
++[[id:110f32c7-b8f8-4f7d-acf9-c7742f9f9e62][~lilac serve~ shows the directory only to this machine]], and should serve no
++file outside of it. [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:staysInRoot][f:staysInRoot]] refuses paths with a ~..~ part, but
++we follow a symbolic link that leads outside.
++
++Resolve the requested path and the served directory with ~canonicalizePath~, and
++refuse the request unless the first is inside the second. The check has to come
++before both our own reading of HTML files and the static file server, since both
++follow links. Resolving the directory too keeps ~lilac serve~ working on a
++directory that is itself a link, such as ~resources/public~. Test it with a link
++to an HTML file, and one to another file. This comes from the review of the
++living docs (series e43a0a2, thread b23f181).
++
+ * Icebox
+ :PROPERTIES:
+ :ID:       dcfbeff2-5a2e-4a84-bdb7-dae80e867838
+ :END:
+ 
+-- 
+2.56.1
+

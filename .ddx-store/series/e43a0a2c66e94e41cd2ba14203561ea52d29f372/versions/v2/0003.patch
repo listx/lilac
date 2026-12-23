@@ -1,0 +1,383 @@
+From e4c4e3e57f5f0a8838dd6b5b4d4fc8d38a4e7f82 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Sat, 19 Dec 2026 17:08:53 +1100
+Subject: [PATCH] living: add the data and state
+
+Add the third living doc. It describes the main entities (OrgDoc, Cell,
+Block, Object, and Archive) and how they relate, and the identifiers
+that tie them together, such as LCI, GCI, and LinkOid.
+
+Then it says where each kind of state lives: what a project shares
+through Git, what stays on one machine as build output, and what only
+lives in the memory of "lilac serve" or of a browser. It ends with the
+files that each subcommand makes out of a document, and where.
+
+Co-Authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/data.org                    | 173 +++++++++++++++++++++++++++++
+ living/index.org                   |   6 +-
+ image/living-data-entities.pikchr  |  12 ++
+ image/living-data-entities.svg     | Bin 0 -> 3029 bytes
+ image/living-data-lifecycle.pikchr |  10 ++
+ image/living-data-lifecycle.svg    | Bin 0 -> 3295 bytes
+ image/living-data-stores.pikchr    |   3 +
+ image/living-data-stores.svg       | Bin 0 -> 1886 bytes
+ 8 files changed, 203 insertions(+), 1 deletion(-)
+ create mode 100644 living/data.org
+ create mode 100644 image/living-data-entities.pikchr
+ create mode 100644 image/living-data-entities.svg
+ create mode 100644 image/living-data-lifecycle.pikchr
+ create mode 100644 image/living-data-lifecycle.svg
+ create mode 100644 image/living-data-stores.pikchr
+ create mode 100644 image/living-data-stores.svg
+
+diff --git a/living/data.org b/living/data.org
+new file mode 100644
+index 00000000..b640f0b4
+--- /dev/null
++++ b/living/data.org
+@@ -0,0 +1,173 @@
++:PROPERTIES:
++:ID:       eaacc4f3-8094-44ab-bb94-7313c13aea09
++:END:
++#+title: Data and State
++
++Freshness: 0d6cbf3fd9f115f8508da971e0bd28a6a48295b2 (2026-12-19)
++
++* Entities
++
++An entity here is a kind of value that Lilac writes to disk, or that one
++piece hands to another. This section covers the main ones. The rest are in
++[[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::module:Lilac.Types][module:Lilac.Types]], along with the types of each subcommand's
++options.
++
++#+name: fig:living-data-entities
++#+caption: The main entities, and how they relate. Each box is a Haskell type.
++#+type: figure
++[[file:../image/living-data-entities.svg]]
++
++#+name: fig:living-data-entities.pikchr
++#+header: :tangle image/living-data-entities.pikchr
++#+header: :collapsed true
++#+begin_src txt
++Archive: box "Archive" mono fit
++Object: box "Object" mono fit at Archive + (2.2in, 0)
++OrgDoc: box "OrgDoc" mono fit at Object + (2.2in, 0)
++Cell: box "Cell" mono fit at OrgDoc + (0, -1.1in)
++Block: box "Block" mono fit at Cell + (-2.2in, 0)
++
++arrow from Archive.e to Object.w "holds 1 or more" above
++arrow from Object.e to OrgDoc.w "holds 1" above
++arrow from OrgDoc.s to Cell.n " holds 0 or more" ljust
++arrow from Block.e to Cell.w "is a kind of" above
++arrow from Block.sw down 0.4in then right until even with Block.se then to Block.se
++text "refers to 0 or more" at Block.s + (0, -0.55in)
++#+end_src
++
++  - ~OrgDoc~: One parsed document ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:OrgDoc][data:OrgDoc]]). Besides its list
++    of cells, it keeps tables that relate cells to each other, such as the
++    order of footnote references and the numbers of line labels.
++
++  - ~Cell~: One piece of a document ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Cell][data:Cell]]). The cells of a
++    document are a flat list. A cell is known within its document by its index
++    in that list, an ~LCI~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::newtype:LCI][newtype:LCI]]).
++
++  - ~Block~: A cell with source code ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Block][data:Block]]). Its body is a
++    list of tokens, some of which are Noweb references to other blocks. Its
++    metadata holds its name and its headers, such as ~:tangle~.
++
++  - ~Object~: An ~OrgDoc~, plus the table of the names and OIDs in it that a
++    link can resolve to ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Object][data:Object]]). It also lists the OIDs that its
++    links need from other documents. ~lilac compile~ writes it as JSON.
++
++  - ~Archive~: All of the objects of a project, by the path of each object
++    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]]). Every cell has an index across the whole archive,
++    a ~GCI~ ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::newtype:GCI][newtype:GCI]]). The ~offsets~ of the archive turn a ~GCI~
++    back into an object and an ~LCI~ ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:cumulativeOffsets][f:cumulativeOffsets]]). The
++    archive also holds tables that ~lilac archive~ works out once, so that
++    weaving doesn't have to: the symbols of all objects, backlinks, the
++    parents of each block, the glossary terms, and the site contents (the
++    ~GTOC~). ~lilac archive~ writes it as JSON.
++
++  - Project configuration: The settings in ~Lilac.toml~, such as the name of
++    the project and the ~nonTangledPathspecs~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:ProjectConf][data:ProjectConf]]). Only
++    ~lilac weave~ and ~lilac lint~ read it ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readProjectConf][f:readProjectConf]]).
++
++Links name their targets with a ~LinkOid~: an OID, and optionally the name of a
++block or a line label within that document or heading ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]]).
++The paths of objects are ~GPath~ values ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::newtype:GPath][newtype:GPath]]), because
++~OsPath~ has no ~ToJSONKey~ instance, and the archive uses these paths as keys.
++Only [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::f:encodeGPath][f:encodeGPath]] checks that a ~GPath~ is a valid path. A ~GPath~ decoded
++from JSON is not checked.
++
++* Where state lives
++
++Lilac keeps no state between runs other than its files on disk. Each
++subcommand reads its inputs, and writes its outputs, and nothing else. The
++figure groups these files by who can see them.
++
++#+name: fig:living-data-stores
++#+caption: Where each kind of state lives, from what is shared with everyone (top) to what is gone when a process ends (bottom).
++#+type: figure
++[[file:../image/living-data-stores.svg]]
++
++#+name: fig:living-data-stores.pikchr
++#+header: :tangle image/living-data-stores.pikchr
++#+header: :collapsed true
++#+begin_src txt
++Git: box "Git repository" bold "Org documents, Lilac.toml," "tangled files, bibliographies," "CSL styles, images" fit
++Disk: box "Working tree only" bold "objects (.lobj), the archive (.larc)," "the woven site" fit with .n at Git.s + (0, -0.3in)
++Mem: box "Memory only" bold "lilac serve's clients and watchers," "the state of each page in a browser" fit with .n at Disk.s + (0, -0.3in)
++#+end_src
++
++** Shared through Git
++
++These files are the project. An author commits them.
++
++  - Org documents: The source of truth. Everything else that Lilac writes
++    comes from them.
++
++  - Tangled files: Lilac writes them, but the project commits them, and
++    ~lilac lint~ checks that Git tracks each of them ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]]).
++    Lilac never writes to Git. ~lilac lint~ only asks ~git ls-files~ what Git
++    tracks ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitLsFiles][f:gitLsFiles]]).
++
++  - ~Lilac.toml~: The project configuration. ~lilac init~ writes a starter one.
++    In Lilac's own repository, it is tangled from [[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::toml:RawProjectConfig][index.org]].
++
++  - Bibliographies, CSL styles, and images: Files that the documents point
++    to. ~lilac weave~ reads them ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:ExternalFiles][data:ExternalFiles]]), and copies the
++    images of figures into the site.
++
++** Local to the machine
++
++These are build outputs, which the ~.gitignore~ of ~lilac init~ leaves out of Git.
++Anyone can make them again from the shared files.
++
++  - Objects (~.lobj~): One next to each document. An object stays when its
++    document is renamed or removed, until someone deletes it.
++
++  - The archive (~.larc~): Wherever ~--out-file~ says. Its paths to objects,
++    bibliographies, and images are relative to the directory where ~lilac
++    archive~ ran, so ~lilac weave~ has to run there too.
++
++  - The woven site: Under the ~--out-dir~ of ~lilac weave~: one HTML page for
++    each document, ~css/default.css~ and ~js/lilac.js~ if they were asked for,
++    and the images of figures. ~lilac weave~ never removes a page, so the page
++    of a removed document stays.
++
++  - Lilac's own build: The ~Makefile~ of this repository also keeps sentinel
++    files ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::gitignore:Makefile sentinels][gitignore:Makefile sentinels]]) and the
++    ~.lilac-git-version~ file ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitVersionFile][f:gitVersionFile]]). For the site at
++    [[https://lilac.funloop.org][lilac.funloop.org]], ~site~ is a Git repository of its own, whose ~gh-pages~
++    branch ~make publish~ pushes ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Publish][make:Publish]]).
++
++** Only in memory
++
++  - ~lilac serve~: Keeps the paths that its browsers look at, the channel of
++    file events, and the WebSocket of each browser
++    ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:fsWatcher][f:fsWatcher]], [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:handleClientConnection][f:handleClientConnection]]). All of it
++    is gone when the server stops.
++
++  - The browser: The frontend keeps the state of each page in ClojureScript
++    atoms, such as which headings are visible, and which blocks are collapsed
++    ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::f:state][f:state]]). It saves nothing. A reload starts from the HTML again.
++
++* Lifecycle of a document's output
++
++A document's output moves through the files below, one subcommand at a time.
++Each box says where that file lives. A later file is only as new as the run of
++the subcommand that made it, so ~make~ decides which steps to run from the
++times of the files ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Batch compile Org files][make:Batch compile Org files]]).
++
++#+name: fig:living-data-lifecycle
++#+caption: What each subcommand makes out of a document, and where it puts it.
++#+type: figure
++[[file:../image/living-data-lifecycle.svg]]
++
++#+name: fig:living-data-lifecycle.pikchr
++#+header: :tangle image/living-data-lifecycle.pikchr
++#+header: :collapsed true
++#+begin_src txt
++Org: box "Org file" fit
++Lobj: box ".lobj" mono "next to the Org file" fit at Org + (2.2in, 0)
++Larc: box ".larc" mono "at --out-file" fit at Lobj + (2.2in, 0)
++Files: box "Tangled files" "under --out-dir" fit at Larc + (2.2in, 0.6in)
++Pages: box "Pages" "under --out-dir" fit at Larc + (2.2in, -0.6in)
++
++arrow from Org.e to Lobj.w "lilac compile" mono above
++arrow from Lobj.e to Larc.w "lilac archive" mono above
++arrow from Larc.e to Files.w "lilac tangle" mono above aligned
++arrow from Larc.e to Pages.w "lilac weave" mono below aligned
++#+end_src
+diff --git a/living/index.org b/living/index.org
+index e3f028f6..7053533c 100644
+--- a/living/index.org
++++ b/living/index.org
+@@ -5,10 +5,11 @@
+ 
+ #+name: index
+ #+begin_src txt
+ overview.org
+ architecture.org
++data.org
+ #+end_src
+ 
+ * Introduction
+ :PROPERTIES:
+ :ID:       350e5907-35af-4f41-947a-69c1becec9d8
+@@ -33,10 +34,13 @@ Each doc covers one subject:
+   - [[id:f28d60da-5a7b-4654-ab27-4c30d09e1e00][Overview]]: What Lilac is for, who uses it, and a map of the repository.
+ 
+   - [[id:4532c542-8b57-4fe9-9616-8bad15ea0737][Architecture]]: The pieces of Lilac, how they depend on each other, and
+     the path that each subcommand takes through them.
+ 
++  - [[id:eaacc4f3-8094-44ab-bb94-7313c13aea09][Data and State]]: The data that Lilac reads and writes, and where each
++    kind of it lives.
++
+ * Reading order
+ :PROPERTIES:
+ :ID:       f7112a6e-5ce3-472d-ad70-f329c294f1d1
+ :END:
+ 
+@@ -48,11 +52,11 @@ which living docs to read, and in what order.
+ 
+   2) [Pieces.] Read the [[id:4532c542-8b57-4fe9-9616-8bad15ea0737][Architecture]]: the pieces, and the flow of the
+      subcommand that your task goes through.
+ 
+   3) [Data?] If the task changes what goes into an object or an archive, or
+-     which files Lilac reads or writes, read Data and State.
++     which files Lilac reads or writes, read [[id:eaacc4f3-8094-44ab-bb94-7313c13aea09][Data and State]].
+ 
+   4) [Writing?] If you'll write code, read the Conventions.
+ 
+   5) [Reviewing?] If you're reviewing a change to Lilac itself, read the
+      Invariants and Sharp Edges, and check each invariant that the change
+diff --git a/image/living-data-entities.pikchr b/image/living-data-entities.pikchr
+new file mode 100644
+index 00000000..14ac31af
+--- /dev/null
++++ b/image/living-data-entities.pikchr
+@@ -0,0 +1,12 @@
++Archive: box "Archive" mono fit
++Object: box "Object" mono fit at Archive + (2.2in, 0)
++OrgDoc: box "OrgDoc" mono fit at Object + (2.2in, 0)
++Cell: box "Cell" mono fit at OrgDoc + (0, -1.1in)
++Block: box "Block" mono fit at Cell + (-2.2in, 0)
++
++arrow from Archive.e to Object.w "holds 1 or more" above
++arrow from Object.e to OrgDoc.w "holds 1" above
++arrow from OrgDoc.s to Cell.n " holds 0 or more" ljust
++arrow from Block.e to Cell.w "is a kind of" above
++arrow from Block.sw down 0.4in then right until even with Block.se then to Block.se
++text "refers to 0 or more" at Block.s + (0, -0.55in)
+diff --git a/image/living-data-entities.svg b/image/living-data-entities.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..a869db441ab8619be476f7456e86059a3ccbb25c
+GIT binary patch
+literal 3029
+zcmcC1E=yOa$j!+swpGt4DJihh*Do(G*DE*H%P&gTH!?6V&@V1aS63)5smw{WRZq*$
+zE72{^tV*@Y%*!mvOw6%XS4hrDEH1WHD#*-E&L~n+D9cPOcgnA@RWeX8P_QsG(KE6%
+zR4}qM*0VHGQb<WGNz{d?)J;h&NwrlnGB7eTFflMTG%&I>HB++VvMER`$xukKRq{2`
+zGc?mNw$w8)^D(#7voJ8RK;v2HSs3|%Re@MhN(xYCDy3!S<XGk9=cQT~mlWk^r|Onx
+zrj%q@fs{f;tcuc;Gz@eMbPP1Dl@#>txNJ&ND@qh9Y?Vw5^eiomOq3KVZIz55t_Dfz
+zCgvq)<QLg0<z}X&<fJMofP*3}F*h@((pD)qKQF(yATb#vo|%(ltAsFKNg*XaH#09W
+zuS7Q~u{bp+GcVOvDLFN-q$n{*$<DDTIU}<y)kYs=2eRjljg0loER3N(Hnud>v#>Bi
+z<AHqb15*g%P$>wEP0jVpEsW?C1pY}`smUdnAz)@=pl1RP0doTjJu`R+z<3}}`@j@}
+zI8+J&GjkI?Q~HHKQMyZhGPV$~)U!0!F|;(-Gcofqv$WJRGB(BFnwjev8Tpu*K-7YH
+zGzbMl3nM*a6D0*uI;Bxwa8Aw1!3+drBMUtf12dSnjV;Xe3{5RCxL|+#z!ihJR0;;<
+z>_CTLaLUO~&PIeoeoke2ex5=>er8@tv8@s;yMv1+1!F@{nP#kGWT9td2Im=C>X{iS
+zp%jKl<q@c`gO{<ef)#9>kFlY-o~4no4wy%s;?&5%P|w^1Qk)tZ>46GX>`92EVlyK@
+zC#Cq%0>eWK@{0~F$jvW8DnZc#3|2aT{iI-KWT9ti1`9A4kAwh&mBe7<e9VkZ^vtOn
+zV5Wv<dWO)Vhx!4AGhIPTJRL)D&QUNkH_$UOGtx0MHPtg$Ff+H%vowJ6h)Y;7^C0y%
+zjAv+OsApnEos<PN6I@Ff8W`&tqL)s^C5c5PN(!LH0Pz*_p#{*iWk6Kgf)u*ovQfdz
+z*h0_5P{+{1OwY^=&NH{rGaxcE!pk<Wc|K+)CVGbEI<O)KB|nqdxG^=f&@+YQMsou_
+zGxRWnw{A$vj+w=W79<{8ke!*Aa%e$*8qP!p_aL}NQvl^96LSk4BLfRPOA7^K3nM)X
+zV;GmXWCkzr!6w4Xe<M><P_q$cA3E2-SkK6alvJn-YPMzNXXaTI<(KBA5Nt#uR~bg;
+hp!9&N<|HYci&E24i;52|D9Jyx09*P5wbkvoxB%R?ffE1#
+
+literal 0
+HcmV?d00001
+
+diff --git a/image/living-data-lifecycle.pikchr b/image/living-data-lifecycle.pikchr
+new file mode 100644
+index 00000000..95dbba3c
+--- /dev/null
++++ b/image/living-data-lifecycle.pikchr
+@@ -0,0 +1,10 @@
++Org: box "Org file" fit
++Lobj: box ".lobj" mono "next to the Org file" fit at Org + (2.2in, 0)
++Larc: box ".larc" mono "at --out-file" fit at Lobj + (2.2in, 0)
++Files: box "Tangled files" "under --out-dir" fit at Larc + (2.2in, 0.6in)
++Pages: box "Pages" "under --out-dir" fit at Larc + (2.2in, -0.6in)
++
++arrow from Org.e to Lobj.w "lilac compile" mono above
++arrow from Lobj.e to Larc.w "lilac archive" mono above
++arrow from Larc.e to Files.w "lilac tangle" mono above aligned
++arrow from Larc.e to Pages.w "lilac weave" mono below aligned
+diff --git a/image/living-data-lifecycle.svg b/image/living-data-lifecycle.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..3042f7312ad330923c3225acc8365dcd765014d7
+GIT binary patch
+literal 3295
+zcmcC1E=yOa$j!+swpGt4DJihh*Do(G*DE*H%P&gTH!?6V&@V1aS63)5smw{WRZq*$
+zE72{^tV*@Y%*!mvOw6%XS4hrDEH1WHD#*-E&L~n+D9cPOcgnA@RWeX8P%tzwwbU~<
+zQZO<y*E2OzQb<WGNz{d?)J;h&NwrlnGB7eTFflMTG%&I>HB++VvMER`$xukKRq{2`
+zGc?mNG_ugMu<$WA*E6;-#o$_6=$V=LfE9w7QA!F>rz)jo=HyuA<>#eZ7nc;}XQ%3x
+zXQq^7Sb@|+MXZX_lQax;40H@Mt(6q??YL}8QY%UnDr}XEE%nUJjVzQDDs7bv4UP58
+z&6E^Ca=M9m$r<@Ywo18~DJeOrN(vxLY?Tn^C@G}m=Vs<5=9TCsB^IaVWag#XDkZ1p
+zl@ulBDB1ZJr5{?5mYI`kqYp9-#joaudWNP(I)=s;dX{EBCMJe@mX;>yTnh_5Q!^hU
+zs9G?OT0S;4(=#<UhWOaPSkKG?mybayAT2RBGpEv4DK|eazqlYVndFer%gIm5f`<Yq
+zFu=i%><A-cJqr_Dj>yc(AwJmiQY%UhEhx!9w4fv-_0R%5v0!FosApns3JZ2~BU3#i
+zb2J_})O}zo!8|I(ftk6no-sY+Ah9SJBMwj;LA^LgEIG75S2w@3L>GJdw=^==Gqf<#
+zF*O3Ea6<!Ab5Q0-<$<!U4@@D5L#1%Hv^3B&goV4g9w^^~QY3|$JtQ$NJts8<lHrRn
+z!Wr38V{<(d>Lm5jyp+@;SV*U27QwBB7pm~^GcwgPHuHgnv=J)T(A)%648asbxU>jv
+zO9MRvoJ9>uxjY~-Jr#d28yOnt8PPhN^K&ZG^Yau6@-y>Fifxr(Wi_N0Q7|&K)H5?S
+z(lIo&&@-?=a1AWMDF9N-LaHvLN(EFk!6Oh}6N2j{A0snUJ!4CdiI8fF8r2^tx{b^%
+zp_PG=o&nD4k1CZxPG(MG@}ULE`MCusbt76(!irpIP?{N7>RFna!h#acB_Sx`wJank
+z%?wTT%nd;%QZFb?jScn8jZNqrl!-;j8JT5B%?z}lgym}^b3J1-1xrH{J!4Z-9b;2H
+zOCt*-1xrH%Jqt?<9U}`p0|QG-C6pwEGg(6GN=Q&z8k*}_8kp)BS?ZaYnV3?iRc2vi
+zqGx1e4h~CG3q1?UQ)Nj}VqS4teo?NiQc-?MVo9oou92~xsfDqHxrwof0@Oksa|1n7
+zGfn($J7^*<0hjuSVi#Ay8yM&rf<hh=(uS6ndZvc(h%mG?)HAg-q9ouAEzR{TOlc7C
+ihGrIeX0!--Yyod*YNlsNWXPANCL*PHP_M;~iwgjqLfC--
+
+literal 0
+HcmV?d00001
+
+diff --git a/image/living-data-stores.pikchr b/image/living-data-stores.pikchr
+new file mode 100644
+index 00000000..31809fd5
+--- /dev/null
++++ b/image/living-data-stores.pikchr
+@@ -0,0 +1,3 @@
++Git: box "Git repository" bold "Org documents, Lilac.toml," "tangled files, bibliographies," "CSL styles, images" fit
++Disk: box "Working tree only" bold "objects (.lobj), the archive (.larc)," "the woven site" fit with .n at Git.s + (0, -0.3in)
++Mem: box "Memory only" bold "lilac serve's clients and watchers," "the state of each page in a browser" fit with .n at Disk.s + (0, -0.3in)
+diff --git a/image/living-data-stores.svg b/image/living-data-stores.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e166fe2f38502b635c96373e3017defde318301
+GIT binary patch
+literal 1886
+zcmcC1E=yOa$j!+swpGt4DJihh*Do(G*DE*H%P&gTH!?6V&@V1aS63)5smw{WRZq*$
+zE72{^tV*@Y%*!mvOw6%XS4hrDEH1WHD#*-E&L~n+D9cPOcgnA@RWeX8P%t($)Uz}&
+zQ7|?#(la$vQb<WGNz{d?)J;h&NwrlnGB7eTFflMTG%&I>HB++VvMER`$xukKRq{2m
+z)Uz<K(6Kbqv#{_nvM|y!urx#C8R;3C`9Rfy*ilLfP^T)TW#;5q<>lw4S{IiT<!7hr
+zmS?7vWLSYzK}D>J(vvg{bPRM1G_92s^zFE8N>VFI6e?_$3{6e-EKQA+6e?|%49)e7
+zER+;LQo4zG$r<@Ywo18~DJeOrN($iMC{N8y&nU4~O3KekQBnX|YpaAXSxF%!KQ}Wk
+zF|R~7DX};;Co?bARw+3(ucRn3N6F4Tv*gf%qSS)?;>?o#qDmWmkTp0QVr;HwVuH&d
+znK?Pc+v;DGerQ2TesXDUYF<gP&Y=Z9nK_BcdL{X}IXZZqU}~;sMim#7B<7{(q^2BN
+zkd~Q~3UWbGW>QXOetJ=2K}Ke3F@9H=o9mfV#~IGSK8F^7lQzf=nYoGSsm1UBfTu%4
+z13d#%Ln9p{12a7{6CYy(Lp=*qV|1>ev6-HMg%3<IgiDL`Xlkfugeww2*^`p=7@l90
+zotc+@XhBI)YU-f{`FT0`)1;xfp`I~y;vzpOD>b>K_|O6ky`21{EKQw53raFl4=qS6
+zO3uhEO9hK37A0%qPaB4ohI*ik3(7~B*_EVR0=B(8zbrNH(1PO3l2puu0V+#$jExNR
+zK#9Uq&)mcWjb~(Hsb^v016BuN(;z_@nVINW;*0}IQ-p77ZhlcE5lO+w!c@-?XTl^Y
+z<a0p9(V+#!sYPX}>cxi^B<Ey;3aUd367y0HEhtYcNzO<uB2Y*e8<^rLw@GpiI3X05
+vB$j}3MB1SRsfo!MhZYnhrl%fSkePRALE@nWNk#eP#i>Q`Bm$~5?YOuA9k5?3
+
+literal 0
+HcmV?d00001
+
+-- 
+2.56.1
+

@@ -1,0 +1,694 @@
+From 9321838eebc4d45e10fbd8da762e0ab06a3232e9 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Sat, 19 Dec 2026 17:06:18 +1100
+Subject: [PATCH] living: add the architecture
+
+Add the second living doc. It defines the words that the other docs
+lean on, such as document, cell, object, and archive. Then it lists the
+pieces of Lilac, with a figure of which module calls which, and walks
+through the flow of each subcommand.
+
+Each of compile, archive, tangle, and weave gets a copy of the figure,
+with the calls of that flow numbered in red. lint, serve, and init stay
+inside the CLI, apart from serve's own module, so they get prose only.
+serve.org already has a figure of its calls, which the doc links to.
+
+Co-Authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+Co-Authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/architecture.org          | 342 +++++++++++++++++++++++++++++++
+ living/index.org                 |   6 +-
+ image/living-arch-archive.pikchr |  13 ++
+ image/living-arch-archive.svg    | Bin 0 -> 3214 bytes
+ image/living-arch-compile.pikchr |  13 ++
+ image/living-arch-compile.svg    | Bin 0 -> 3377 bytes
+ image/living-arch-pieces.pikchr  |  13 ++
+ image/living-arch-pieces.svg     | Bin 0 -> 3957 bytes
+ image/living-arch-tangle.pikchr  |  13 ++
+ image/living-arch-tangle.svg     | Bin 0 -> 3205 bytes
+ image/living-arch-weave.pikchr   |  13 ++
+ image/living-arch-weave.svg      | Bin 0 -> 3614 bytes
+ 12 files changed, 412 insertions(+), 1 deletion(-)
+ create mode 100644 living/architecture.org
+ create mode 100644 image/living-arch-archive.pikchr
+ create mode 100644 image/living-arch-archive.svg
+ create mode 100644 image/living-arch-compile.pikchr
+ create mode 100644 image/living-arch-compile.svg
+ create mode 100644 image/living-arch-pieces.pikchr
+ create mode 100644 image/living-arch-pieces.svg
+ create mode 100644 image/living-arch-tangle.pikchr
+ create mode 100644 image/living-arch-tangle.svg
+ create mode 100644 image/living-arch-weave.pikchr
+ create mode 100644 image/living-arch-weave.svg
+
+diff --git a/living/architecture.org b/living/architecture.org
+new file mode 100644
+index 00000000..e517684e
+--- /dev/null
++++ b/living/architecture.org
+@@ -0,0 +1,342 @@
++:PROPERTIES:
++:ID:       4532c542-8b57-4fe9-9616-8bad15ea0737
++:END:
++#+title: Architecture
++
++Freshness: bf5a19962659c3bfffc9c390aaa2c58f17c7b943 (2026-12-21)
++
++* Words
++:PROPERTIES:
++:ID:       2896767c-5461-490c-bca3-17bca6f17b91
++:END:
++
++The rest of this document uses these words. The [[id:a84a785d-5910-473a-8995-1fbfa5ea05d0][global glossary]] has the others.
++
++  - document: An Org file that Lilac reads. It must start with a properties
++    drawer that gives it an ~:ID:~, so that other documents can link to it
++    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:OrgDoc][data:OrgDoc]]).
++
++  - cell: One piece of a document, such as a heading, a paragraph, a list
++    item, or a block ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Cell][data:Cell]]). The parser turns a document into
++    a flat list of cells, not a tree.
++
++  - block: A cell that holds source code, between ~#+begin_src~ and
++    ~#+end_src~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Block][data:Block]]). A block has a name if it has a
++    ~#+name:~ line.
++
++  - Noweb reference: The name of a block in ~<<~ and ~>>~ inside another
++    block. Tangling replaces it with the contents of the named block.
++
++  - root block: A block with a ~:tangle~ header, which names the file that it
++    tangles to ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:getRootBlocks][f:getRootBlocks]]).
++
++  - OID: The UUID of a document or a heading ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::newtype:OID][newtype:OID]]). Links
++    between documents go through OIDs, never through file names.
++
++  - object: A ~.lobj~ file, which ~lilac compile~ makes from one document
++    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Object][data:Object]]). It holds the parsed document, along with a table of
++    what links into it can resolve to.
++
++  - archive: A ~.larc~ file, which ~lilac archive~ makes from all of the
++    objects of a project ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]]). Within an archive, every ~id:~
++    link and every Noweb reference resolves. Tangling, weaving, and linting each
++    read one archive.
++
++  - project configuration: The ~Lilac.toml~ of a project
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:ProjectConf][data:ProjectConf]]). It holds settings for weaving and linting, but
++    not for compiling or archiving.
++
++* Pieces
++:PROPERTIES:
++:ID:       266d34fa-cf62-42b4-b332-87fce9507feb
++:END:
++
++Lilac is one Haskell program, a library and an executable. Each Haskell module
++below is tangled from one Org file. The figure shows how the main modules call
++each other.
++
++#+name: fig:living-arch-pieces
++#+caption: The main modules of Lilac, and which of them calls which. Each of them also uses the types of ~Lilac.Types~. The figure leaves that module out, along with ~Lilac.Util~ and ~Lilac.Serve~.
++#+type: figure
++[[file:../image/living-arch-pieces.svg]]
++
++#+name: fig:living-arch-pieces.pikchr
++#+header: :tangle image/living-arch-pieces.pikchr
++#+header: :collapsed true
++#+begin_src txt
++CLI: box "Main" mono "(the CLI)" fit
++Tangle: box "Lilac.Tangle" mono fit at CLI + (2.8in, 1.2in)
++Weave: box "Lilac.Weave" mono fit at CLI + (2.8in, 0.4in)
++Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
++Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
++
++arrow from CLI.e to Tangle.w "calls" above aligned
++arrow from CLI.e to Weave.w "calls" above aligned
++arrow from CLI.e to Compile.w "calls" above aligned
++arrow from CLI.e to Parse.w "calls" above aligned
++arrow from Weave.s to Compile.n " calls" ljust
++arrow from Compile.s to Parse.n " calls" ljust
++arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e "calls" above aligned
++#+end_src
++
++These are the pieces, and what each one is responsible for:
++
++  - Main (the CLI): Parses the command line, and runs one subcommand
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Main][module:Main]], [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilac][f:lilac]]). It does almost all of the
++    reading and writing of files. The other pieces are mostly pure functions
++    from one kind of data to another, so this is where the order of the steps
++    of each subcommand lives.
++
++  - ~Lilac.Parse~: Parses the text of one document into an ~OrgDoc~
++    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::module:Lilac.Parse][module:Lilac.Parse]], [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:orgDocParser][f:orgDocParser]]). It uses
++    [[https://hackage.haskell.org/package/megaparsec][Megaparsec]].
++
++  - ~Lilac.Types~: Holds the types that the other pieces share, along with
++    their JSON instances ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::module:Lilac.Types][module:Lilac.Types]]). Most of the types
++    are explained where they are first needed, mainly in the parser, and only
++    gathered here. The separate ~lilac-internal~ library holds the constructor of
++    ~GPath~ ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::module:Lilac.Types.Internal][module:Lilac.Types.Internal]]). This way only ~Lilac.Types~
++    and the tests can make a ~GPath~ without checking that it is a valid path.
++
++  - ~Lilac.Compile~: Makes an object out of an ~OrgDoc~ ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkObject][f:mkObject]]),
++    and an archive out of objects ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]]). Making the archive
++    is where Lilac checks links, tangle paths, and OIDs across all documents.
++    It also finds cycles of Noweb references ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findCycles][f:findCycles]]), and reads
++    the files that the documents need from outside of them
++    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:readExternalFiles][f:readExternalFiles]]).
++
++  - ~Lilac.Tangle~: Expands the Noweb references of each root block, and
++    returns each file's path and contents ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlocks][f:expandRootBlocks]]). It
++    writes nothing itself.
++
++  - ~Lilac.Weave~: Turns one object of an archive into the HTML of its page
++    ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]]), using [[https://hackage.haskell.org/package/lucid][Lucid]]. It reads settings and the
++    archive from a ~WeaveConf~ ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::data:WeaveConf][data:WeaveConf]]). It formats citations
++    with [[https://hackage.haskell.org/package/citeproc][Citeproc]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:prepareCitations][f:prepareCitations]]). ~Lilac.Weave.Css~ makes the CSS
++    of the site, with [[https://hackage.haskell.org/package/clay][Clay]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:genCss][f:genCss]]).
++
++  - Frontend: The ClojureScript that makes the woven pages interactive
++    ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::ns:lilac.core][ns:lilac.core]]). We compile it to one JavaScript file,
++    ~lilac.js.injectme~, which we commit ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::sh:update-injectable][sh:update-injectable]]). The
++    CLI embeds that file at compile time ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacJs][f:lilacJs]]), so ~lilac weave
++    --write-js~ needs no JavaScript tools.
++
++  - ~Lilac.Serve~: Serves a directory over HTTP, watches it for changed HTML
++    files, and tells the browser to reload over a WebSocket
++    ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::module:Lilac.Serve][module:Lilac.Serve]]). It depends on none of the other pieces.
++
++  - ~Lilac.Util~: Reads and writes files for the other pieces, with the
++    errors that Lilac prints for them ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Lilac.Util][module:Lilac.Util]]).
++
++  - Build: The ~Makefile~, the Nix files, the linters, and CI, all in
++    [[id:fd28007a-3f93-4393-979b-30b0d18416ff::Makefile][build.org]]. The ~Makefile~ runs Lilac on its own
++    documents ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Tangle sources][make:Tangle sources]]). So a change that breaks Lilac
++    can stop the build from tangling the fix (see
++    [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Lilac binary][make:Lilac binary]]).
++
++* Flows
++:PROPERTIES:
++:ID:       97d182c9-5e73-436f-bd66-fd357bc1f256
++:END:
++
++Each subcommand is one flow. A project runs ~compile~, ~archive~, and then
++~tangle~, ~weave~, or ~lint~, in that order, as the ~Makefile~ of ~lilac init~ does.
++In each figure below, the numbers on the red arrows follow the steps of the
++flow.
++
++** ~lilac compile~
++
++#+name: fig:living-arch-compile
++#+caption: The calls of ~lilac compile~.
++#+type: figure
++[[file:../image/living-arch-compile.svg]]
++
++#+name: fig:living-arch-compile.pikchr
++#+header: :tangle image/living-arch-compile.pikchr
++#+header: :collapsed true
++#+begin_src txt
++CLI: box "Main" mono "(the CLI)" fit
++Tangle: box "Lilac.Tangle" mono fit at CLI + (2.8in, 1.2in)
++Weave: box "Lilac.Weave" mono fit at CLI + (2.8in, 0.4in)
++Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
++Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
++
++arrow from CLI.e to Tangle.w color gray
++arrow from CLI.e to Weave.w color gray
++arrow from CLI.e to Compile.w thick color red "2" bold above aligned
++arrow from CLI.e to Parse.w thick color red "1" bold above aligned
++arrow from Weave.s to Compile.n color gray
++arrow from Compile.s to Parse.n color gray
++arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e color gray
++#+end_src
++
++~lilac compile~ makes one object for each document that it is given
++([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]):
++
++  1) The CLI reads every document in a thread of its own, and parses it with
++     [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:orgDocParser][f:orgDocParser]]. The threads don't evaluate the result, and
++     Haskell is lazy, so the parsing itself happens in the main thread, one
++     document after another.
++
++  2) It makes an object out of each ~OrgDoc~ with [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkObject][f:mkObject]].
++
++  3) It writes each object next to its document, as ~<name>.lobj~. It writes
++     none of them if any document failed to parse, and reports the errors of
++     all of them, so that a ~make~ that compiles many documents at once shows
++     every mistake.
++
++** ~lilac archive~
++
++#+name: fig:living-arch-archive
++#+caption: The calls of ~lilac archive~.
++#+type: figure
++[[file:../image/living-arch-archive.svg]]
++
++#+name: fig:living-arch-archive.pikchr
++#+header: :tangle image/living-arch-archive.pikchr
++#+header: :collapsed true
++#+begin_src txt
++CLI: box "Main" mono "(the CLI)" fit
++Tangle: box "Lilac.Tangle" mono fit at CLI + (2.8in, 1.2in)
++Weave: box "Lilac.Weave" mono fit at CLI + (2.8in, 0.4in)
++Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
++Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
++
++arrow from CLI.e to Tangle.w color gray
++arrow from CLI.e to Weave.w color gray
++arrow from CLI.e to Compile.w thick color red "2, 3" bold above aligned
++arrow from CLI.e to Parse.w color gray
++arrow from Weave.s to Compile.n color gray
++arrow from Compile.s to Parse.n color gray
++arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e color gray
++#+end_src
++
++~lilac archive~ combines objects into one archive ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]]):
++
++  1) The CLI reads each object. It refuses an object path that leaves the
++     current directory ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]]), because weaving puts each
++     page at the path of its object.
++
++  2) [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]] builds the archive, and fails for broken links,
++     Noweb references to blocks that don't exist, duplicate OIDs, duplicate
++     tangle paths, and the other mistakes that it lists.
++
++  3) [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findCycles][f:findCycles]] fails for Noweb references that form a cycle.
++
++  4) The CLI writes the archive to ~--out-file~.
++
++The archive reads nothing but the objects, not even the project configuration.
++[[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside the documents]] says why.
++
++** ~lilac tangle~
++
++#+name: fig:living-arch-tangle
++#+caption: The calls of ~lilac tangle~.
++#+type: figure
++[[file:../image/living-arch-tangle.svg]]
++
++#+name: fig:living-arch-tangle.pikchr
++#+header: :tangle image/living-arch-tangle.pikchr
++#+header: :collapsed true
++#+begin_src txt
++CLI: box "Main" mono "(the CLI)" fit
++Tangle: box "Lilac.Tangle" mono fit at CLI + (2.8in, 1.2in)
++Weave: box "Lilac.Weave" mono fit at CLI + (2.8in, 0.4in)
++Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
++Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
++
++arrow from CLI.e to Tangle.w thick color red "1" bold above aligned
++arrow from CLI.e to Weave.w color gray
++arrow from CLI.e to Compile.w color gray
++arrow from CLI.e to Parse.w color gray
++arrow from Weave.s to Compile.n color gray
++arrow from Compile.s to Parse.n color gray
++arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e color gray
++#+end_src
++
++~lilac tangle~ writes the file of each root block ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]]):
++
++  1) [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlocks][f:expandRootBlocks]] expands every root block of the archive. If
++     any of them fails, the CLI stops before it writes anything.
++
++  2) The CLI checks that nothing on disk is in the way of any of the files,
++     such as a directory at one of their paths
++     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForOutputPathsInTheWay][f:dieForOutputPathsInTheWay]]).
++
++  3) It writes each file whose contents differ from the file on disk
++     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]]). Then it makes the file of each root block with a
++     ~:shebang~ header executable ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:scriptPaths][f:scriptPaths]]).
++
++** ~lilac weave~
++
++#+name: fig:living-arch-weave
++#+caption: The calls of ~lilac weave~.
++#+type: figure
++[[file:../image/living-arch-weave.svg]]
++
++#+name: fig:living-arch-weave.pikchr
++#+header: :tangle image/living-arch-weave.pikchr
++#+header: :collapsed true
++#+begin_src txt
++CLI: box "Main" mono "(the CLI)" fit
++Tangle: box "Lilac.Tangle" mono fit at CLI + (2.8in, 1.2in)
++Weave: box "Lilac.Weave" mono fit at CLI + (2.8in, 0.4in)
++Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
++Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
++
++arrow from CLI.e to Tangle.w color gray
++arrow from CLI.e to Weave.w thick color red "2" bold above aligned
++arrow from CLI.e to Compile.w thick color red "1" bold above aligned
++arrow from CLI.e to Parse.w color gray
++arrow from Weave.s to Compile.n thick color red " 3" bold ljust
++arrow from Compile.s to Parse.n color gray
++arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e thick color red " 4" bold ljust
++#+end_src
++
++~lilac weave~ writes one page for each object of the archive
++([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]]):
++
++  1) The CLI reads the project configuration. Then
++     [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:readExternalFiles][f:readExternalFiles]] reads the CSL styles and bibliographies, and
++     checks the ~file:~ links and citations.
++
++  2) The CLI formats the citations of every page with
++     [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:prepareCitations][f:prepareCitations]], before it weaves any page. This is because
++     a page can show glossary terms from other pages, along with their
++     citations. Then it weaves all pages at once, in separate threads, with
++     [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]].
++
++  3) The weaver calls ~Lilac.Compile~ to name the cells that it links to
++     ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:gciToName][f:gciToName]]).
++
++  4) The weaver calls ~Lilac.Parse~ for helpers on prose, such as
++     [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:compressProse][f:compressProse]].
++
++  5) The CLI checks every page for an HTML ~id~ that appears twice
++     ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]]), and checks that nothing on disk is
++     in the way of any output.
++
++  6) It writes each page, and the CSS and JavaScript if it was asked to, but
++     only those whose contents changed. Then it copies the images of figures
++     into ~--out-dir~.
++
++** ~lilac lint~, ~lilac serve~, and ~lilac init~
++
++These three flows stay inside the CLI, apart from ~lilac serve~, so they have no
++figure of their own.
++
++  - ~lilac lint~: Lists the tangle paths of the archive, and compares them
++    with the files that Git tracks, apart from those that the
++    ~nonTangledPathspecs~ of the project configuration leave out
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]], [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitLsFiles][f:gitLsFiles]]).
++
++  - ~lilac serve~: Starts a thread that watches the directory
++    ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:fsWatcher][f:fsWatcher]]), and serves the directory with [[https://hackage.haskell.org/package/warp][Warp]]
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacServe][f:lilacServe]]). [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::fig:lilac-serve][fig:lilac-serve]] shows the calls between
++    the browser and the server.
++
++  - ~lilac init~: Writes a starter ~index.org~ and ~Lilac.toml~. It refuses to
++    overwrite any file that is already there ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]]). Then it
++    runs its own binary to compile, archive, and tangle the new ~index.org~,
++    which tangles the ~Makefile~ and the other starter files. Last, it runs
++    ~make tangle weave~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]]).
+diff --git a/living/index.org b/living/index.org
+index 55fb0f3d..e3f028f6 100644
+--- a/living/index.org
++++ b/living/index.org
+@@ -4,10 +4,11 @@
+ #+title: Living Docs
+ 
+ #+name: index
+ #+begin_src txt
+ overview.org
++architecture.org
+ #+end_src
+ 
+ * Introduction
+ :PROPERTIES:
+ :ID:       350e5907-35af-4f41-947a-69c1becec9d8
+@@ -29,10 +30,13 @@ the code instead.
+ 
+ Each doc covers one subject:
+ 
+   - [[id:f28d60da-5a7b-4654-ab27-4c30d09e1e00][Overview]]: What Lilac is for, who uses it, and a map of the repository.
+ 
++  - [[id:4532c542-8b57-4fe9-9616-8bad15ea0737][Architecture]]: The pieces of Lilac, how they depend on each other, and
++    the path that each subcommand takes through them.
++
+ * Reading order
+ :PROPERTIES:
+ :ID:       f7112a6e-5ce3-472d-ad70-f329c294f1d1
+ :END:
+ 
+@@ -40,11 +44,11 @@ Each doc covers one subject:
+ which living docs to read, and in what order.
+ 
+   1) [Overview.] Read the [[id:f28d60da-5a7b-4654-ab27-4c30d09e1e00][Overview]], to learn what Lilac is for, and who uses
+      it.
+ 
+-  2) [Pieces.] Read the Architecture: the pieces, and the flow of the
++  2) [Pieces.] Read the [[id:4532c542-8b57-4fe9-9616-8bad15ea0737][Architecture]]: the pieces, and the flow of the
+      subcommand that your task goes through.
+ 
+   3) [Data?] If the task changes what goes into an object or an archive, or
+      which files Lilac reads or writes, read Data and State.
+ 
+diff --git a/image/living-arch-archive.pikchr b/image/living-arch-archive.pikchr
+new file mode 100644
+index 00000000..a202ffdc
+--- /dev/null
++++ b/image/living-arch-archive.pikchr
+@@ -0,0 +1,13 @@
++CLI: box "Main" mono "(the CLI)" fit
++Tangle: box "Lilac.Tangle" mono fit at CLI + (2.8in, 1.2in)
++Weave: box "Lilac.Weave" mono fit at CLI + (2.8in, 0.4in)
++Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
++Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
++
++arrow from CLI.e to Tangle.w color gray
++arrow from CLI.e to Weave.w color gray
++arrow from CLI.e to Compile.w thick color red "2, 3" bold above aligned
++arrow from CLI.e to Parse.w color gray
++arrow from Weave.s to Compile.n color gray
++arrow from Compile.s to Parse.n color gray
++arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e color gray
+diff --git a/image/living-arch-archive.svg b/image/living-arch-archive.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..8b8841aa4b6252ac9d9a0f823a868a1b14b0d6b8
+GIT binary patch
+literal 3214
+zcmcC1E=yOa$j!+swpGt4DJihh*Do(G*DE*H%P&gTH!?6V&@V1aS63)5smw{WRZq*$
+zE72{^tV*@Y%*!mvOw6%XS4hrDEH1WHD#*-E&L~n+D9cPOcgnA@RWeX8P%yPH&@(fz
+zP%ySI&@(hsQb<WGNz{d?)J;h&NwrlnGB7eTFflMTG%&I>HB++VvMER`$xukKRq{2`
+zGc?mNGBnjQvhcC6(6cl!#o!v6ndn(q_<&VH*ilLfP{%5zW#;5q<>lw4S{IiT<!7hr
+zmS?7vWLSX|Lq)8L(vvg{bPRM1G_92s^zFE8N>VFI6e?_$OicAmjg2gn6e?|%3@r?l
+z6hIQXiFwHx`9-!$xtS>`IjKqt;NVD0%+1WHv{lN@&&w|^NK6KaXXfPCDj^J4Qb@_q
+z&CE;8E746#EKbeI%uBUZN>0ryDN4*yvhz*M%(Kx4S%AX<Mh1}311Z6D14(vilw_nH
+zTHx&CsR_3c9^S?lW_m`JCOXDOdL}-mhK72E=7y*oP|*3nlz}+Z3T+b$J#%AYNNAhu
+zfx;cTUqQ)_;_&v#%t=hv3rWmN&q>7+3YLa?28I?oh9>5EW<I6{W_l(j7(7FBJ!3N;
+zW0+Dfmlk0GiV6#wCO$}Dgr_E!VG9cjLp@V-LmeYCBRvZrQ$tfd3riDpp0SahshN*4
+zOevU4gRn3H#RomY!Z|;;AQNB8FgCY<rwbIeiMgIRB2^fJxikm~V^D0+BP0S6i;9s_
+zMSf0YdVZclL4IalNwKXGtQ;@|WmpAca|=CF15o17voJ8SR4_I-(K9qN)-klyGd4Cd
+zRYED0K_#Q1k%bNvYbt??UU)eKE9(s{4fG5wz$wev&_u_`K+n+J*n;Hp9cl^4GFT~J
+zfbJDoMh53MaBXF3XsBaoY@ugiVF>n{g{6^>p|OFUv84$`elgWEHq$XQHr6vWwWNtx
+zVEGW7T@;MXjP;DoOm&P*4fM<n3>A#cO!X|xEOd;F&GjrTutbZIsVTTV#2+Q*#(D;z
+zlEB1F&%n@#pg)ZDj7*TLT$m+jm9CMosh$xihATns0y8~hb9_Z#d1_{QMv1LbQhrW~
+zk^-o*hg7*R!<7_DiW2jR)AEaQZIz1hOA<>`H9(b`v5BF%k%@@{)HWR>Lr^Sh;;*BP
+zbPg>rMpPC!(hnqOLeh)5v5v8sfu5zIg0Y1$I4c;N8ta)DQj~f?!EFIH*MM-SgDPm`
+zP$wcIm_RCG9V2ilu3%zfqGw`gtYc(ksApiJU}9>lXJ88BlHw7VxsXZ~#xpW9)1yg#
+zhFJh9g5lmUHa62ULU;qhCC3|(`Ve6YP2vL9^nfNRQ$uq-OEU`{V^a$~Q!@oP*UVhc
+zh!j7-j5Rbi(lfE}F*Ub<G;mP45KDbb4UP1S3_vN)NY8?#sL};Ba<lR?^Q?;UOY>3)
+Mq(e|A!;Xs!04G(D+W-In
+
+literal 0
+HcmV?d00001
+
+diff --git a/image/living-arch-compile.pikchr b/image/living-arch-compile.pikchr
+new file mode 100644
+index 00000000..005d7786
+--- /dev/null
++++ b/image/living-arch-compile.pikchr
+@@ -0,0 +1,13 @@
++CLI: box "Main" mono "(the CLI)" fit
++Tangle: box "Lilac.Tangle" mono fit at CLI + (2.8in, 1.2in)
++Weave: box "Lilac.Weave" mono fit at CLI + (2.8in, 0.4in)
++Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
++Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
++
++arrow from CLI.e to Tangle.w color gray
++arrow from CLI.e to Weave.w color gray
++arrow from CLI.e to Compile.w thick color red "2" bold above aligned
++arrow from CLI.e to Parse.w thick color red "1" bold above aligned
++arrow from Weave.s to Compile.n color gray
++arrow from Compile.s to Parse.n color gray
++arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e color gray
+diff --git a/image/living-arch-compile.svg b/image/living-arch-compile.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..189f0a31491ce18c2ed2c83b646edfeeb233b5f3
+GIT binary patch
+literal 3377
+zcmcC1E=yOa$j!+swpGt4DJihh*Do(G*DE*H%P&gTH!?6V&@V1aS63)5smw{WRZq*$
+zE72{^tV*@Y%*!mvOw6%XS4hrDEH1WHD#*-E&L~n+D9cPOcgnA@RWeX8P%yPH&@(fz
+zP%ySI&@(hsQb<WGNz{d?)J;h&NwrlnGB7eTFflMTG%&I>HB++VvMER`$xukKRq{2`
+zGc?mNGBnjQvhcC6(6cl!#o!v6ndn(q_<&VH*ilLfP{%5zW#;5q<>lw4S{IiT<!7hr
+zmS?7vWLSX|Lq)8L(vvg{bPRM1G_92s^zFE8N>VFI6e?_$OicAmjg2gn6e?|%3@r?l
+z6hIQXiFwHx`9-!$xtS>`IjKqt;NVD0%+1WHv{lN@&&w|^NK6KaXXfPCDj^J4Qb@_q
+z&CE;8E746#EKbeI%uBUZN>0ryDN4*yvhz*M%(Kx4S%AX<Mh1}311Z6D14(vilw_nH
+zTHx&CsR_3c9^S?lW_m`JCOXDOdL}-mhK72E=7y*oP|*3nlz}+Z3T+b$J#%AYNNAhu
+zfx;cTUqQ)_;_&v#%t=hv3rWmN&q>7+3YLa?28I?oh9>5EW<I6{W_l(j7(7FBJ!3N;
+zW0+Dfmlk0GiV6#wCO$}Dgr_E!VG9cjLp@V-LmeYCBRvZrQ$tfd3riDpp0SahshN*4
+zOevU4gRn3H#RomY!Z|;;AQNB8FgCY<rwbIeiMgIRB2^fJxikm~V^D0+BP0S6i;9s_
+zMSf0YdVZclL4IalNwKXGtQ;@|WmpAca|=CF15o17voJ8SR4_I-(K9qN)-klyGd4Cd
+zRYED0K_#Q1k%bNvYbt??UU)eKE9(s{4fG5wz$wev&_u_`K+n+J*n;Hp9cl^4GFT~J
+zfbJDoMh53MaBXF3XsBaoY@ugiVF>n{g{6^>p|OFUv84$`elgWEHq$XQHr6vWwWNtx
+zVEGW7T@;MXjP;DoOm&P*4fM<n3>A#cO!X|xEOd;F&GjrTutbZIsVTTV#2+Q*#(D;z
+zlEB1F&%n@#pg)ZDj7*TLT$m+jm9CMosh$xihATns0y8~hb9_Z#d1_{QMv1LbQhrW~
+zk^-o*hg7*R!<7_DiW2jR)AEaQZIz1hOA<>`H9(b`v5BF%k%@@{)HWR>Lr^Sh;;*BP
+z5ETWEv;)bN3dZI}dKLzTI>x4!dX`3}3dZJ^dPc^kI>sgzdS>Qkm}v*@T>N>!SkKhZ
+zLdV$DLXU`aLv(ms>RFl@fva63Gh;nVs)x6crJlK&g^7WQAt=1Tw&@s|o9UTY5D0HW
+zoZ)Q(X)EX$fh!sX6B83X6GLMiBO^mS0}}-kQ)4{?Qy3RBw2=z~)Fciw7gF!Tct%EM
+zdNe6=U=~1X3Ai_mjm`9o5Z-`r$?*oH%0}2iIFo|fbI6$#IjEo+6}{YqwT_@^-_+1t
+z&(aK<O3f7DTr+b$BU1bTGuF`9NYBK=$JE>c(gs82LM-($H8j#QGO*Bra0wPgNWRns
+ZwZpUWGxMy9@=Nnl2>2b;53=Lp0sx^V!R-J5
+
+literal 0
+HcmV?d00001
+
+diff --git a/image/living-arch-pieces.pikchr b/image/living-arch-pieces.pikchr
+new file mode 100644
+index 00000000..21fa9b5b
+--- /dev/null
++++ b/image/living-arch-pieces.pikchr
+@@ -0,0 +1,13 @@
++CLI: box "Main" mono "(the CLI)" fit
++Tangle: box "Lilac.Tangle" mono fit at CLI + (2.8in, 1.2in)
++Weave: box "Lilac.Weave" mono fit at CLI + (2.8in, 0.4in)
++Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
++Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
++
++arrow from CLI.e to Tangle.w "calls" above aligned
++arrow from CLI.e to Weave.w "calls" above aligned
++arrow from CLI.e to Compile.w "calls" above aligned
++arrow from CLI.e to Parse.w "calls" above aligned
++arrow from Weave.s to Compile.n " calls" ljust
++arrow from Compile.s to Parse.n " calls" ljust
++arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e "calls" above aligned
+diff --git a/image/living-arch-pieces.svg b/image/living-arch-pieces.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..5631a771a5167e899d3c35efc246a950c67fd981
+GIT binary patch
+literal 3957
+zcmcC1E=yOa$j!+swpGt4DJihh*Do(G*DE*H%P&gTH!?6V&@V1aS63)5smw{WRZq*$
+zE72{^tV*@Y%*!mvOw6%XS4hrDEH1WHD#*-E&L~n+D9cPOcgnA@RWeX8P%yPH&@(fz
+zP%ySI&@(hsQb<WGNz{d?)J;h&NwrlnGB7eTFflMTG%&I>HB++VvMER`$xukKRq{2`
+zGc?mNGBnjQvhcC6(6cl!#o!v6ndn(q_<&VH*ilLfP{%5zW#;5q<>lw4S{IiT<!7hr
+zmS?7vWLSX|Lq)8L(vvg{bPRM1G_92s^zFE8N>VFI6e?_$OicAmjg2gn6e?|%3@r?l
+z6hIQXiFwHx`9-!$xtS>`IjKqt;NVD0%+1WHv{lN@&&w|^NK6KaXXfPCDj^J4Qb@_q
+z&CE;8E746#EKbeI%uBUZN>0ryDN4*yvhz*M%(Kx4S%AX<Mh1}311Z6D14(vilw_nH
+zTHx&CsR_3c9^S?lW_m`JCOXDOdL}-mhK72E=7y*oP|*3nlz}+Z3T+b$J#%AYNNAhu
+zfx;cTUqQ)_;_&v#%t=hv3rWmN&q>7+3YLa?28I?oh9>5EW<I6{W_l(j7(7FBJ!3N;
+zW0+Dfmlk0GiV6#wCO$}Dgr_E!VG9cjLp@V-LmeYCBRvZrQ$tfd3riDpp0SahshN*4
+zOevU4gRn3H#RomY!Z|;;AQNB8FgCY<rwbIeiMgIRB2^fJxikm~V^D0+BP0S6i;9s_
+zMSf0YdVZclL4IalNwKXGtQ;@|WmpAca|=CF15o17voJ8SR4_I-(K9qN)-klyGd4Cd
+zRYED0kxE8Tp$jj8V5PjFrGcJ-1vpI^8=B}C8R!|B8(UDPWH&N4*E0i`G?s>XmN<hE
+zqf{*^O3W)x%P-2cRVvCaNi0d#&^0#DGc>g{Fg3I=Q2-mOV`yNkXJ(;^zr0UQ%*iQ6
+z6g=p`3M*8=c^_PJni?AF7#dsXSy&i?!`Z^pNXO9FK+o9Hgv@X?)iXBJF*G*TGc~oO
+zR<K&?S(+Jv1J=;QQqPp4kTo>WGq*G`Ha4@gR4_6Io2+AKW~gUGVc5b7DR5b$U~Fco
+zXJTxkV`O5fXJ%=lU~F!vXJ}xgV`O5eXJlwjUf7zO>REz}Fw-+Nqgs+R)iVO6|4LAM
+z$z0EnlCTBU>&7OA=0+x<L<=@p$H)+rxTunBA%znpnVK8x7@HaBSsE%BTNr~&17lNT
+zJrhIn0@lI|TrY!6G%%umqBSxz(KDwcV2v#G%*`xJ3``6`0Sig9M&@RECX}UF6G+=g
+z#|T`pDwvp<=$RNA>lhgs>KT|Qn3x*t8JNPj#04zOL`Vw<#xpW9)1y*)g&GMd3&2G=
+zS`((YB(bPONdeSAC%&0{XaW9$6Kbmtq~3)Gl(Dgyo)IFTAY9S{3ex;Rm`|nD2Q?5J
+zOvVPFZVo+y3D%;8W>ix{b3IEl3ms!q3q4aa1vuBtT+fKOP=Xm~2(GYvOwBDIEoM|M
+z#5x~SLnA#S0}CApmy}$r3+gpx<!9zu73G)ar4a1FnVJ}Z+yM?<BV$v_s(K4h;Fwz)
+X7+V-AKn>P`G)PG*G(ml7J1#B&t*?4<
+
+literal 0
+HcmV?d00001
+
+diff --git a/image/living-arch-tangle.pikchr b/image/living-arch-tangle.pikchr
+new file mode 100644
+index 00000000..b63bcce9
+--- /dev/null
++++ b/image/living-arch-tangle.pikchr
+@@ -0,0 +1,13 @@
++CLI: box "Main" mono "(the CLI)" fit
++Tangle: box "Lilac.Tangle" mono fit at CLI + (2.8in, 1.2in)
++Weave: box "Lilac.Weave" mono fit at CLI + (2.8in, 0.4in)
++Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
++Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
++
++arrow from CLI.e to Tangle.w thick color red "1" bold above aligned
++arrow from CLI.e to Weave.w color gray
++arrow from CLI.e to Compile.w color gray
++arrow from CLI.e to Parse.w color gray
++arrow from Weave.s to Compile.n color gray
++arrow from Compile.s to Parse.n color gray
++arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e color gray
+diff --git a/image/living-arch-tangle.svg b/image/living-arch-tangle.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..a84e9b9a526e42dbf740b809b516c9692e5e664d
+GIT binary patch
+literal 3205
+zcmcC1E=yOa$j!+swpGt4DJihh*Do(G*DE*H%P&gTH!?6V&@V1aS63)5smw{WRZq*$
+zE72{^tV*@Y%*!mvOw6%XS4hrDEH1WHD#*-E&L~n+D9cPOcgnA@RWeX8P%yPH&@(fz
+zP%ySI&@(hsQb<WGNz{d?)J;h&NwrlnGB7eTFflMTG%&I>HB++VvMER`$xukKRq{2`
+zGc?mNGBnjQvhcC6(6cl!#o!v6ndn(q_<&VH*ilLfP{%5zW#;5q<>lw4S{IiT<!7hr
+zmS?7vWLSX|Lq)8L(vvg{bPRM1G_92s^zFE8N>VFI6e?_$OicAmjg2gn6e?|%3@r?l
+z6hIQXiFwHx`9-!$xtS>`IjKqt;NVD0%+1WHv{lN@&&w|^NK6KaXXfPCDj^J4Qb@_q
+z&CE;8E746#EKbeI%uBUZN>0ryDN4*yvhz*M%(Kx4S%AX<Mh1}311Z6D14(vilw_nH
+zTHx&CsR_3c9^S?lW_m`JCOXDOdL}-mhK72E=7y*oP|*3nlz}+Z3T+b$J#%AYNNAhu
+zfx;cTUqQ)_;_&v#%t=hv3rWmN&q>7+3YLa?28I?oh9>5EW<I6{W_l(j7(7FBJ!3N;
+zW0+Dfmlk0GiV6#wCO$}Dgr_E!VG9cjLp@V-LmeYCBRvZrQ$tfd3riDpp0SahshN*4
+zOevU4gRn3H#RomY!Z|;;AQNB8FgCY<rwbIeiMgIRB2^fJxikm~V^D0+BP0S6i;9s_
+zMSf0YdVZclL4IalNwKXGtQ;@|WmpAca}zx?14|uaLp@V76JrHqGYdTfOA8$%13hC?
+z3v(ruLK##t8kw4c3tlBqu?sJQVCB4_rGcJ-g^#hhg`S0xiH?z>o|%z>1;Mi2SkK4=
+zxon47f>yd48Jp{wflC`pP$`EmgO#Udre~DcDkbITq$nwXsuW1U4l`Lvp`<7=uQ)Bg
+zDA!i0D8D4JBvnJ#*g((F)Y8Dz(85FkY?qFqfw7*Mg(m)rzz|Uyp@%iBqyZNQ;Of-W
+z&``(F*h0_3!cYMmOqNDEhQ<bZ#+D|Sfo*7Hp##O5_ygR+RL|H<$I#eV&(zeCV0eS-
+z0Oat7+5xf)R-+c6dj(cdfb+A0v6-cwiLr@}k%^_AnWc$>vALn1p@ET(k%^(6ks+3J
+zgKPzUub7+aS%M5Q(=#<AoOH<X3N%(A84?l;=Ege4W(Ineh6=_O#(IWk#yZBP#(E}(
+z6vc@dxJCk*YhXl+I5C0LzdA<X!dt<_#6-`;&{)UF$WYI~M8U+=SkJ%|#wEogFmoYw
+zDU4@iWTr=x_<&geDS6@EFg7;RGeUR+!X?KWkZKTN3r*qz*5ZIBDpNyqJxenS9b;1q
+zJySCUIM>Wv&xjO1z>GBnmmof-<`$544JsF6sgJ3lk)Dx(g${&EN{Z73wQaNVGxMy9
+R@=Nnl2$T(=zJ(nZ7XVSIjx7KH
+
+literal 0
+HcmV?d00001
+
+diff --git a/image/living-arch-weave.pikchr b/image/living-arch-weave.pikchr
+new file mode 100644
+index 00000000..617f2443
+--- /dev/null
++++ b/image/living-arch-weave.pikchr
+@@ -0,0 +1,13 @@
++CLI: box "Main" mono "(the CLI)" fit
++Tangle: box "Lilac.Tangle" mono fit at CLI + (2.8in, 1.2in)
++Weave: box "Lilac.Weave" mono fit at CLI + (2.8in, 0.4in)
++Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
++Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
++
++arrow from CLI.e to Tangle.w color gray
++arrow from CLI.e to Weave.w thick color red "2" bold above aligned
++arrow from CLI.e to Compile.w thick color red "1" bold above aligned
++arrow from CLI.e to Parse.w color gray
++arrow from Weave.s to Compile.n thick color red " 3" bold ljust
++arrow from Compile.s to Parse.n color gray
++arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e thick color red " 4" bold ljust
+diff --git a/image/living-arch-weave.svg b/image/living-arch-weave.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..18766407a70658cb014521ae118e587772233021
+GIT binary patch
+literal 3614
+zcmcC1E=yOa$j!+swpGt4DJihh*Do(G*DE*H%P&gTH!?6V&@V1aS63)5smw{WRZq*$
+zE72{^tV*@Y%*!mvOw6%XS4hrDEH1WHD#*-E&L~n+D9cPOcgnA@RWeX8P%yPH&@(fz
+zP%ySI&@(hsQb<WGNz{d?)J;h&NwrlnGB7eTFflMTG%&I>HB++VvMER`$xukKRq{2`
+zGc?mNGBnjQvhcC6(6cl!#o!v6ndn(q_<&VH*ilLfP{%5zW#;5q<>lw4S{IiT<!7hr
+zmS?7vWLSX|Lq)8L(vvg{bPRM1G_92s^zFE8N>VFI6e?_$OicAmjg2gn6e?|%3@r?l
+z6hIQXiFwHx`9-!$xtS>`IjKqt;NVD0%+1WHv{lN@&&w|^NK6KaXXfPCDj^J4Qb@_q
+z&CE;8E746#EKbeI%uBUZN>0ryDN4*yvhz*M%(Kx4S%AX<Mh1}311Z6D14(vilw_nH
+zTHx&CsR_3c9^S?lW_m`JCOXDOdL}-mhK72E=7y*oP|*3nlz}+Z3T+b$J#%AYNNAhu
+zfx;cTUqQ)_;_&v#%t=hv3rWmN&q>7+3YLa?28I?oh9>5EW<I6{W_l(j7(7FBJ!3N;
+zW0+Dfmlk0GiV6#wCO$}Dgr_E!VG9cjLp@V-LmeYCBRvZrQ$tfd3riDpp0SahshN*4
+zOevU4gRn3H#RomY!Z|;;AQNB8FgCY<rwbIeiMgIRB2^fJxikm~V^D0+BP0S6i;9s_
+zMSf0YdVZclL4IalNwKXGtQ;@|WmpAca|=CF15o17voJ8SR4_I-(K9qN)-klyGd4Cd
+zRYED0K_#Q1k%bNvYbt??UU)eKE9(s{4fG5wz$wev&_u_`K+n+J*n;Hp9cl^4GFT~J
+zfbJDoMh53M1!HqlJtI?d9YYf%Jp&6P1!Hp~Jqu$ULnBK)V^c#+uNaw{g6j|h-Z0WL
+zHP$gSHqkS%B<u@gJtGt3S_)<dT0LcCY^i5yW&|lYL8YiUzS5#RH8VY<#8xROKPN>=
+z0aQOiYAKlEN(v=KiFw6o`9-<5N=5l4i6yBTx`qaN=9VVL#%7k53Q+5G49yJnj4U+q
+z*K0<I!WBKdVTA=aPb(Ok8S5FFnd%ss8t9oD7%CW>nd(`XS?CxUo9kIxU`ac0_u@@A
+z=EiykpyJBJOwYj3h+w)QI>b%&j6lh-64ZDx(=(=eh=XcgV-rJjBNGz^BV({_I!1;T
+zdKQEN+z@wwLlZcp=m2L{3v*)~V>1IiOG5=?3uACzH8wTYGr^L+k#i7%G!6=C3$VEc
+zghL$Ef<R8=$o4?fIeJbt0i|(cV;v)KHKSl+Vx(teY7A{9Dwvp>>KPfrxWr~un3<3o
+zAI38>GS;&s><1!K4b)UfJ_VO+X!*3bB(bOj+M*<!P4P7+4=pgpnGT@N(1FxV3MM8d
+zdM1X(I>yFkdPXJ+CZ@)E2Bt7BX7C}$4{ADqnG0zsz<9<cgu{=FGyrRpK@+p7k+Gh+
+zk%f-2shOUM0-R@Nsb_44=?CmZ2h2!AV<SBi3m;Q+3rMREl?$;D+zv9Z0HtyxJqwab
+za$Qi%KPx{o&#EZDG%p1??Zey!P4}SYFQ^}4YGMR(2{_$gZ2?g;-I&1B4XD#+$HfHz
+Dn#T`C
+
+literal 0
+HcmV?d00001
+
+-- 
+2.56.1
+

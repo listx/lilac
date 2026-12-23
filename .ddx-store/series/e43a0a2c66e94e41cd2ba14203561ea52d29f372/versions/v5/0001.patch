@@ -1,0 +1,453 @@
+From 8743efc65f28e2d939b66ed9d2af76ba753f707b Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Sat, 19 Dec 2026 17:02:29 +1100
+Subject: [PATCH] living: add the index and the overview
+
+Lilac has design docs, which record decisions at one point in time, but
+nothing that describes how the code fits together as it is now. Start
+a set of living docs for that, in a "living" directory of their own.
+Each one names the commit that it last described on a "Freshness" line,
+here the release of 0.4.0.0.
+
+This first commit adds the index of the living docs, with the order in
+which to read them, and the overview: what Lilac is for, who uses it, a
+figure of the programs around it, and a map of the repository. The
+other docs follow in their own commits.
+
+The build has to know about the new directory. Add it to the Org files
+that "make" compiles, and to the pathspecs that "lilac lint" leaves out,
+as we do for "design". Also say in CLAUDE.md that its Org files are
+part of the source.
+
+Co-Authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+Co-Authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ index.org                    |   8 +++
+ build.org                    |  13 ++--
+ living/index.org             |  62 ++++++++++++++++++
+ living/overview.org          | 118 +++++++++++++++++++++++++++++++++++
+ tangle-loop.sh               |   2 +-
+ CLAUDE.md                    |  11 ++--
+ Lilac.toml                   |   1 +
+ Makefile                     |   2 +-
+ image/living-overview.pikchr |  11 ++++
+ image/living-overview.svg    | Bin 0 -> 3169 bytes
+ 10 files changed, 215 insertions(+), 13 deletions(-)
+ create mode 100644 living/index.org
+ create mode 100644 living/overview.org
+ create mode 100644 image/living-overview.pikchr
+ create mode 100644 image/living-overview.svg
+
+diff --git a/index.org b/index.org
+index c8bcd9b2..7d44b290 100644
+--- a/index.org
++++ b/index.org
+@@ -15,10 +15,11 @@ weave.org
+ fe.org
+ serve.org
+ user-manual.org
+ plan.org
+ design
++living
+ release-notes.org
+ #+end_src
+ 
+ * Lilac
+ :PROPERTIES:
+@@ -32,10 +33,12 @@ and Noweb]]), and also weave (i.e., publish) the same files to HTML for a more
+ pleasant reading experience. You can use Lilac as a static site generator (and
+ indeed, this website is built with Lilac).
+ 
+ This document is mainly concerned with how Lilac is implemented. If you simply
+ want to learn how to /use/ Lilac, read the [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]].
++If you want to know how the pieces of the code fit together before you change
++them, read the [[id:caccf55f-6ce3-48fe-9060-2c5e27a6f775][Living Docs]].
+ 
+ ** Version
+ :PROPERTIES:
+ :ID:       ee7a98ad-6b13-4489-9a04-58a7c80899e7
+ :END:
+@@ -91,10 +94,11 @@ nonTangledPathspecs = [ # (ref:toml:RawProjectConfig-nonTangledPathspecs)
+     ":(exclude,top).gitmodules", # (ref:tracked_files-generated-by-git)
+     ":(exclude,top)LICENSE",
+     ":(exclude,top,glob)image/*.svg",
+     ":(exclude,top,glob)*.org",
+     ":(exclude,top,glob)design/*.org",
++    ":(exclude,top,glob)living/**/*.org",
+     ":(exclude,top)image/PNG-Gradient.png", # (ref:tracked_files-images)
+     ":(exclude,top)lilac.js.injectme", # (ref:tracked_files-generated-js)
+     ":(exclude,top)bib.json", # (ref:tracked_files-bibliographical-refs)
+     ":(exclude,top)csl-styles", # (ref:tracked_files-csl-styles-repo)
+     ":(exclude,top)nix/sources.json", # (ref:tracked_files-generated-by-niv)
+@@ -190,10 +194,14 @@ surrounding the Lilac project, not just how it's implemented.
+   - [[id:1b7255d6-5d8a-4082-8d84-4852f66333dc][=release-notes.org=]] :: Records noteworthy changes between
+     releases.
+ 
+   - [[id:3f6a37e2-2090-4941-a70d-5bd17997ad93][=design=]] :: Design documents for larger changes.
+ 
++  - [[id:caccf55f-6ce3-48fe-9060-2c5e27a6f775][~living~]] :: The living docs, which describe the code as it is, as of
++    the commit that each of them names. Start here for an overview of how the
++    pieces fit together.
++
+ *** Literate programming and Noweb
+ :PROPERTIES:
+ :ID:       6ef55b7a-28f8-45cd-aa9b-7d9e10a3ab52
+ :END:
+ 
+diff --git a/build.org b/build.org
+index f5a697ff..5838812b 100644
+--- a/build.org
++++ b/build.org
+@@ -979,11 +979,11 @@ understand Org syntax or settings that were added after that.
+ The Org files are all of the files that make up this project. We discover these
+ files in [[sh:find-org-files]] and reuse the same ~find~ invocation in [[tangle-loop.sh]].
+ 
+ #+name: sh:find-org-files
+ #+begin_src sh
+-find . -maxdepth 1 -type f -name "*.org" && find ./design -type f -name "*.org"
++find . -maxdepth 1 -type f -name "*.org" && find ./design ./living -type f -name "*.org"
+ #+end_src
+ 
+ We can't just find all Org files recursively from the root, because some files
+ are used in tests and are not part of the set of Org files we normally use.
+ 
+@@ -3017,15 +3017,16 @@ keep up to date.
+ #+name: CLAUDE.md
+ #+header: :tangle CLAUDE.md
+ #+begin_src markdown
+ # This repository must always use literate programming
+ 
+-Lilac is written in Lilac. The Org files (`*.org` and `design/*.org`) are the
+-source of truth. Source files such as `src/**/*.hs`, `lilac.cabal`, `Makefile`,
+-`nix/*.nix`, and this `CLAUDE.md` are tangled output, and `make tangle`
+-overwrites them. This applies to every change, however small, and even if the
+-request names a tangled file (for example "fix this bug in `src/Foo.hs`").
++Lilac is written in Lilac. The Org files (`*.org`, `design/*.org`, and
++`living/**/*.org`) are the source of truth. Source files such as
++`src/**/*.hs`, `lilac.cabal`, `Makefile`, `nix/*.nix`, and this `CLAUDE.md`
++are tangled output, and `make tangle` overwrites them. This applies to every
++change, however small, and even if the request names a tangled file (for example
++"fix this bug in `src/Foo.hs`").
+ 
+ ## Rules
+ 
+ - Never edit a tangled file directly, and never create a new source file by
+   hand. Change the Org block that produces it. To create a new file, add a root
+diff --git a/living/index.org b/living/index.org
+new file mode 100644
+index 00000000..55fb0f3d
+--- /dev/null
++++ b/living/index.org
+@@ -0,0 +1,62 @@
++:PROPERTIES:
++:ID:       caccf55f-6ce3-48fe-9060-2c5e27a6f775
++:END:
++#+title: Living Docs
++
++#+name: index
++#+begin_src txt
++overview.org
++#+end_src
++
++* Introduction
++:PROPERTIES:
++:ID:       350e5907-35af-4f41-947a-69c1becec9d8
++:END:
++
++The living docs describe the code as it is, as of the commit that each of them
++names on its ~Freshness~ line. This sets them apart from the other documents.
++The rest of the Org files are the program itself, and explain one piece at a
++time. The [[id:3f6a37e2-2090-4941-a70d-5bd17997ad93][Design Docs]] are records of what we decided at one point in time, and
++we don't update them as the code moves on.
++
++A living doc only says what a reviewer of a change needs, to notice that the
++change broke something. For anything deeper, follow its links into the rest of
++the documents.
++
++A doc can fall behind the code. Before you rely on a claim, check whether the
++code that it links to changed since the doc's ~Freshness~ commit. If it did, read
++the code instead.
++
++Each doc covers one subject:
++
++  - [[id:f28d60da-5a7b-4654-ab27-4c30d09e1e00][Overview]]: What Lilac is for, who uses it, and a map of the repository.
++
++* Reading order
++:PROPERTIES:
++:ID:       f7112a6e-5ce3-472d-ad70-f329c294f1d1
++:END:
++
++*Algorithm R* (Read the living docs). Given a task in Lilac, this tells you
++which living docs to read, and in what order.
++
++  1) [Overview.] Read the [[id:f28d60da-5a7b-4654-ab27-4c30d09e1e00][Overview]], to learn what Lilac is for, and who uses
++     it.
++
++  2) [Pieces.] Read the Architecture: the pieces, and the flow of the
++     subcommand that your task goes through.
++
++  3) [Data?] If the task changes what goes into an object or an archive, or
++     which files Lilac reads or writes, read Data and State.
++
++  4) [Writing?] If you'll write code, read the Conventions.
++
++  5) [Reviewing?] If you're reviewing a change to Lilac itself, read the
++     Invariants and Sharp Edges, and check each invariant that the change
++     could break.
++
++  6) [Why?] Before changing something that looks odd, look for an ADR in
++     Architectural Decisions that explains it. Write a new ADR only if your
++     change goes against an existing one. The new ADR supersedes it.
++
++Look words up in the Glossary whenever you meet one that you don't know, at
++any step.
+diff --git a/living/overview.org b/living/overview.org
+new file mode 100644
+index 00000000..1cdbda19
+--- /dev/null
++++ b/living/overview.org
+@@ -0,0 +1,118 @@
++:PROPERTIES:
++:ID:       f28d60da-5a7b-4654-ab27-4c30d09e1e00
++:END:
++#+title: Overview
++
++Freshness: bf5a19962659c3bfffc9c390aaa2c58f17c7b943 (2026-12-21)
++
++* What Lilac is
++
++Lilac is a command-line tool for [[https://en.wikipedia.org/wiki/Literate_programming][literate programming]] with [[https://orgmode.org/][Orgmode]] documents.
++You write a program as prose with source blocks in it. The blocks refer to each
++other with [[https://orgmode.org/manual/Noweb-Reference-Syntax.html][Noweb]] references. Lilac extracts the source code from the
++documents, which we call /tangling/. It also turns the same documents into a
++static HTML site, which we call /weaving/.
++
++Lilac is for people who write programs this way, and for the people who read
++the sites that it weaves. Lilac is also written in Lilac: the Org files of this
++repository are its source code, and the site at [[https://lilac.funloop.org][lilac.funloop.org]] is woven from
++them.
++
++#+name: fig:living-overview
++#+caption: Lilac and the people and programs around it. An author usually runs Lilac through the ~Makefile~ that ~lilac init~ writes.
++#+type: figure
++[[file:../image/living-overview.svg]]
++
++#+name: fig:living-overview.pikchr
++#+header: :tangle image/living-overview.pikchr
++#+header: :collapsed true
++#+begin_src txt
++Author: oval "Author" fit
++Lilac: box "Lilac" fit at Author + (3in, 0)
++Reader: oval "Reader" fit at Lilac + (3in, 0)
++Make: box "make" mono fit at Author + (0, -1.2in)
++Git: box "Git" fit at Lilac + (0, -1.2in)
++
++arrow from Author.e to Lilac.w "writes Org documents for" above
++arrow from Author.s to Make.n " runs" ljust
++arrow from Make.ne to Lilac.sw "runs subcommands of" aligned above
++arrow from Lilac.s to Git.n " lists tracked files with" ljust
++arrow from Reader.w to Lilac.e "reads pages woven by" above
++#+end_src
++
++* The problems it solves
++
++Lilac solves these problems for an author:
++
++  - It tangles each block that has a ~:tangle~ header into its file, after it
++    expands the Noweb references in it ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlocks][f:expandRootBlocks]]). It only
++    rewrites a file whose contents changed ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]]), so that Make doesn't
++    rebuild what depends on it for nothing.
++
++  - It finds mistakes before it writes any output. A broken link, a Noweb
++    reference to a block that doesn't exist, or two blocks that tangle the same
++    path all make ~lilac archive~ fail ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]]). So do Noweb references
++    that form a cycle ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findCycles][f:findCycles]]).
++
++  - It weaves one HTML page for each document ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]]). The pages link
++    each block to the blocks that use it, list backlinks, and show glossary
++    terms, footnotes, citations, and math. It writes the CSS itself
++    ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:genCss][f:genCss]]), and the JavaScript that makes the pages interactive is built
++    into the binary ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacJs][f:lilacJs]]).
++
++  - It checks that Git tracks exactly the files that Lilac tangles, apart from
++    the ones that the project configuration leaves out ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]]). This
++    catches a source file that someone wrote by hand, which no document
++    explains.
++
++  - It serves the woven site on the local machine, and reloads a page in the
++    browser when its HTML changes ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacServe][f:lilacServe]]).
++
++  - It starts a new project with a ~Lilac.toml~, an ~index.org~, and a ~Makefile~
++    that runs the other subcommands in the right order ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]]).
++
++The [[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] covers how to use these features, and how Lilac's Org syntax
++differs from Orgmode's.
++
++* Map of the repository
++
++Each top-level Org file is one part of the program, and most other files are
++tangled from them. Entries marked "(tangled)" come from an Org block, so change
++that block instead. The [[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::(toml:RawProjectConfig-nonTangledPathspecs)][~nonTangledPathspecs~]] list the tracked files that are not
++tangled.
++
++#+begin_src txt
++.
++├── .github/              CI workflows (tangled).
++├── bin/
++│   └── Main.hs           The CLI's entry point (tangled from cli.org).
++├── csl-styles/           Git submodule of citation styles.
++├── design/               Design docs.
++├── image/                Pikchr sources (tangled) and their SVGs.
++├── living/               These living docs.
++├── nix/                  Nix build of Lilac and its dev shell (tangled).
++├── resources/
++│   └── public            Symlink to site, for Figwheel.
++├── src/
++│   ├── Lilac/            The Haskell library (tangled).
++│   └── fe/               The ClojureScript frontend (tangled from fe.org).
++├── src-internal/         The constructor of GPath, kept from users (tangled).
++├── test/                 Hspec tests and their inputs (tangled).
++├── build.org             The build, Makefile, Nix, linters, and CI.
++├── cli.org               The CLI and each subcommand.
++├── compile.org           Objects, archives, and their checks.
++├── fe.org                The frontend, in ClojureScript.
++├── index.org             The starting page, and Lilac.toml.
++├── lilac.cabal           The Cabal package (tangled from build.org).
++├── lilac.js.injectme     The production JavaScript, built into the binary.
++├── Lilac.toml            The project configuration (tangled from index.org).
++├── Makefile              The build's entry point (tangled from build.org).
++├── parse.org             The Org parser.
++├── plan.org              Planned work.
++├── release-notes.org     Notes for each release.
++├── serve.org             The local server of lilac serve.
++├── tangle.org            Tangling.
++├── types.org             The shared data types.
++├── user-manual.org       How to use Lilac.
++└── weave.org             Weaving to HTML and CSS.
++#+end_src
+diff --git a/tangle-loop.sh b/tangle-loop.sh
+index d2d857db..4b9f5fa2 100755
+--- a/tangle-loop.sh
++++ b/tangle-loop.sh
+@@ -111,10 +111,10 @@ main()
+ 		__want_to_lint=0
+ 		shift
+ 	fi
+ 	__ok_to_lint=1
+ 
+-	readarray -t org_files < <(find . -maxdepth 1 -type f -name "*.org" && find ./design -type f -name "*.org")
++	readarray -t org_files < <(find . -maxdepth 1 -type f -name "*.org" && find ./design ./living -type f -name "*.org")
+ 	watch "${org_files[@]}"
+ }
+ 
+ main "$@"
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 314d4042..cad58ab8 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,12 +1,13 @@
+ # This repository must always use literate programming
+ 
+-Lilac is written in Lilac. The Org files (`*.org` and `design/*.org`) are the
+-source of truth. Source files such as `src/**/*.hs`, `lilac.cabal`, `Makefile`,
+-`nix/*.nix`, and this `CLAUDE.md` are tangled output, and `make tangle`
+-overwrites them. This applies to every change, however small, and even if the
+-request names a tangled file (for example "fix this bug in `src/Foo.hs`").
++Lilac is written in Lilac. The Org files (`*.org`, `design/*.org`, and
++`living/**/*.org`) are the source of truth. Source files such as
++`src/**/*.hs`, `lilac.cabal`, `Makefile`, `nix/*.nix`, and this `CLAUDE.md`
++are tangled output, and `make tangle` overwrites them. This applies to every
++change, however small, and even if the request names a tangled file (for example
++"fix this bug in `src/Foo.hs`").
+ 
+ ## Rules
+ 
+ - Never edit a tangled file directly, and never create a new source file by
+   hand. Change the Org block that produces it. To create a new file, add a root
+diff --git a/Lilac.toml b/Lilac.toml
+index 36628d7b..a82a3075 100644
+--- a/Lilac.toml
++++ b/Lilac.toml
+@@ -8,10 +8,11 @@ nonTangledPathspecs = [ #
+     ":(exclude,top).gitmodules", #
+     ":(exclude,top)LICENSE",
+     ":(exclude,top,glob)image/*.svg",
+     ":(exclude,top,glob)*.org",
+     ":(exclude,top,glob)design/*.org",
++    ":(exclude,top,glob)living/**/*.org",
+     ":(exclude,top)image/PNG-Gradient.png", #
+     ":(exclude,top)lilac.js.injectme", #
+     ":(exclude,top)bib.json", #
+     ":(exclude,top)csl-styles", #
+     ":(exclude,top)nix/sources.json", #
+diff --git a/Makefile b/Makefile
+index 45193468..d4e9ac9d 100644
+--- a/Makefile
++++ b/Makefile
+@@ -10,11 +10,11 @@ all: build test weave
+ 	@echo "$$INSTALL_HELP" | sed 's/^\t/  /'
+ .PHONY: all
+ 
+ LILAC ?= lilac
+ 
+-org_files := $(shell find . -maxdepth 1 -type f -name "*.org" && find ./design -type f -name "*.org")
++org_files := $(shell find . -maxdepth 1 -type f -name "*.org" && find ./design ./living -type f -name "*.org")
+ 
+ obj_files = $(org_files:%.org=%.lobj)
+ 
+ $(obj_files) &: $(org_files)
+ 	$(LILAC) compile $?
+diff --git a/image/living-overview.pikchr b/image/living-overview.pikchr
+new file mode 100644
+index 00000000..644c4373
+--- /dev/null
++++ b/image/living-overview.pikchr
+@@ -0,0 +1,11 @@
++Author: oval "Author" fit
++Lilac: box "Lilac" fit at Author + (3in, 0)
++Reader: oval "Reader" fit at Lilac + (3in, 0)
++Make: box "make" mono fit at Author + (0, -1.2in)
++Git: box "Git" fit at Lilac + (0, -1.2in)
++
++arrow from Author.e to Lilac.w "writes Org documents for" above
++arrow from Author.s to Make.n " runs" ljust
++arrow from Make.ne to Lilac.sw "runs subcommands of" aligned above
++arrow from Lilac.s to Git.n " lists tracked files with" ljust
++arrow from Reader.w to Lilac.e "reads pages woven by" above
+diff --git a/image/living-overview.svg b/image/living-overview.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..57183791b4e2acf1954adafee75d2fb920b8600f
+GIT binary patch
+literal 3169
+zcmcC1E=yOa$j!+swpGt4DJihh*Do(G*DE*H%P&gTH!?6V&@V1aS63)5smw{WRZq*$
+zE72{^tV*@Y%*!mvOw6%XS4hrDEH1WHD#*-E&L~n+D9cPOcgnA@RWeX8P_Q(%&@(qP
+zRWLF%(K9eoQb<WGNz{d?)J;h&NwrlnGB7eTFflMTG%&I>HB++VvMER`$xukKRq{17
+z*E6!vF}Bn*F!M1r(=#wJf$|&;P4x_o6d)wX8UqD$Lp?(?6AJ|+V?9d~Eb>tO3Kn`6
+zMm`XOK};+vjr0u7a2f;FsQ`9Tl#&88RFu*(b8@Wm^7B%yi%W{~vr~1;GgC@3tUx9~
+zMXZX_lQax;40H@Mt(6q??YL}8QY%UnDr}XE&GgL7j7*diDs7d(j#p9uN$Do$C1>Op
+z*(&8`rljPgDk*^MuvJ1Bqok0MpPQMNm{+2klvtdalbM%ltCXCYS5lOiqh#k;T9T1p
+zWTOu<3OPtkOpNr5EzO~UYGP@kX9*8t7!MRKJ}`wK4wZarVrBvIDwTcelbMs4jOkGe
+zb4xu76R1BejSTfnEKDIhEKzO=iUb2woUsno4@o>wlR*K4#V89i6FqYyoF+juQ#Aou
+z8W_+ZSc6g%Q&O=cAVVWP0|QGl9V0_SJqt4*GebRNLsKJkuAzmYo|%ykOfiH@rDOz(
+zD_Djxv^3K*H^G%-KxI{0Vs2(mrL9tKeqMfYL1Hq=IVm?WI~6l|nV1^rSs1{B!NkH$
+z&(zQY77Q>h#NR$J#Sku)f&n=<;SYw)oE+i{4)@Fwgm3e6D%11x6bkY)^Gb?sm0)E8
+zxR_EfF*eY%FgMpRvd}X!gYyh6^~{WvPzpw*G7D7j!Haijk*xzZ&c_54ug2yO9(9UV
+zBU3Xya|=Uofn#W-2P$Mi<spSdYk5&-Now(-1^z|phZdydCzs}?=9Ls5T9AfZ-lByZ
+z$ZuvwCOVK5pkQpIXKVuEnj7dDDwr7PSz5q&#04G9Ja9$i1LGN*o9bDZQ77!6W<tWw
+z&_K@^J(m@iBo>vBS}h$~P*j>%OfZ3gy`^AcY^-N!WT<0eu4iasWC~7V2A0O)Qrr~O
+zn1HlNAhj>9L<TFMAR+H#Vr;HwU|^(UVyI_eZec{7ure|=)Uz-(1BaERg`OFDP~on^
+zONtWniqrCoa&480@=Fp+QZ;mq4D?J54NT0<%oU*K>KKB<UlV_g4+_{r3yMpVlJj$O
+z6Z2Av4=u<~!yVF)x)_!qP0UO{DN@G}k|52EKq(T!BQ8NgOCxaHnEAkX)J%|2Gr@rj
+z2@tempUecAlUWSPy(LA7$=RtXhZdw|=74f{d1grl?$Cp_o4_TPf~kR-9;j&wF8bg+
+zaIr{S;6d69kdn{G6jYsCSU`BxNuOq*wh*ZFtF%?3UO8Blng~i{1&Qh4@X9Ys%{#Op
+OsS+M&pniiL7Z(7T^oue8
+
+literal 0
+HcmV?d00001
+
+
+base-commit: bf5a19962659c3bfffc9c390aaa2c58f17c7b943
+-- 
+2.56.1
+

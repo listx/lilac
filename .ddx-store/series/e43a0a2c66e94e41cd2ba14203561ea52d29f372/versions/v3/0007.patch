@@ -1,0 +1,151 @@
+From fd35f5892f309ed261f872df620fccfb8c9c3013 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Sat, 19 Dec 2026 17:19:34 +1100
+Subject: [PATCH] living: add the glossary
+
+Add the last living doc: the words of Lilac's domain, each with a
+definition and the code that implements it. Where the code or Orgmode
+uses another name, such as GTOC for the site contents, or coderef for a
+line label, the entry says so.
+
+Lilac already collects every glossary term of every document into the
+global glossary of index.org. So instead of starting a separate list,
+these terms join that one, and the doc leaves out "object" and
+"archive", which compile.org already defines there.
+
+Co-Authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+Co-Authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/glossary.org | 79 +++++++++++++++++++++++++++++++++++++++++++++
+ living/index.org    |  6 +++-
+ 2 files changed, 84 insertions(+), 1 deletion(-)
+ create mode 100644 living/glossary.org
+
+diff --git a/living/glossary.org b/living/glossary.org
+new file mode 100644
+index 00000000..376393d1
+--- /dev/null
++++ b/living/glossary.org
+@@ -0,0 +1,79 @@
++:PROPERTIES:
++:ID:       e074ce22-c319-4725-b5d8-0eb4e3c0eb55
++:END:
++#+title: Glossary
++
++Freshness: bf5a19962659c3bfffc9c390aaa2c58f17c7b943 (2026-12-21)
++
++* Terms
++
++These are the words of Lilac's domain. They also appear in the
++[[id:a84a785d-5910-473a-8995-1fbfa5ea05d0][global glossary]], along with the terms that the other documents define. Two
++of those are the main words of compiling, so they are not repeated here:
++/object/ and /archive/ (see [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8][Compile]]).
++
++  - backlink :: A link from a page back to a cell of another document that links
++    to it. ~lilac archive~ works them out ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkBacklinks][f:mkBacklinks]]), and each page
++    lists its own ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveBacklinks][f:weaveBacklinks]]). A /precise/ backlink goes back to the
++    link itself, not just to its cell, and also covers links from the same
++    document ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkPreciseBacklinks][f:mkPreciseBacklinks]]).
++
++  - block :: A cell that holds source code, between ~#+begin_src~ and
++    ~#+end_src~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Block][data:Block]]). Orgmode calls it a source block.
++
++  - cell :: One piece of a document, such as a heading, a paragraph, or a block
++    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Cell][data:Cell]]). A document is a flat list of cells.
++
++  - document :: An Org file that Lilac reads, with an ~:ID:~ at its top
++    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:OrgDoc][data:OrgDoc]]). The code calls the parsed form an ~OrgDoc~.
++
++  - GCI :: Global cell index: the index of a cell across all objects of an
++    archive ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::newtype:GCI][newtype:GCI]]).
++
++  - glossary term :: An item of an unordered list with a term, ~::~, and a
++    definition, such as the items of this list ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:GlossaryTerm][data:GlossaryTerm]]). Orgmode
++    calls these description lists.
++
++  - LCI :: Local cell index: the index of a cell within its own document
++    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::newtype:LCI][newtype:LCI]]).
++
++  - line label :: A name for one line of a block, written as ~(ref:name)~ in a
++    comment on that line, which prose can link to ([[id:da4aa2a7-3896-4969-aa5e-5e3d842c35db][Line labels]]). Tangling
++    removes it. Orgmode calls it a ~coderef~.
++
++  - link target :: What a link points to: an OID with an optional name, a line
++    label, a file path, or a web address ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkTarget][data:LinkTarget]]).
++
++  - Noweb reference :: The name of a block in ~<<~ and ~>>~, inside another
++    block. Tangling replaces it with the expanded contents of the named block
++    ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandBlock][f:expandBlock]]). The code also calls it a Noweb link.
++
++  - OID :: Org ID: the UUID in the ~:ID:~ property of a document or a heading
++    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::newtype:OID][newtype:OID]]). An ~id:~ link names one, optionally followed by ~::~ and the
++    name of a block or a line label ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]]).
++
++  - project configuration :: The settings in ~Lilac.toml~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:ProjectConf][data:ProjectConf]]).
++
++  - pseudo edge :: A link from a cell to an OID, as the parser records it,
++    before the archive knows which cell that OID names ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::newtype:PseudoEdge][newtype:PseudoEdge]]).
++
++  - rich block :: A block that holds prose and other cells instead of code, such
++    as a note set apart from the text ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:RichBlock][data:RichBlock]]).
++
++  - root block :: A block with a ~:tangle~ header, which becomes a file when we
++    tangle ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:getRootBlocks][f:getRootBlocks]]).
++
++  - sentinel file :: An empty file that a ~make~ rule touches when it has run,
++    for a rule that makes no file of its own ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::gitignore:Makefile sentinels][gitignore:Makefile sentinels]]).
++
++  - site contents :: The tree of all pages of a site, in its sidebar. The code
++    calls it the GTOC, for global table of contents ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::newtype:GTOC][newtype:GTOC]]). It comes
++    from the ~index~ blocks of the ~index.org~ files ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkGTOC][f:mkGTOC]]).
++
++  - symbols :: The table of an object or an archive from each OID and name that
++    a link can point to, to the cell that it names ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkSymbols][f:mkSymbols]]).
++
++  - tangle :: To extract the source code from documents into files
++    ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlocks][f:expandRootBlocks]]).
++
++  - weave :: To turn documents into HTML pages ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]]).
+diff --git a/living/index.org b/living/index.org
+index bee8fae7..b699ab8d 100644
+--- a/living/index.org
++++ b/living/index.org
+@@ -9,10 +9,11 @@ overview.org
+ architecture.org
+ data.org
+ conventions.org
+ decisions
+ invariants.org
++glossary.org
+ #+end_src
+ 
+ * Introduction
+ :PROPERTIES:
+ :ID:       350e5907-35af-4f41-947a-69c1becec9d8
+@@ -49,10 +50,13 @@ Each doc covers one subject:
+     the system.
+ 
+   - [[id:6a29dba0-3abf-46a5-8aad-84769f28924d][Invariants and Sharp Edges]]: What Lilac promises its users, the rules
+     that keep each promise, and the traps in the code.
+ 
++  - [[id:e074ce22-c319-4725-b5d8-0eb4e3c0eb55][Glossary]]: The words of Lilac's domain. They also appear in the
++    [[id:a84a785d-5910-473a-8995-1fbfa5ea05d0][global glossary]], along with the terms that the other documents define.
++
+ * Reading order
+ :PROPERTIES:
+ :ID:       f7112a6e-5ce3-472d-ad70-f329c294f1d1
+ :END:
+ 
+@@ -76,7 +80,7 @@ which living docs to read, and in what order.
+ 
+   6) [Why?] Before changing something that looks odd, look for an ADR in
+      [[id:b86f9b7c-eabe-415a-8053-f9004f82f969][Architectural Decisions]] that explains it. Write a new ADR only if your
+      change goes against an existing one. The new ADR supersedes it.
+ 
+-Look words up in the Glossary whenever you meet one that you don't know, at
++Look words up in the [[id:e074ce22-c319-4725-b5d8-0eb4e3c0eb55][Glossary]] whenever you meet one that you don't know, at
+ any step.
+-- 
+2.56.1
+

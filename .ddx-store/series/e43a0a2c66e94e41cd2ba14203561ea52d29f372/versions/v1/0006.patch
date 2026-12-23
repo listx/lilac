@@ -1,0 +1,273 @@
+From 6d07f6feab58bb5078c78f21064ff3691ce27bb4 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Sat, 19 Dec 2026 17:16:46 +1100
+Subject: [PATCH] living: add the invariants and sharp edges
+
+Add the sixth living doc. It lists seven promises that Lilac makes to
+its users, such as that a failed subcommand leaves the files on disk as
+they were, and that it only rewrites a file whose contents changed.
+Under each, it lists the rules that keep the promise, with the code
+and the test for each rule. Six rules have no test, and are marked
+unchecked.
+
+It ends with the traps that a change can fall into, such as a new
+directory of Org files that the Makefile doesn't compile, or a change
+to fe.org that needs "make prod-cljs".
+
+Co-Authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/index.org      |   6 +-
+ living/invariants.org | 197 ++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 202 insertions(+), 1 deletion(-)
+ create mode 100644 living/invariants.org
+
+diff --git a/living/index.org b/living/index.org
+index 5fe4175f..bee8fae7 100644
+--- a/living/index.org
++++ b/living/index.org
+@@ -8,10 +8,11 @@
+ overview.org
+ architecture.org
+ data.org
+ conventions.org
+ decisions
++invariants.org
+ #+end_src
+ 
+ * Introduction
+ :PROPERTIES:
+ :ID:       350e5907-35af-4f41-947a-69c1becec9d8
+@@ -45,10 +46,13 @@ Each doc covers one subject:
+     copy.
+ 
+   - [[id:b86f9b7c-eabe-415a-8053-f9004f82f969][Architectural Decisions]]: One record (ADR) for each decision that shaped
+     the system.
+ 
++  - [[id:6a29dba0-3abf-46a5-8aad-84769f28924d][Invariants and Sharp Edges]]: What Lilac promises its users, the rules
++    that keep each promise, and the traps in the code.
++
+ * Reading order
+ :PROPERTIES:
+ :ID:       f7112a6e-5ce3-472d-ad70-f329c294f1d1
+ :END:
+ 
+@@ -65,11 +69,11 @@ which living docs to read, and in what order.
+      which files Lilac reads or writes, read [[id:eaacc4f3-8094-44ab-bb94-7313c13aea09][Data and State]].
+ 
+   4) [Writing?] If you'll write code, read the [[id:423ee567-d1e3-4d40-a174-d50ffeca2898][Conventions]].
+ 
+   5) [Reviewing?] If you're reviewing a change to Lilac itself, read the
+-     Invariants and Sharp Edges, and check each invariant that the change
++     [[id:6a29dba0-3abf-46a5-8aad-84769f28924d][Invariants and Sharp Edges]], and check each invariant that the change
+      could break.
+ 
+   6) [Why?] Before changing something that looks odd, look for an ADR in
+      [[id:b86f9b7c-eabe-415a-8053-f9004f82f969][Architectural Decisions]] that explains it. Write a new ADR only if your
+      change goes against an existing one. The new ADR supersedes it.
+diff --git a/living/invariants.org b/living/invariants.org
+new file mode 100644
+index 00000000..73c93b46
+--- /dev/null
++++ b/living/invariants.org
+@@ -0,0 +1,197 @@
++:PROPERTIES:
++:ID:       6a29dba0-3abf-46a5-8aad-84769f28924d
++:END:
++#+title: Invariants and Sharp Edges
++
++Freshness: 0d6cbf3fd9f115f8508da971e0bd28a6a48295b2 (2026-12-19)
++
++* Invariants
++
++An invariant is a promise that Lilac makes to its users. Many pieces of code
++keep it together, so a change can break it without failing any one test.
++Breaking one hurts the people who use Lilac, not just a test. Each invariant
++below lists the rules that keep it, with the code that upholds each rule, and
++the test that checks it. A rule marked /unchecked/ has no test.
++
++** A failed subcommand leaves the files on disk as they were
++:PROPERTIES:
++:ID:       233b2c1f-8180-4c3e-b8c8-f0249869f91c
++:END:
++
++If a subcommand fails, an author fixes the mistake and runs it again. A file
++that was half written, or a set of files of which only some were written, would
++leave the project in a state that no run of Lilac made. ~make~ could also take a
++stale output for an up-to-date one.
++
++  - ~lilac compile~ parses every document before it writes any object
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]). /Unchecked./
++
++  - ~lilac archive~ writes no archive if it finds a mistake
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]]). The test "fails for a broken link" in
++    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-archive][t:cli-archive]] checks this.
++
++  - ~lilac tangle~ expands every root block before it writes any file
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]]). /Unchecked./
++
++  - ~lilac tangle~ and ~lilac weave~ check that nothing on disk is in the way of
++    any output before they write any of it
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForOutputPathsInTheWay][f:dieForOutputPathsInTheWay]]). The tests "fails for a directory at
++    a tangle path before writing anything" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]], and "fails
++    for a directory at the path of a page before writing anything" and "...of an
++    image..." in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-weave][t:cli-weave]], check this.
++
++  - ~lilac weave~ weaves every page before it writes any of them, and writes
++    none if a page has an HTML ~id~ twice ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]]). /Unchecked./
++
++  - ~lilac init~ writes nothing if any of its files is already there
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]]). The test "refuses to overwrite an existing project"
++    in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-init][t:cli-init]] checks this.
++
++** Lilac only rewrites a file whose contents changed
++:PROPERTIES:
++:ID:       7fb37a08-7e0f-4c3a-af84-2af82be8fb2f
++:END:
++
++~make~ decides what to rebuild from the modification times of files, and ~lilac
++serve~ reloads a page when its file changes. A file that is rewritten with the
++same contents looks changed to both. So every subcommand compares what it would
++write with what is on disk.
++
++  - ~lilac tangle~ skips a file whose contents are the same ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]]).
++    /Unchecked./ Making a script executable changes its mode, but not its
++    modification time ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeExecutable][f:makeExecutable]]).
++
++  - ~lilac weave~ skips a page whose HTML is the same ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]]).
++    /Unchecked./
++
++  - ~lilac weave~ skips the CSS and JavaScript if they are the same. The test
++    "leaves the CSS and JavaScript alone when they haven't changed" in
++    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-weave][t:cli-weave]] checks this.
++
++** Within an archive, every link resolves
++
++Once ~lilac archive~ succeeds, tangling and weaving can follow any link or Noweb
++reference without checking it. A broken link that got through would give a
++tangled file with a hole in it, or a page with a dead link.
++
++  - Every ~id:~ link resolves to a document, a heading, a block, or a line label
++    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenLinks][f:findBrokenLinks]]). The tests [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0401-broken-links-noweb][t:0401-broken-links-noweb]]
++    and the other ~t:0401-*~ tests check this.
++
++  - Every Noweb reference names a block that exists
++    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenNowebLinks][f:findBrokenNowebLinks]]), checked by
++    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0406-broken-noweb-links][t:0406-broken-noweb-links]].
++
++  - No Noweb references form a cycle ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findCycles][f:findCycles]]), checked by
++    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0100-dag-self-loop][t:0100-dag-self-loop]] and the other ~t:0100-dag-*~ tests.
++
++  - No two documents or headings have the same OID
++    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateOids][f:findDuplicateOids]]), checked by
++    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0404-duplicate-doc-oids][t:0404-duplicate-doc-oids]] and [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0404-duplicate-heading-oids][t:0404-duplicate-heading-oids]].
++
++  - No two blocks tangle the same path
++    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]]), checked by
++    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0007-blocks-duplicate-tangle-paths-across-objs][t:0007-blocks-duplicate-tangle-paths-across-objs]].
++
++** A tangled file is exactly the expansion of its root block
++
++Authors write source code for compilers and interpreters that care about every
++character, such as Make with its tabs, or Python with its indentation.
++
++  - The text before a Noweb reference on its line goes in front of every line
++    of the expanded block ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:prependExistingPrefix][f:prependExistingPrefix]]). The tests
++    [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::t:0101-block-expansion-prefix][t:0101-block-expansion-prefix]] and the other ~t:0101-*~ tests check
++    this.
++
++  - Trailing whitespace that a block has stays. Lilac only trims what a prefix
++    or a removed line label leaves at the end of a line
++    ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:trimTrailingWhitespace][f:trimTrailingWhitespace]]). The test
++    [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::t:0101-block-expansion-trailing-whitespace][t:0101-block-expansion-trailing-whitespace]] checks this.
++
++  - A blank line goes between two Noweb references on lines of their own, but
++    not between references inside a line ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandBlock][f:expandBlock]]). The tests
++    [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::t:0102-pad-between-consecutive-links][t:0102-pad-between-consecutive-links]] and
++    [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::t:0102-pad-between-consecutive-links-except-embedded][t:0102-pad-between-consecutive-links-except-embedded]] check this.
++
++  - A root block with a ~:shebang~ header starts with that line, and its file is
++    executable ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:scriptPaths][f:scriptPaths]]). The test [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::t:0103-shebang][t:0103-shebang]], and
++    "makes a file with a shebang executable" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]], check
++    this.
++
++** An archive depends only on its objects
++
++A project can tangle the files that its documents need, such as a bibliography,
++or ~Lilac.toml~ itself. If ~lilac archive~ read those files, a change that adds
++both a use of a file and the block that tangles it would fail forever (see
++[[id:4b6e03bb-a636-4e91-b05e-6f4383479d43][ADR-3]]).
++
++  - ~lilac archive~ reads neither the project configuration, nor bibliographies,
++    nor the targets of ~file:~ links ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]]). The test
++    "doesn't read the project configuration, or the files that links lead to" in
++    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-archive][t:cli-archive]] checks this.
++
++** A woven page has every HTML ~id~ once
++
++Links between pages, backlinks, and the frontend all find an element by its
++~id~. If two elements had the same one, a link would land on the wrong one, and
++nothing would say so.
++
++  - The weaver makes each ~id~ from a tag for the kind of element and an
++    escaped name ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:encodeHtmlIdPart][f:encodeHtmlIdPart]]), and weaves copies of
++    elements, such as those in the table of contents, without IDs
++    ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:withoutHtmlIds][f:withoutHtmlIds]]). Every weave test checks the page that it
++    weaves with [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveExpect][f:weaveExpect]]).
++
++** ~lilac serve~ shows the directory only to this machine
++:PROPERTIES:
++:ID:       110f32c7-b8f8-4f7d-acf9-c7742f9f9e62
++:END:
++
++~lilac serve~ is for previewing a site while you write it, and the directory
++can hold anything.
++
++  - It listens on ~127.0.0.1~ unless ~--host~ says otherwise
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:serveOptsHandler-host)][(f:serveOptsHandler-host)]]). /Unchecked./
++
++  - It serves no file outside of the directory ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:staysInRoot][f:staysInRoot]]). The
++    tests in [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::t:staysInRoot][t:staysInRoot]] check this.
++
++* Sharp edges
++
++  - A new directory of Org files needs two changes: The ~Makefile~ only
++    compiles the Org files at the top level and in the directories that
++    [[id:fd28007a-3f93-4393-979b-30b0d18416ff::sh:find-org-files][sh:find-org-files]] lists. Its documents also need a pathspec in
++    the ~nonTangledPathspecs~ ([[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::(toml:RawProjectConfig-nonTangledPathspecs)][(toml:RawProjectConfig-nonTangledPathspecs)]]),
++    or ~lilac lint~ reports them as tracked but not tangled. Without the first,
++    a link to one of them fails ~lilac archive~ with "no document or heading
++    has this ID".
++
++  - Broken tangled Haskell stops ~lilac~: The ~lilac~ that the ~Makefile~ runs
++    is built from the tangled sources, so it can't run to tangle the fix. Run
++    ~make -B tangle LILAC=lilac-nix~, and then ~make -B tangle~
++    ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Lilac binary][make:Lilac binary]]).
++
++  - ~lilac.js.injectme~ is a build output that we commit: A change to
++    ~fe.org~ does nothing to ~lilac weave --write-js~ until we run ~make
++    prod-cljs~ and commit the file ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::make:Build prod JS][make:Build prod JS]]). ~make weave~
++    doesn't pass ~--write-js~, so ~site/js/lilac.js~ may be the development
++    build. ~make publish~ refuses to publish it
++    ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::(make:Publish-prod-js)][(make:Publish-prod-js)]]).
++
++  - ~lilac weave~ never removes a page: The page of a renamed or removed
++    document stays in ~--out-dir~. ~make publish~ leaves those pages out of
++    Lilac's own site ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Publish][make:Publish]]), but projects that use Lilac
++    have to remove them themselves.
++
++  - Objects outlive their documents: The object of a renamed or removed
++    document stays on disk, and one from an older version of Lilac fails to
++    decode ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFileOrDie][f:decodeFileOrDie]]). Delete it, or make it again.
++
++  - ~lilac weave~ runs where ~lilac archive~ ran: The paths of objects,
++    bibliographies, and images in an archive are relative to that directory
++    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:readExternalFiles][f:readExternalFiles]]). The image of a figure above it is not
++    copied into the site, with only a warning ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]]).
++
++  - The version of a plain ~cabal build~ can be stale: The version comes from
++    ~.lilac-git-version~, which only the ~lilac~ wrapper and the ~Makefile~ update
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitVersionFile][f:gitVersionFile]]).
+-- 
+2.56.1
+

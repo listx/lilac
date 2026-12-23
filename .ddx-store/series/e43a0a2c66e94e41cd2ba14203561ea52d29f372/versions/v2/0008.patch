@@ -1,0 +1,85 @@
+From 2634f8926ffa6be43badd965cb0c047ccfeef50b Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Sat, 19 Dec 2026 17:22:25 +1100
+Subject: [PATCH] plan: add tests for the unchecked invariants
+
+The new invariants doc marks six of its rules as unchecked, because no
+test checks them: that compile, tangle, and weave write nothing when
+they fail, that tangle and weave leave unchanged files alone, and that
+serve listens only on the loopback address by default. Add a Backlog
+item for each, with what its test would have to set up.
+
+Co-Authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ plan.org | 50 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 50 insertions(+)
+
+diff --git a/plan.org b/plan.org
+index 665fc52a..45dc144c 100644
+--- a/plan.org
++++ b/plan.org
+@@ -84,10 +84,60 @@ The header should work as follows:
+   - In a tangled block, we tangle just the description of each link.
+ 
+ The first user would be a map of the repository at the end of a living docs
+ overview.
+ 
++** TODO test: lilac compile writes no object when a document fails to parse
++
++[[id:233b2c1f-8180-4c3e-b8c8-f0249869f91c][A failed subcommand leaves the files on disk as they were]], and
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] keeps this by parsing every document before it writes
++any object. No test checks it. A test in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-compile][t:cli-compile]] would compile
++two documents, one of which fails to parse, and check that neither has an
++object afterwards.
++
++** TODO test: lilac tangle writes no file when a root block fails to expand
++
++[[id:233b2c1f-8180-4c3e-b8c8-f0249869f91c][A failed subcommand leaves the files on disk as they were]], and
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]] keeps this by expanding every root block before it
++writes any file. No test checks it. The test in
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] would tangle a document with two root blocks: one that is fine,
++and one with two Noweb references on one line, the second of which expands
++to several lines (see
++[[id:512acfd6-4360-40f6-a684-649d6d2fcfba::(f:expandBlock-multi-line-error)]]). Then it would check that the file
++of the first block was not written.
++
++** TODO test: lilac weave writes no page when a page has an HTML id twice
++
++[[id:233b2c1f-8180-4c3e-b8c8-f0249869f91c][A failed subcommand leaves the files on disk as they were]], and
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] writes no page if any page has an HTML ~id~ twice. No
++test checks this, because the weaver should never make such a page. A test
++would need a way to make one, such as an archive edited by hand, and would
++check that ~--out-dir~ stays empty.
++
++** TODO test: lilac tangle leaves a file alone when its contents are the same
++
++[[id:7fb37a08-7e0f-4c3a-af84-2af82be8fb2f][Lilac only rewrites a file whose contents changed]], and
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] keeps this, but no test checks it. A test in
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] could tangle once, make the tangled file read-only, and
++tangle again, as "leaves the CSS and JavaScript alone when they haven't changed"
++in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-weave][t:cli-weave]] does.
++
++** TODO test: lilac weave leaves a page alone when its HTML is the same
++
++[[id:7fb37a08-7e0f-4c3a-af84-2af82be8fb2f][Lilac only rewrites a file whose contents changed]], and
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] keeps this for pages, but no test checks it. A test in
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-weave][t:cli-weave]] could weave once, make the page read-only, and weave
++again, as the test for the CSS and JavaScript does.
++
++** TODO test: lilac serve listens only on the loopback address by default
++
++[[id:110f32c7-b8f8-4f7d-acf9-c7742f9f9e62][~lilac serve~ shows the directory only to this machine]], because
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:serveOptsHandler][f:serveOptsHandler]] defaults ~--host~ to ~127.0.0.1~. No test checks the
++default. A test in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-serve][t:cli-serve]] could start ~lilac serve~ without
++~--host~, and check that it announces ~http://127.0.0.1:~, or that a connection
++to another address of the machine is refused.
++
+ * Icebox
+ :PROPERTIES:
+ :ID:       dcfbeff2-5a2e-4a84-bdb7-dae80e867838
+ :END:
+ 
+-- 
+2.56.1
+
