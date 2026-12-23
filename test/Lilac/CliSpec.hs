@@ -198,6 +198,13 @@ spec = around withProject $ do
       runInOk dir "lilac" ["compile", "foo.org"]
       makeReadOnly (dir </> "foo.lobj")
       runInOk dir "lilac" ["compile", "foo.org"]
+    it "refuses two files that have the same object" $ \dir -> do
+      writeFooOrg dir helloBlock
+      writeFileText (dir </> "foo.txt") "x"
+      (exitCode, output) <- runIn dir "lilac" ["compile", "index.org", "foo.org", "foo.txt"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "same object:\n  foo.lobj: foo.org, foo.txt"
+      doesFileExist (dir </> "foo.lobj") `shouldReturn` False
     it "compiles a file that is given twice only once" $ \dir -> do
       writeFooOrg dir helloBlock
       runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]

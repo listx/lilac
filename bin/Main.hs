@@ -633,8 +633,11 @@ parseRawProjectConf input =
 
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
 lilacCompile _globalOpts compileOpts = do
-  results <-
-    mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs --
+  let inputs = ordNub $ map P.normalise compileOpts.inputs
+  dieForSharedPaths --
+    "Found input files that have the same object:"
+    [(toObjectPath path, path) | path <- inputs]
+  results <- mapConcurrently genObject inputs --
   case [err | Left err <- results] of
     [] -> LU.writeFilesRobustly =<< LU.changedFiles [output | Right output <- results] --
     errs -> die $ intercalate "\n" errs --
@@ -665,7 +668,29 @@ lilacCompile _globalOpts compileOpts = do
                 . toStrict
                 . encode
                 $ LC.mkObject orgDoc --
-            pure $ Right (P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj", json)
+            pure $ Right (toObjectPath inputPath, json)
+
+toObjectPath :: OsPath -> OsPath
+toObjectPath path = P.replaceExtension path $ P.unsafeEncodeUtf "lobj"
+
+dieForSharedPaths :: String -> [(OsPath, OsPath)] -> IO ()
+dieForSharedPaths explanation outputsWithNames = do
+  problems <-
+    mapM describe [group | group@(_, _ : _ : _) <- M.toList namesByOutput]
+  unless (null problems)
+    . die
+    . intercalate "\n"
+    $ explanation
+    : problems
+  where
+    namesByOutput :: Map OsPath [OsPath]
+    namesByOutput =
+      M.fromListWith (\new old -> old <> new) $ map (second pure) outputsWithNames
+    describe :: (OsPath, [OsPath]) -> IO String
+    describe (output, names) = do
+      outputFp <- P.decodeUtf output
+      fps <- mapM P.decodeUtf names
+      pure $ "  " <> outputFp <> ": " <> intercalate ", " fps
 
 lilacArchive :: ArchiveOpts -> IO ()
 lilacArchive archiveOpts = do

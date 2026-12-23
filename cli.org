@@ -280,6 +280,8 @@ import WaiAppStatic.Types
 <<f:parseProjectConf>>
 <<f:parseRawProjectConf>>
 <<f:lilacCompile>>
+<<f:toObjectPath>>
+<<f:dieForSharedPaths>>
 <<f:lilacArchive>>
 <<f:decodeFileOrDie>>
 <<f:decodeArchiveOrDie>>
@@ -945,8 +947,11 @@ quotes.
 #+begin_src haskell
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
 lilacCompile _globalOpts compileOpts = do
-  results <-
-    mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs -- (ref:lilacCompile-mapConcurrently)
+  let inputs = ordNub $ map P.normalise compileOpts.inputs
+  dieForSharedPaths -- (ref:lilacCompile-shared-objects)
+    "Found input files that have the same object:"
+    [(toObjectPath path, path) | path <- inputs]
+  results <- mapConcurrently genObject inputs -- (ref:lilacCompile-mapConcurrently)
   case [err | Left err <- results] of
     [] -> LU.writeFilesRobustly =<< LU.changedFiles [output | Right output <- results] -- (ref:lilacCompile-writeFilesRobustly)
     errs -> die $ intercalate "\n" errs -- (ref:lilacCompile-all-errors)
@@ -977,8 +982,49 @@ lilacCompile _globalOpts compileOpts = do
                 . toStrict
                 . encode
                 $ LC.mkObject orgDoc -- (ref:run-mkObject)
-            pure $ Right (P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj", json)
+            pure $ Right (toObjectPath inputPath, json)
 #+end_src
+
+[[f:toObjectPath]] gives the path of the object of an Org file.
+
+#+name: f:toObjectPath
+#+begin_src haskell
+toObjectPath :: OsPath -> OsPath
+toObjectPath path = P.replaceExtension path $ P.unsafeEncodeUtf "lobj"
+#+end_src
+
+An Org file can have any extension, or none at all, but the object always ends
+with ~.lobj~. So two different files can have the same object, as ~a.org~ and
+~a.txt~ do. The object of one would overwrite that of the other, and that document
+would be missing from the archive without a word. So [[f:lilacCompile]] fails for
+such files before it does anything else [[(lilacCompile-shared-objects)]], with
+[[f:dieForSharedPaths]].
+
+#+name: f:dieForSharedPaths
+#+begin_src haskell
+dieForSharedPaths :: String -> [(OsPath, OsPath)] -> IO ()
+dieForSharedPaths explanation outputsWithNames = do
+  problems <-
+    mapM describe [group | group@(_, _ : _ : _) <- M.toList namesByOutput]
+  unless (null problems)
+    . die
+    . intercalate "\n"
+    $ explanation
+    : problems
+  where
+    namesByOutput :: Map OsPath [OsPath]
+    namesByOutput =
+      M.fromListWith (\new old -> old <> new) $ map (second pure) outputsWithNames
+    describe :: (OsPath, [OsPath]) -> IO String
+    describe (output, names) = do
+      outputFp <- P.decodeUtf output
+      fps <- mapM P.decodeUtf names
+      pure $ "  " <> outputFp <> ": " <> intercalate ", " fps
+#+end_src
+
+[[f:dieForSharedPaths]] takes the path of each output file, along with the name that
+the user knows it by. If several names have the same output file, it fails, and
+lists all of the names next to that file.
 
 * Archiving
 :PROPERTIES:
@@ -3905,6 +3951,13 @@ describe "lilac compile" $ do
     runInOk dir "lilac" ["compile", "foo.org"]
     makeReadOnly (dir </> "foo.lobj")
     runInOk dir "lilac" ["compile", "foo.org"]
+  it "refuses two files that have the same object" $ \dir -> do
+    writeFooOrg dir helloBlock
+    writeFileText (dir </> "foo.txt") "x"
+    (exitCode, output) <- runIn dir "lilac" ["compile", "index.org", "foo.org", "foo.txt"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "same object:\n  foo.lobj: foo.org, foo.txt"
+    doesFileExist (dir </> "foo.lobj") `shouldReturn` False
   it "compiles a file that is given twice only once" $ \dir -> do
     writeFooOrg dir helloBlock
     runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
