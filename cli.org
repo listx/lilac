@@ -3735,6 +3735,13 @@ describe "lilac compile" $ do
     let (beforeA, fromA) = T.breakOn "a.org:5:" output
     toString fromA `shouldContain` "a.org:5:"
     toString beforeA `shouldContain` "b.org:5:"
+  it "writes no object when a document fails to parse" $ \dir -> do
+    writeFooOrg dir helloBlock
+    writeFileText (dir </> "bad.org") ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-00000000c0b0\n:END:\n\n* \n"
+    (exitCode, _) <- runIn dir "lilac" ["compile", "foo.org", "bad.org"]
+    exitCode `shouldBe` ExitFailure 1
+    doesFileExist (dir </> "foo.lobj") `shouldReturn` False
+    doesFileExist (dir </> "bad.lobj") `shouldReturn` False
   it "compiles a file that is given twice only once" $ \dir -> do
     writeFooOrg dir helloBlock
     runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
@@ -3801,6 +3808,11 @@ describe "lilac archive" $ do
 
 ** ~lilac tangle~
 
+If one root block can't be expanded, no file is written, not even that of a root
+block that is fine [[(t:cli-tangle-expansion-error)]]. The bad one has two Noweb
+references on a line, and the second expands to more than one line (see
+[[id:512acfd6-4360-40f6-a684-649d6d2fcfba::(f:expandBlock-multi-line-error)]]).
+
 #+name: t:cli-tangle
 #+begin_src haskell
 describe "lilac tangle" $ do
@@ -3828,6 +3840,16 @@ describe "lilac tangle" $ do
     (_, output') <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
     toString output' `shouldContain` "  out/sub/x.txt: out/sub is a file, not a directory"
     doesFileExist (dir </> "out" </> "hello.txt") `shouldReturn` False
+  it "writes no file when a root block fails to expand" $ \dir -> do
+    writeFooOrg dir
+      $ helloBlock
+      <> "\n#+name: two\n#+begin_src txt\n1\n2\n#+end_src\n"
+      <> "\n#+header: :tangle bad.txt\n#+begin_src txt\n@<<two>>, @<<two>>\n#+end_src\n" -- (ref:t:cli-tangle-expansion-error)
+    buildFoo dir
+    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "expands to more than one line"
+    doesDirectoryExist (dir </> "out") `shouldReturn` False
   it "writes into the current directory without --out-dir" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir
@@ -3875,6 +3897,11 @@ describe "lilac tangle" $ do
 #+end_src
 
 ** ~lilac weave~
+
+The weaver should never make a page that has an HTML ~id~ twice, so no Org file can
+show that ~lilac weave~ then writes nothing. Instead, we change an archive by hand
+[[(t:cli-weave-duplicate-id)]]. We give one of its blocks the name of another one,
+which ~lilac compile~ would never let through.
 
 #+name: t:cli-weave
 #+begin_src haskell
@@ -3977,6 +4004,17 @@ describe "lilac weave" $ do
     toString output `shouldContain` "  out/img/a.svg: is a directory\n"
     doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
     doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
+  it "writes no page when a page has an HTML id twice" $ \dir -> do
+    writeFooOrg dir $ helloBlock <> "\n#+name: other\n#+begin_src txt\nx\n#+end_src\n"
+    buildFoo dir
+    archive <- readFileBS (dir </> "project.larc")
+    writeFileText (dir </> "project.larc")
+      . T.replace "\"name\":\"other\"" "\"name\":\"hello\"" -- (ref:t:cli-weave-duplicate-id)
+      $ decodeUtf8 archive
+    (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "Found HTML ids used by more than one element"
+    doesDirectoryExist (dir </> "out") `shouldReturn` False
   it "copies the images of figures into --out-dir" $ \dir -> do
     createDirectory (dir </> "img")
     writeFileText (dir </> "img" </> "a.svg") "<svg/>"

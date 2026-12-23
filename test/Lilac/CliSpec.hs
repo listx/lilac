@@ -148,6 +148,13 @@ spec = around withProject $ do
       let (beforeA, fromA) = T.breakOn "a.org:5:" output
       toString fromA `shouldContain` "a.org:5:"
       toString beforeA `shouldContain` "b.org:5:"
+    it "writes no object when a document fails to parse" $ \dir -> do
+      writeFooOrg dir helloBlock
+      writeFileText (dir </> "bad.org") ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-00000000c0b0\n:END:\n\n* \n"
+      (exitCode, _) <- runIn dir "lilac" ["compile", "foo.org", "bad.org"]
+      exitCode `shouldBe` ExitFailure 1
+      doesFileExist (dir </> "foo.lobj") `shouldReturn` False
+      doesFileExist (dir </> "bad.lobj") `shouldReturn` False
     it "compiles a file that is given twice only once" $ \dir -> do
       writeFooOrg dir helloBlock
       runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
@@ -228,6 +235,16 @@ spec = around withProject $ do
       (_, output') <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
       toString output' `shouldContain` "  out/sub/x.txt: out/sub is a file, not a directory"
       doesFileExist (dir </> "out" </> "hello.txt") `shouldReturn` False
+    it "writes no file when a root block fails to expand" $ \dir -> do
+      writeFooOrg dir
+        $ helloBlock
+        <> "\n#+name: two\n#+begin_src txt\n1\n2\n#+end_src\n"
+        <> "\n#+header: :tangle bad.txt\n#+begin_src txt\n<<two>>, <<two>>\n#+end_src\n" --
+      buildFoo dir
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "expands to more than one line"
+      doesDirectoryExist (dir </> "out") `shouldReturn` False
     it "writes into the current directory without --out-dir" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
@@ -372,6 +389,17 @@ spec = around withProject $ do
       toString output `shouldContain` "  out/img/a.svg: is a directory\n"
       doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
       doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
+    it "writes no page when a page has an HTML id twice" $ \dir -> do
+      writeFooOrg dir $ helloBlock <> "\n#+name: other\n#+begin_src txt\nx\n#+end_src\n"
+      buildFoo dir
+      archive <- readFileBS (dir </> "project.larc")
+      writeFileText (dir </> "project.larc")
+        . T.replace "\"name\":\"other\"" "\"name\":\"hello\"" --
+        $ decodeUtf8 archive
+      (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "Found HTML ids used by more than one element"
+      doesDirectoryExist (dir </> "out") `shouldReturn` False
     it "copies the images of figures into --out-dir" $ \dir -> do
       createDirectory (dir </> "img")
       writeFileText (dir </> "img" </> "a.svg") "<svg/>"
