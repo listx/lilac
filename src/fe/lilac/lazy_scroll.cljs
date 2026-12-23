@@ -34,6 +34,12 @@
       (activate target-element) ;
       (maybe-scroll target-element)))) ;
 
+(defn- has-modifier-key? [event]
+  (or (.-ctrlKey event)
+      (.-metaKey event)
+      (.-shiftKey event)
+      (.-altKey event)))
+
 (defn- weaken-anchor-links []
   (let [links (-> js/document (.querySelectorAll "a[href^=\"#\"]"))]
     (doseq [link links]
@@ -42,7 +48,8 @@
           (let [href (.getAttribute link "href")
                 id (href->id href)
                 old-href (.-hash js/location)]
-            (when-let [target-element (-> js/document (.getElementById id))]
+            (when-let [target-element (and (not (has-modifier-key? event)) ;
+                                           (-> js/document (.getElementById id)))]
               (.preventDefault event) ;
               (if (= href old-href)
                 (if (.contains (.-classList target-element) "active") ;

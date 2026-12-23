@@ -702,6 +702,7 @@ prevention of unconditional scrolling is handled in [[ns:lilac.lazy-scroll]].
 <<f:visible?>>
 <<f:maybe-scroll>>
 <<f:maybe-scroll-by-hash>>
+<<f:has-modifier-key?>>
 <<f:weaken-anchor-links>>
 
 (defn init [] ; (ref:lazy-scroll/init)
@@ -742,7 +743,8 @@ Let's now examine [[f:weaken-anchor-links]] which also relies on
           (let [href (.getAttribute link "href")
                 id (href->id href)
                 old-href (.-hash js/location)]
-            (when-let [target-element (-> js/document (.getElementById id))]
+            (when-let [target-element (and (not (has-modifier-key? event)) ; (ref:f:weaken-anchor-links-modifier)
+                                           (-> js/document (.getElementById id)))]
               (.preventDefault event) ; (ref:prevent-default-jump)
               (if (= href old-href)
                 (if (.contains (.-classList target-element) "active") ; (ref:toggle-active-element)
@@ -752,6 +754,24 @@ Let's now examine [[f:weaken-anchor-links]] which also relies on
                   (.pushState (.-history js/window) nil nil href) ; (ref:history)
                   (maybe-scroll-by-hash nil))))))))))
 #+end_src
+
+We leave a click alone if a modifier key is held
+[[(f:weaken-anchor-links-modifier)]], because browsers give these clicks a meaning of
+their own. For example, Ctrl-click (Cmd-click on a Mac) opens the link in a new tab,
+and Shift-click opens it in a new window. We would otherwise cancel that, and move
+around on this page instead.
+
+#+name: f:has-modifier-key?
+#+begin_src clojure
+(defn- has-modifier-key? [event]
+  (or (.-ctrlKey event)
+      (.-metaKey event)
+      (.-shiftKey event)
+      (.-altKey event)))
+#+end_src
+
+Clicks with the middle button don't get here, because browsers send an ~auxclick~
+event for them, and not a ~click~.
 
 [[(prevent-default-jump)]] disables the browser's default action which performs the
 scrolling unconditionally. Instead, we invoke [[f:maybe-scroll-by-hash]] to only
