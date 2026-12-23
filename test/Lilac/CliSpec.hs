@@ -642,6 +642,14 @@ spec = around withProject $ do
         response <- httpGet (127, 0, 0, 1) port "/index.html"
         toString (decodeUtf8 @Text $ fromMaybe "" response) `shouldContain` "200 OK"
         httpGet (127, 0, 0, 2) port "/index.html" `shouldReturn` Nothing --
+    it "never redirects to another host" $ \dir -> do
+      createDirectory (dir </> "site" </> "design")
+      withServer dir "site" $ \port ->
+        for_ ["//design", "///design", "//design/", "//design//"] $ \path -> do
+          response <- toString . decodeUtf8 @Text . fromMaybe "" <$> httpGet (127, 0, 0, 1) port path --
+          response `shouldContain` "Location: "
+          response `shouldNotContain` "Location: //"
+          response `shouldNotContain` "Location: http"
     it "serves no file that a symbolic link leads to outside of the directory" $ \dir -> do
       let page = "<html><body>secret</body></html>" :: Text
       createDirectory (dir </> "private")

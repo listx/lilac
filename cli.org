@@ -4507,6 +4507,11 @@ directory, whether we read it ourselves, as for HTML files, or leave it to the s
 file server [[(t:cli-serve-links-outside)]]. Links that stay inside still work, and so
 does a served directory that is itself a link [[(t:cli-serve-linked-root)]].
 
+No redirect may lead to another host. A location that starts with two slashes does,
+because the part after them is the name of a host. Our own middleware redirects a
+directory without a slash at the end, and the static file server redirects a path with
+an empty part in it. So we try paths of both kinds [[(t:cli-serve-redirects)]].
+
 To check that the server listens only on ~127.0.0.1~ by default, we also try to
 reach it at ~127.0.0.2~ [[(t:cli-serve-other-address)]]. On Linux, all addresses that
 start with ~127~ belong to the machine itself. So a server that listened on every
@@ -4545,6 +4550,14 @@ describe "lilac serve" $ do
       response <- httpGet (127, 0, 0, 1) port "/index.html"
       toString (decodeUtf8 @Text $ fromMaybe "" response) `shouldContain` "200 OK"
       httpGet (127, 0, 0, 2) port "/index.html" `shouldReturn` Nothing -- (ref:t:cli-serve-other-address)
+  it "never redirects to another host" $ \dir -> do
+    createDirectory (dir </> "site" </> "design")
+    withServer dir "site" $ \port ->
+      for_ ["//design", "///design", "//design/", "//design//"] $ \path -> do
+        response <- toString . decodeUtf8 @Text . fromMaybe "" <$> httpGet (127, 0, 0, 1) port path -- (ref:t:cli-serve-redirects)
+        response `shouldContain` "Location: "
+        response `shouldNotContain` "Location: //"
+        response `shouldNotContain` "Location: http"
   it "serves no file that a symbolic link leads to outside of the directory" $ \dir -> do
     let page = "<html><body>secret</body></html>" :: Text
     createDirectory (dir </> "private")
