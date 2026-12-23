@@ -1031,7 +1031,7 @@ lilacServe globalOpts serveOpts = do
       `catch` \(e :: SomeException) -> throwTo mainThread e --
   serving <- newIORef False
 
-  let address = serveOpts.host <> ":" <> show serveOpts.port
+  let address = showAddress serveOpts.host serveOpts.port
       settings =
         setBeforeMainLoop announce --
           . setHost (fromString $ toString serveOpts.host) --
@@ -1090,6 +1090,11 @@ lilacServe globalOpts serveOpts = do
       `finally` teardown --
     )
     `catch` cannotServe --
+
+showAddress :: Text -> Int -> Text
+showAddress host port
+  | T.any (== ':') host = "[" <> host <> "]:" <> show port
+  | otherwise = host <> ":" <> show port
 
 lilacInit :: GlobalOpts -> InitOpts -> IO ()
 lilacInit globalOpts initOpts = do

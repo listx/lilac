@@ -633,6 +633,10 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "lilac serve: cannot serve at nosuchhost.invalid:8080: "
       toString output `shouldNotContain` "backtrace"
+    it "puts brackets around an IPv6 address" $ \dir -> do
+      (exitCode, output) <- runIn dir "lilac" ["serve", "site", "--host", "::nope"] --
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "lilac serve: cannot serve at [::nope]:8080: "
     it "listens only on the loopback address by default" $ \dir -> do
       withServer dir "site" $ \port -> do
         response <- httpGet (127, 0, 0, 1) port "/index.html"

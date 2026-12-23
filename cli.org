@@ -299,6 +299,7 @@ import WaiAppStatic.Types
 <<f:weavePage>>
 <<f:lilacJs>>
 <<f:lilacServe>>
+<<f:showAddress>>
 <<f:lilacInit>>
 <<f:mkIndexOrg>>
 <<f:bootstrapLilac>>
@@ -2282,7 +2283,7 @@ lilacServe globalOpts serveOpts = do
       `catch` \(e :: SomeException) -> throwTo mainThread e -- (ref:f:lilacServe-fsWatcher-died)
   serving <- newIORef False
 
-  let address = serveOpts.host <> ":" <> show serveOpts.port
+  let address = showAddress serveOpts.host serveOpts.port
       settings =
         setBeforeMainLoop announce -- (ref:f:lilacServe-announce)
           . setHost (fromString $ toString serveOpts.host) -- (ref:f:lilacServe-setHost)
@@ -2341,6 +2342,21 @@ lilacServe globalOpts serveOpts = do
       `finally` teardown -- (ref:f:lilacServe-teardown)
     )
     `catch` cannotServe -- (ref:f:lilacServe-cannotServe)
+#+end_src
+
+[[f:showAddress]] gives the address as it appears in a URL. An IPv6 address, such as
+~::1~, has colons in it, so a URL has to have brackets around it, as in
+~http://[::1]:8080~ (see [[https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2][section 3.2.2 of RFC 3986]]). Otherwise there would be no way
+to tell where the address ends and the port starts. No other kind of host can have
+a colon in it. Warp itself takes the address without the brackets, so we only add
+them for the messages.
+
+#+name: f:showAddress
+#+begin_src haskell
+showAddress :: Text -> Int -> Text
+showAddress host port
+  | T.any (== ':') host = "[" <> host <> "]:" <> show port
+  | otherwise = host <> ":" <> show port
 #+end_src
 
 * Initialization
@@ -4496,6 +4512,10 @@ reach it at ~127.0.0.2~ [[(t:cli-serve-other-address)]]. On Linux, all addresses
 start with ~127~ belong to the machine itself. So a server that listened on every
 address would answer there too.
 
+The test for the brackets around an IPv6 address uses one that is not valid
+[[(t:cli-serve-ipv6)]]. This way it doesn't need a machine that has IPv6, and the
+server exits on its own.
+
 #+name: t:cli-serve
 #+begin_src haskell
 describe "lilac serve" $ do
@@ -4516,6 +4536,10 @@ describe "lilac serve" $ do
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "lilac serve: cannot serve at nosuchhost.invalid:8080: "
     toString output `shouldNotContain` "backtrace"
+  it "puts brackets around an IPv6 address" $ \dir -> do
+    (exitCode, output) <- runIn dir "lilac" ["serve", "site", "--host", "::nope"] -- (ref:t:cli-serve-ipv6)
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "lilac serve: cannot serve at [::nope]:8080: "
   it "listens only on the loopback address by default" $ \dir -> do
     withServer dir "site" $ \port -> do
       response <- httpGet (127, 0, 0, 1) port "/index.html"
