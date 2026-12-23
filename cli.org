@@ -3521,6 +3521,7 @@ spec = around withProject $ do
 <<data:helloBlock>>
 <<f:buildFoo>>
 <<f:isExecutable>>
+<<f:makeReadOnly>>
 #+end_src
 
 ** Helpers
@@ -3607,6 +3608,20 @@ buildFoo dir = do
 #+begin_src haskell
 isExecutable :: FilePath -> IO Bool
 isExecutable path = fmap executable $ getPermissions path
+#+end_src
+
+[[f:makeReadOnly]] is how a test checks that a subcommand leaves a file alone. It
+makes the file read-only, and then runs the subcommand again. If the subcommand
+tried to write the file, it would fail. You may think that we could compare the
+modification times of the file instead. But a test runs so fast that a file
+that was written twice could have the same time.
+
+#+name: f:makeReadOnly
+#+begin_src haskell
+makeReadOnly :: FilePath -> IO ()
+makeReadOnly path = do
+  permissions <- getPermissions path
+  setPermissions path $ setOwnerWritable False permissions
 #+end_src
 
 ** ~lilac init~
@@ -3882,6 +3897,12 @@ describe "lilac tangle" $ do
       exitCode `shouldBe` ExitFailure 1
       toString output
         `shouldContain` ("lilac " <> subcommand <> ": cannot write into \"Lilac.toml\": not a directory")
+  it "leaves a file alone when its contents are the same" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    runInOk dir "lilac" ["tangle", "project.larc"]
+    makeReadOnly (dir </> "hello.txt")
+    runInOk dir "lilac" ["tangle", "project.larc"]
   it "makes a file with a shebang executable" $ \dir -> do
     writeFooOrg dir
       $ helloBlock
@@ -3902,6 +3923,11 @@ The weaver should never make a page that has an HTML ~id~ twice, so no Org file 
 show that ~lilac weave~ then writes nothing. Instead, we change an archive by hand
 [[(t:cli-weave-duplicate-id)]]. We give one of its blocks the name of another one,
 which ~lilac compile~ would never let through.
+
+The tests for files that haven't changed use [[f:makeReadOnly]]. The one for pages
+also changes the page afterwards, and checks that weaving then does fail
+[[(t:cli-weave-changed-page)]]. This shows that a read-only file really stops a
+write.
 
 #+name: t:cli-weave
 #+begin_src haskell
@@ -3953,10 +3979,19 @@ describe "lilac weave" $ do
     let args = ["weave", "--out-dir", "out", "--write-css", "--write-js"] :: [String]
         files = [dir </> "out" </> "css" </> "default.css", dir </> "out" </> "js" </> "lilac.js"]
     runInOk dir "lilac" args
-    for_ files $ \file -> do
-      permissions <- getPermissions file
-      setPermissions file $ setOwnerWritable False permissions
+    for_ files makeReadOnly
     runInOk dir "lilac" args
+  it "leaves a page alone when its HTML is the same" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+    makeReadOnly (dir </> "out" </> "foo.html")
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+    writeFooOrg dir $ helloBlock <> "\nMore.\n" -- (ref:t:cli-weave-changed-page)
+    buildFoo dir
+    (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "could not write \"out/foo.html\""
   it "links to the favicon only if there is one" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir
@@ -4022,6 +4057,8 @@ describe "lilac weave" $ do
     buildFoo dir
     runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
     readFileBS (dir </> "out" </> "img" </> "a.svg") `shouldReturn` "<svg/>"
+    makeReadOnly (dir </> "out" </> "img" </> "a.svg")
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
     runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "."]
     readFileBS (dir </> "img" </> "a.svg") `shouldReturn` "<svg/>"
   it "fails for a file link to a path that doesn't exist" $ \dir -> do

@@ -277,6 +277,12 @@ spec = around withProject $ do
         exitCode `shouldBe` ExitFailure 1
         toString output
           `shouldContain` ("lilac " <> subcommand <> ": cannot write into \"Lilac.toml\": not a directory")
+    it "leaves a file alone when its contents are the same" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      makeReadOnly (dir </> "hello.txt")
+      runInOk dir "lilac" ["tangle", "project.larc"]
     it "makes a file with a shebang executable" $ \dir -> do
       writeFooOrg dir
         $ helloBlock
@@ -338,10 +344,19 @@ spec = around withProject $ do
       let args = ["weave", "--out-dir", "out", "--write-css", "--write-js"] :: [String]
           files = [dir </> "out" </> "css" </> "default.css", dir </> "out" </> "js" </> "lilac.js"]
       runInOk dir "lilac" args
-      for_ files $ \file -> do
-        permissions <- getPermissions file
-        setPermissions file $ setOwnerWritable False permissions
+      for_ files makeReadOnly
       runInOk dir "lilac" args
+    it "leaves a page alone when its HTML is the same" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      makeReadOnly (dir </> "out" </> "foo.html")
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      writeFooOrg dir $ helloBlock <> "\nMore.\n" --
+      buildFoo dir
+      (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "could not write \"out/foo.html\""
     it "links to the favicon only if there is one" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
@@ -407,6 +422,8 @@ spec = around withProject $ do
       buildFoo dir
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
       readFileBS (dir </> "out" </> "img" </> "a.svg") `shouldReturn` "<svg/>"
+      makeReadOnly (dir </> "out" </> "img" </> "a.svg")
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "."]
       readFileBS (dir </> "img" </> "a.svg") `shouldReturn` "<svg/>"
     it "fails for a file link to a path that doesn't exist" $ \dir -> do
@@ -569,3 +586,8 @@ buildFoo dir = do
 
 isExecutable :: FilePath -> IO Bool
 isExecutable path = fmap executable $ getPermissions path
+
+makeReadOnly :: FilePath -> IO ()
+makeReadOnly path = do
+  permissions <- getPermissions path
+  setPermissions path $ setOwnerWritable False permissions
