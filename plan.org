@@ -86,7 +86,7 @@ The header should work as follows:
 The first user would be a map of the repository at the end of a living docs
 overview.
 
-** TODO test: lilac compile writes no object when a document fails to parse
+** DONE test: lilac compile writes no object when a document fails to parse
 
 [[id:233b2c1f-8180-4c3e-b8c8-f0249869f91c][A failed subcommand leaves the files on disk as they were]], and
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] keeps this by parsing every document before it writes
@@ -94,7 +94,7 @@ any object. No test checks it. A test in [[id:f5938bb2-e769-4b55-805c-dee0360fcc
 two documents, one of which fails to parse, and check that neither has an
 object afterwards.
 
-** TODO test: lilac tangle writes no file when a root block fails to expand
+** DONE test: lilac tangle writes no file when a root block fails to expand
 
 [[id:233b2c1f-8180-4c3e-b8c8-f0249869f91c][A failed subcommand leaves the files on disk as they were]], and
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]] keeps this by expanding every root block before it
@@ -105,7 +105,7 @@ to several lines (see
 [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::(f:expandBlock-multi-line-error)]]). Then it would check that the file
 of the first block was not written.
 
-** TODO test: lilac weave writes no page when a page has an HTML id twice
+** DONE test: lilac weave writes no page when a page has an HTML id twice
 
 [[id:233b2c1f-8180-4c3e-b8c8-f0249869f91c][A failed subcommand leaves the files on disk as they were]], and
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] writes no page if any page has an HTML ~id~ twice. No
@@ -113,7 +113,7 @@ test checks this, because the weaver should never make such a page. A test
 would need a way to make one, such as an archive edited by hand, and would
 check that ~--out-dir~ stays empty.
 
-** TODO test: lilac tangle leaves a file alone when its contents are the same
+** DONE test: lilac tangle leaves a file alone when its contents are the same
 
 [[id:7fb37a08-7e0f-4c3a-af84-2af82be8fb2f][Lilac only rewrites a file whose contents changed]], and
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] keeps this, but no test checks it. A test in
@@ -121,21 +121,21 @@ check that ~--out-dir~ stays empty.
 tangle again, as "leaves the CSS and JavaScript alone when they haven't changed"
 in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-weave][t:cli-weave]] does.
 
-** TODO test: lilac weave leaves a page alone when its HTML is the same
+** DONE test: lilac weave leaves a page alone when its HTML is the same
 
 [[id:7fb37a08-7e0f-4c3a-af84-2af82be8fb2f][Lilac only rewrites a file whose contents changed]], and
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] keeps this for pages, but no test checks it. A test in
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-weave][t:cli-weave]] could weave once, make the page read-only, and weave
 again, as the test for the CSS and JavaScript does.
 
-** TODO test: lilac weave leaves an image alone when it is the same
+** DONE test: lilac weave leaves an image alone when it is the same
 
 [[id:7fb37a08-7e0f-4c3a-af84-2af82be8fb2f][Lilac only rewrites a file whose contents changed]], and
-[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:copyFileIfChanged][f:copyFileIfChanged]] keeps this for the images of figures, but no test
+~f:copyFileIfChanged~ keeps this for the images of figures, but no test
 checks it. The test "copies the images of figures into --out-dir" in
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-weave][t:cli-weave]] could make the copied image read-only, and weave again.
 
-** TODO test: lilac serve listens only on the loopback address by default
+** DONE test: lilac serve listens only on the loopback address by default
 
 [[id:110f32c7-b8f8-4f7d-acf9-c7742f9f9e62][~lilac serve~ shows the directory only to this machine]], because
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:serveOptsHandler][f:serveOptsHandler]] defaults ~--host~ to ~127.0.0.1~. No test checks the
@@ -143,7 +143,7 @@ default. A test in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-serve][t:cli
 ~--host~, and check that it announces ~http://127.0.0.1:~, or that a connection
 to another address of the machine is refused.
 
-** TODO compile: parse the documents in parallel
+** DONE compile: parse the documents in parallel
 
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] starts a thread for each document, but the parsing doesn't
 happen in those threads. Each thread hands back an unevaluated result, because
@@ -156,10 +156,10 @@ Evaluating it only as far as ~Left~ or ~Right~ runs the parser, but may still le
 other work for later, such as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkObject][f:mkObject]], so measure it again afterwards. The
 prose of [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]] already claims that the parsing uses all cores.
 
-** TODO write all of the output of a subcommand, or none of it
+** DONE write all of the output of a subcommand, or none of it
 
 [[id:233b2c1f-8180-4c3e-b8c8-f0249869f91c][A failed subcommand leaves the files on disk as they were]], but not if one of
-its writes fails, such as on a full disk. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeBytesRobustly][f:writeBytesRobustly]] writes
+its writes fails, such as on a full disk. ~f:writeBytesRobustly~ writes
 each file in place, so the files before the failed one stay written.
 
 Write each new file to a temporary file next to its target first, and rename
@@ -168,7 +168,7 @@ then fails before any target changes. A crash between two renames can still leav
 a mix, because no filesystem call renames several files at once. This comes from
 the review of the living docs (series e43a0a2, thread 90db76e).
 
-** TODO compile, archive: leave the output alone when it is the same
+** DONE compile, archive: leave the output alone when it is the same
 
 [[id:7fb37a08-7e0f-4c3a-af84-2af82be8fb2f][Lilac only rewrites a file whose contents changed]], but [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]
 and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]] always write. Compare before writing, as
@@ -180,7 +180,7 @@ after it, like the ~touch~ that they already have for the objects (see
 [[id:fd28007a-3f93-4393-979b-30b0d18416ff::(touch obj_files)]]). This comes from the review of the living docs (series
 e43a0a2, thread 90db76e).
 
-** TODO serve: refuse files that a symbolic link leads to outside of the directory
+** DONE serve: refuse files that a symbolic link leads to outside of the directory
 
 [[id:110f32c7-b8f8-4f7d-acf9-c7742f9f9e62][~lilac serve~ shows the directory only to this machine]], and should serve no
 file outside of it. [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:staysInRoot][f:staysInRoot]] refuses paths with a ~..~ part, but

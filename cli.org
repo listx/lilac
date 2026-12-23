@@ -22,13 +22,13 @@ module Main (main) where
 
 import Citeproc qualified as CP
 import Control.Concurrent (forkIO, myThreadId, throwTo)
-import Control.Concurrent.Async (mapConcurrently, mapConcurrently_)
+import Control.Concurrent.Async (mapConcurrently)
 import Control.Concurrent.STM
   ( newBroadcastTChanIO,
     newTVarIO,
   )
 import Control.Exception (SomeException, catch, evaluate, finally, throwIO, try)
-import Data.Aeson (FromJSON, ToJSON, Value, eitherDecodeStrictText, encode)
+import Data.Aeson (FromJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict qualified as M
@@ -42,7 +42,7 @@ import Data.UUID.V4 (nextRandom)
 import GHC.IO.Exception (IOException (ioe_description))
 import Lilac.Compile qualified as LC
 import Lilac.Parse qualified as LP
-import Lilac.Serve (fsWatcher, liveReloadMiddleware)
+import Lilac.Serve (fsWatcher, liveReloadMiddleware, resolvesInRoot)
 import Lilac.Tangle qualified as LT
 import Lilac.Types
   ( Archive (objects, symbols),
@@ -189,10 +189,11 @@ import Relude
     filter,
     filterM,
     fmap,
-    foldlM,
+    forM,
     forM_,
     fromMaybe,
     fromString,
+    fst,
     intercalate,
     isNothing,
     length,
@@ -218,8 +219,8 @@ import Relude
     putTextLn,
     readIORef,
     readMaybe,
-    reverse,
     runStateT,
+    second,
     show,
     sort,
     stderr,
@@ -235,7 +236,7 @@ import Relude
     writeIORef,
     ($),
     (&&),
-    (+),
+    (-),
     (.),
     (/=),
     (<),
@@ -253,7 +254,7 @@ import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
-import System.FilePath (isAbsolute, normalise, splitDirectories)
+import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
@@ -263,7 +264,12 @@ import Toml (decode)
 import Toml.Schema
   ( Result (Failure, Success),
   )
-import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
+import WaiAppStatic.Types
+  ( LookupResult (LRNotFound),
+    MaxAge (NoCache),
+    StaticSettings (ssLookupFile, ssMaxAge),
+    fromPiece,
+  )
 
 <<Option handling>>
 <<Basic colors>>
@@ -287,7 +293,7 @@ import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
 <<f:makeExecutable>>
 <<f:lilacWeave>>
 <<f:figureImageCopies>>
-<<f:copyFigureImages>>
+<<f:readFigureImages>>
 <<f:weavePage>>
 <<f:lilacJs>>
 <<f:lilacServe>>
@@ -895,20 +901,29 @@ compileOptsHandler =
 In [[f:lilacCompile]], for each Org file, we run [[id:0aa99372-14d1-4023-8db9-85b9078bc498::f:orgDocParser][f:orgDocParser]] [[(run-orgDocParser)]]
 and then call [[id:01da95fe-ba23-4481-9833-428423392f5f::f:mkObject][f:mkObject]] [[(run-mkObject)]] to turn it into an object, before
 writing it back onto disk (next to where we found the Org file). Each Org file is
-independent of the others, so we parse them all at once in separate threads, and
-then write the objects at once too [[(lilacCompile-mapConcurrently)]]. The binary
+independent of the others, so we parse them all at once in separate threads
+[[(lilacCompile-mapConcurrently)]], and
+then write all of the objects [[(lilacCompile-writeFilesRobustly)]]. The binary
 runs with ~-N~ (see [[id:fd28007a-3f93-4393-979b-30b0d18416ff::GHC threaded flags][GHC threaded flags]]), so these threads run on all cores, and the
 whole run takes about as long as the largest document does on its own. We still
 parse all files before we write any object, so that an error in one of them
-leaves all objects as they were. The text of the
+leaves all objects as they were. We also leave an object alone if it would stay the
+same (see [[f:changedFiles]]), as [[f:tangle]] does for tangled files.
+
+Each thread has to do all of the work for its file itself. Haskell is lazy, so a
+thread that just returned the object would hand back an unevaluated expression
+for it. The main thread would then parse one file after another, when it looks
+for errors. So each thread turns its object into the JSON that we write, and
+evaluates that [[(lilacCompile-evaluate)]]. The JSON is a strict ~ByteString~, so
+evaluating it evaluates all of it, which includes parsing the file.
+[[f:weavePage]] does the same for the HTML of a page. The text of the
 Org file goes through [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:normalizeInput][f:normalizeInput]] first [[(lilacCompile-normalizeInput)]], as it
 does in [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:parseOrgDoc][f:parseOrgDoc]].
 
 We only compile a file once, even if it is named twice
 [[(lilacCompile-mapConcurrently)]]. This happens if a shell glob names it, and we
-name it again by hand, as in ~lilac compile *.org index.org~. Otherwise two
-threads would write the same object at once. One of them would fail because
-the other has the file locked, and the object would be left empty. We
+name it again by hand, as in ~lilac compile *.org index.org~. Otherwise we would
+do the same work twice, and write the same object twice. We
 normalize the paths first, so that ~index.org~ and ~./index.org~ count as the same
 file.
 
@@ -933,7 +948,7 @@ lilacCompile _globalOpts compileOpts = do
   results <-
     mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs -- (ref:lilacCompile-mapConcurrently)
   case [err | Left err <- results] of
-    [] -> mapConcurrently_ writeObjToPath [objAndPath | Right objAndPath <- results]
+    [] -> LU.writeFilesRobustly =<< LU.changedFiles [output | Right output <- results] -- (ref:lilacCompile-writeFilesRobustly)
     errs -> die $ intercalate "\n" errs -- (ref:lilacCompile-all-errors)
   where
     genObject inputPath = do
@@ -949,19 +964,20 @@ lilacCompile _globalOpts compileOpts = do
               (runStateT LP.orgDocParser defaultOrgParserState) -- (ref:run-orgDocParser)
               sourceName -- (ref:lilacCompile-sourceName)
               (LP.normalizeInput input) -- (ref:lilacCompile-normalizeInput)
-      pure
-        $ case ( whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input, -- (ref:lilacCompile-wrong-kind)
-                 whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input
-               ) of
-          (Just kind, _) -> Left $ wrongKind kind
-          (_, Just kind) -> Left $ wrongKind kind
-          _ -> case parseResult of
-            Left errBundle -> Left $ MP.errorBundlePretty errBundle
-            Right (orgDoc, _) -> Right (LC.mkObject orgDoc, inputPath) -- (ref:run-mkObject)
-    writeObjToPath :: (ToJSON a) => (a, OsPath) -> IO ()
-    writeObjToPath (obj, inputPath) = do
-      let outPath = P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj"
-      LU.writeBytesRobustly outPath . toStrict $ encode obj -- (ref:lilacCompile-writeBytesRobustly)
+      case ( whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input, -- (ref:lilacCompile-wrong-kind)
+             whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input
+           ) of
+        (Just kind, _) -> pure . Left $ wrongKind kind
+        (_, Just kind) -> pure . Left $ wrongKind kind
+        _ -> case parseResult of
+          Left errBundle -> pure . Left $ MP.errorBundlePretty errBundle
+          Right (orgDoc, _) -> do
+            json <-
+              evaluate -- (ref:lilacCompile-evaluate)
+                . toStrict
+                . encode
+                $ LC.mkObject orgDoc -- (ref:run-mkObject)
+            pure $ Right (P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj", json)
 #+end_src
 
 * Archiving
@@ -1043,6 +1059,12 @@ extension is only a convention, which the default value follows. We don't
 enforce it, because if we changed the name behind the user's back, a Makefile
 rule would wait for a target that never appears.
 
+We leave the archive alone if it would stay the same
+[[(f:lilacArchive-writeFilesRobustly)]]. For ~make~, this means that the archive can
+stay older than an object. A Makefile rule for it has to ~touch~ the archive
+afterwards, or ~make~ would run ~lilac archive~ every time (see
+[[id:fd28007a-3f93-4393-979b-30b0d18416ff::(make:Build archive-touch)]]).
+
 We only read an object once, even if it is named twice
 [[(f:lilacArchive-ordNub)]], for the same reason as in [[f:lilacCompile]]. Otherwise it
 would be in the archive twice, and [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]] would fail with
@@ -1068,7 +1090,7 @@ lilacArchive archiveOpts = do
         die
           $ "Found Noweb references that form cycles, between these blocks:\n"
           <> intercalate "\n\n" (map (showCycle archive) cycles) -- (ref:f:lilacArchive-showCycle)
-      LU.writeBytesRobustly archiveOpts.outFile . toStrict $ encode archive -- (ref:f:lilacArchive-writeBytesRobustly)
+      LU.writeFilesRobustly =<< LU.changedFiles [(archiveOpts.outFile, toStrict $ encode archive)] -- (ref:f:lilacArchive-writeFilesRobustly)
   where
     showCycle :: Archive -> Tree LinkOid -> String
     showCycle archive = intercalate "\n" . map (showBlock archive) . toList
@@ -1296,23 +1318,20 @@ dieUnlessDirectory subcommand dir = do
 
 Something can also be in the way of a file under the ~--out-dir~. It can be a
 directory at its path, or a file where it needs a directory, as ~sub~ is for
-~sub/x.txt~. If the write of that file were the first to find it, we would have
-written the files before it by then. And ~lilac tangle~ would never print the
-list of the files that it wrote.
+~sub/x.txt~.
 
 So [[f:lilacTangle]] looks for such things with [[f:dieForOutputPathsInTheWay]] as
 soon as it knows every path that it will write [[(f:lilacTangle-in-the-way)]].
 [[f:lilacWeave]] does the same once it knows the paths of its CSS and JavaScript
 files, its pages, and the images of its figures [[(f:lilacWeave-in-the-way)]].
 Both fail for all of them before writing anything. This is why [[f:lilacWeave]]
-works out all of these paths before it writes any file. If it wrote the CSS and
-JavaScript files before it wove the pages, a page that can't be written would
-still leave them behind. If it only checked the pages, we would only find a
-directory at the path of an image after we wrote every page.
+works out all of these paths before it writes any file.
 
 We list the parents of a path from the nearest one up, so we name the nearest
 file among them. A write can still fail for other reasons, such as a full disk.
-But those are not about the project, and we can't check them beforehand. See
+Those are not about the project, and we only find them when we write (see
+[[f:writeFilesRobustly]], which then leaves all of the files as they were). But
+this check names every problem at once, and not just the first one. See
 the CLI tests "fails for a directory at a tangle path before writing anything"
 and "fails for a directory at the path of a page before writing anything".
 
@@ -1344,34 +1363,25 @@ dieForOutputPathsInTheWay paths = do
        in if parent == path then [] else parent : parents parent
 #+end_src
 
-In [[f:tangle]] we naively tangle each file, one at a time, in serial fashion. It
-does not write to the file if what would be written is the same as what's
-already there. This way, file modification timestamps can remain the same and
-tools like GNU Make won't get confused by timestamps that have been needlessly
-updated. However, we always do write the file if it doesn't exist on disk.
+In [[f:tangle]] we only write the files that differ from what's already there
+[[(f:tangle-changedFiles)]] (see [[f:changedFiles]]). This way, file modification
+timestamps can remain the same and tools like GNU Make won't get confused by
+timestamps that have been needlessly updated. We write all of these files together
+[[(f:tangle-writeFilesRobustly)]], and only then print their paths. So if a write
+fails, we never claim to have tangled anything.
 
 #+name: f:tangle
 #+begin_src haskell
 tangle :: GlobalOpts -> TangleOpts -> Archive -> [(OsPath, Text)] -> IO ()
 tangle globalOpts tangleOpts archive blocks = do
   putStrLn' $ "Blocks to process: " <> (show $ length blocks)
-  (tangled, tangledPaths, skipped) <- foldlM f (0, [], 0) blocks
-  putStrLn' $ "Tangled: " <> (show tangled)
-  when (tangled > 0) $ mapM_ printTangled $ reverse tangledPaths
-  putStrLn' $ "Skipped: " <> (show skipped)
+  changed <- LU.changedFiles $ map (second TE.encodeUtf8) blocks -- (ref:f:tangle-changedFiles)
+  LU.writeFilesRobustly changed -- (ref:f:tangle-writeFilesRobustly)
+  putStrLn' $ "Tangled: " <> (show $ length changed)
+  mapM_ (printTangled . fst) changed
+  putStrLn' $ "Skipped: " <> (show $ length blocks - length changed)
   mapM_ makeExecutable $ LT.scriptPaths archive tangleOpts.outDir -- (ref:f:tangle-makeExecutable)
   where
-    f :: (Int, [OsPath], Int) -> (OsPath, Text) -> IO (Int, [OsPath], Int)
-    f (tangled, tangledPaths, skipped) (path, contentToWrite) = do
-      alreadyExists <- D.doesPathExist path
-      existingContent <- LU.readFileRobustly path
-      let g
-            | (alreadyExists && existingContent /= contentToWrite)
-                || not alreadyExists = do
-                LU.writeFileRobustly path contentToWrite
-                pure (tangled + 1, path : tangledPaths, skipped)
-            | otherwise = pure (tangled, tangledPaths, skipped + 1)
-       in g
     printTangled :: OsPath -> IO ()
     printTangled path = do
       fp <- P.decodeUtf path
@@ -1381,7 +1391,6 @@ tangle globalOpts tangleOpts archive blocks = do
         then putStrLnColor boldWhite
         else putStrLn
 #+end_src
-
 
 Most of the heavy lifting around determining /what/ to tangle is done by
 [[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:expandRootBlocks][f:expandRootBlocks]], which [[f:lilacTangle]] calls before [[f:tangle]]. We sort the
@@ -1410,13 +1419,6 @@ makeExecutable path = do
     . D.setPermissions path
     $ D.setOwnerExecutable True permissions
 #+end_src
-
-The function [[id:85a464eb-e220-40d7-ae49-5edc349ee6b4::f:readFileRobustly][f:readFileRobustly]] will return the empty string if there was any
-error encountered while reading the file. One common scenario is if the file
-does not exist yet. Returning the empty string in this (or other error-raising
-scenarios) is fine because it will most likely result in the comparison
-~existingContent /= contentToWrite~ in [[f:tangle]] being true (assuming the
-~contentToWrite~ is not empty), resulting in the file being marked for tangling.
 
 ** Linting tangled paths
 :PROPERTIES:
@@ -1870,16 +1872,16 @@ lilacWeave globalOpts weaveOpts = do
     $ [path | (path, _) <- assets]
     <> [outPath | (_, outPath, _) <- pages]
     <> [destPath | (_, destPath) <- images]
-  mapM_ (uncurry writeIfChanged) assets -- (ref:f:lilacWeave-write-css-if-changed)
-  forM_ pages $ \(_, outPath, html) ->
-    writeIfChanged outPath html -- (ref:f:lilacWeave-write-if-changed)
-  copyFigureImages images -- (ref:f:lilacWeave-copyFigureImages)
+  imageFiles <- readFigureImages images -- (ref:f:lilacWeave-readFigureImages)
+  changed <- -- (ref:f:lilacWeave-changedFiles)
+    LU.changedFiles
+      $ [(path, TE.encodeUtf8 content) | (path, content) <- assets]
+      <> [(outPath, TE.encodeUtf8 html) | (_, outPath, html) <- pages]
+      <> imageFiles
+  LU.writeFilesRobustly changed -- (ref:f:lilacWeave-writeFilesRobustly)
   when (globalOpts.verbose && not (isNothing weaveOpts.input))
     $ putStrLn "Finished weaving."
   where
-    writeIfChanged path content = do
-      existing <- LU.readFileRobustly path
-      when (existing /= content) $ LU.writeFileRobustly path content
     weaveArchiveFile projectConf outDir inputPath = do
       archive <- decodeArchiveOrDie inputPath
       externalFiles <- -- (ref:f:lilacWeave-readExternalFiles)
@@ -1927,28 +1929,28 @@ for duplicate IDs [[(f:lilacWeave-duplicate-ids)]], and writes none of them if i
 finds any.
 
 Like [[f:tangle]], [[f:lilacWeave]] only writes a page if its HTML differs from what is
-already on disk [[(f:lilacWeave-write-if-changed)]]. Most of the pages stay the same
+already on disk [[(f:lilacWeave-changedFiles)]]. Most of the pages stay the same
 after an edit to one document. If we rewrote them anyway, ~lilac serve~ would
 reload every open page after every ~make weave~, whether it changed or not. The
-same goes for the CSS and JavaScript files [[(f:lilacWeave-write-css-if-changed)]],
-which change even less often. If we wrote them every time, their modification
-times would tell ~make~, ~rsync~, and ~lilac serve~ that they had changed when
-they hadn't.
+same goes for the CSS and JavaScript files, which change even less often. If we
+wrote them every time, their modification times would tell ~make~, ~rsync~, and
+~lilac serve~ that they had changed when they hadn't. We write everything that
+changed together [[(f:lilacWeave-writeFilesRobustly)]], so that a page never ends up
+next to the CSS or the image of another run because one of the writes failed.
 
-After the pages, [[f:lilacWeave]] copies the images of figures into ~--out-dir~
-[[(f:lilacWeave-copyFigureImages)]], because a page only shows an image that is
+Along with the pages, [[f:lilacWeave]] copies the images of figures into ~--out-dir~
+[[(f:lilacWeave-readFigureImages)]], because a page only shows an image that is
 next to it in the site. [[f:figureImageCopies]] works out where each image goes
 before we write anything, so that [[f:dieForOutputPathsInTheWay]] can check those
-paths too. [[f:copyFigureImages]] then copies them. [[f:figureImageCopies]] gets
+paths too. [[f:readFigureImages]] then reads the images. [[f:figureImageCopies]] gets
 the images of each page from
 [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:figureImages][f:figureImages]], which says where the browser looks for them.
 
 We copy an image that two figures show once. The browser may look for an image
 above ~--out-dir~, because the figure points above the directory where
 ~lilac archive~ ran. We can't put the image there, so we only warn about it
-[[(f:copyFigureImages-outside)]]. If ~--out-dir~ is the project itself, the image is
-already in its place, and we leave it alone [[(f:copyFigureImages-same)]]. As for
-pages, we only write an image if it changed (see [[f:copyFileIfChanged]]).
+[[(f:figureImageCopies-outside)]]. If ~--out-dir~ is the project itself, the image is
+already in its place, and we leave it alone [[(f:readFigureImages-same)]].
 
 #+name: f:figureImageCopies
 #+begin_src haskell
@@ -1966,7 +1968,7 @@ figureImageCopies outDir archive =
     copyOf :: (GPath, (FilePath, FilePath)) -> IO (Maybe (OsPath, OsPath))
     copyOf (objPath, (source, sitePath))
       | isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."] = do
-          T.hPutStrLn stderr -- (ref:f:copyFigureImages-outside)
+          T.hPutStrLn stderr -- (ref:f:figureImageCopies-outside)
             . T.pack
             $ "warning: "
             <> decodeGPath objPath
@@ -1980,14 +1982,19 @@ figureImageCopies outDir archive =
           pure $ Just (sourcePath, destPath)
 #+end_src
 
-#+name: f:copyFigureImages
+#+name: f:readFigureImages
 #+begin_src haskell
-copyFigureImages :: [(OsPath, OsPath)] -> IO ()
-copyFigureImages images =
-  forM_ images $ \(sourcePath, destPath) -> do
-    same <-
-      (==) <$> D.canonicalizePath sourcePath <*> D.canonicalizePath destPath
-    unless same $ LU.copyFileIfChanged sourcePath destPath -- (ref:f:copyFigureImages-same)
+readFigureImages :: [(OsPath, OsPath)] -> IO [(OsPath, ByteString)]
+readFigureImages images =
+  catMaybes <$> forM images readImage
+  where
+    readImage :: (OsPath, OsPath) -> IO (Maybe (OsPath, ByteString))
+    readImage (sourcePath, destPath) = do
+      same <-
+        (==) <$> D.canonicalizePath sourcePath <*> D.canonicalizePath destPath
+      if same -- (ref:f:readFigureImages-same)
+        then pure Nothing
+        else Just . (destPath,) <$> LU.readBytesOrDie sourcePath
 #+end_src
 
 [[f:lilacWeave]] also checks whether there is a ~favicon.png~ in ~--out-dir~
@@ -2155,6 +2162,12 @@ as in Chrome. So when an image that hadn't changed for a day did change, its
 page would reload, but could keep the old image for hours. Asking again costs a short
 request, which gets a ~304 Not Modified~ when the file is the same.
 
+The static file server looks up every file that it sends with ~ssLookupFile~. We wrap
+that function, so that it doesn't find a file that a symbolic link leads to outside
+of the served directory [[(f:lilacServe-resolvesInRoot)]] (see
+[[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:resolvesInRoot][f:resolvesInRoot]]). It also looks for the index page of a directory this way, so
+that page can't be such a link either.
+
 We check that there is a directory to serve before starting either of them
 [[(f:lilacServe-isDir)]]. Without the check, the ~fsWatcher~ thread would die with an
 exception about the missing directory, while the server would carry on and
@@ -2238,7 +2251,20 @@ lilacServe globalOpts serveOpts = do
           fsChan
           logLock
           globalOpts.verbose
-          $ staticApp (defaultFileServerSettings targetDir) {ssMaxAge = NoCache} -- (ref:f:lilacServe-no-cache)
+          $ staticApp
+            staticSettings
+              { ssMaxAge = NoCache, -- (ref:f:lilacServe-no-cache)
+                ssLookupFile = lookupInRoot -- (ref:f:lilacServe-resolvesInRoot)
+              }
+      staticSettings = defaultFileServerSettings targetDir
+      lookupInRoot pieces = do
+        inRoot <-
+          resolvesInRoot targetDir
+            . joinPath
+            $ map (toString . fromPiece) pieces
+        if inRoot
+          then ssLookupFile staticSettings pieces
+          else pure LRNotFound
       teardown = do
         wasServing <- readIORef serving
         when wasServing $ putTextLn "\nLilac server has stopped."
@@ -2395,18 +2421,10 @@ lilacInit globalOpts initOpts = do
     . intercalate "\n"
     $ "lilac init would overwrite these existing files and directories, so it did not write anything:"
     : map ("  " <>) existingFiles
-  let write p = LU.writeFileRobustly (P.unsafeEncodeUtf p) -- (ref:f:lilacInit-write)
   uuid <- nextRandom -- (ref:f:lilacInit-uuid)
   when (globalOpts.verbose) $ do
     putStrLn $ "Using UUID " <> show uuid <> " for index.org"
   let indexOrg = mkIndexOrg initOpts uuid -- (ref:f:lilacInit-mkIndexOrg)
-  when (globalOpts.verbose) $ do
-    putStrLn "Writing index.org"
-  write
-    "index.org"
-    indexOrg
-  when (globalOpts.verbose) $ do
-    putStrLn "Writing Lilac.toml"
   let lilacToml =
         decodeUtf8 @Text @ByteString $(embedFile "src/Lilac/init/Lilac.toml")
           <> if initOpts.onlyLocalImports
@@ -2418,16 +2436,19 @@ lilacInit globalOpts initOpts = do
                   $(embedFile "src/Lilac/init/Lilac.toml.htmlHead.toml")
                 <> "\n"
             else ""
-  write
-    "Lilac.toml"
-    lilacToml
+  when (globalOpts.verbose) $ do
+    putStrLn "Writing index.org and Lilac.toml"
+  LU.writeFilesRobustly -- (ref:f:lilacInit-writeFilesRobustly)
+    [ (P.unsafeEncodeUtf "index.org", TE.encodeUtf8 indexOrg),
+      (P.unsafeEncodeUtf "Lilac.toml", TE.encodeUtf8 lilacToml)
+    ]
   when (globalOpts.verbose) $ do
     putStrLn "Tangling files out of index.org"
   bootstrapLilac initOpts -- (ref:f:lilacInit-bootstrapLilac)
 #+end_src
 
 Because we have already checked that none of the files exist, we can write them
-with plain [[f:writeFileRobustly]] [[(f:lilacInit-write)]].
+right away [[(f:lilacInit-writeFilesRobustly)]], without comparing them first.
 
 [[f:mkIndexOrg]] [[(f:lilacInit-mkIndexOrg)]] constructs the all-important ~index.org~
 file. The vendoring scripts ([[text:vendor-mathjax]] and [[text:vendor-source-fonts]])
@@ -2691,6 +2712,7 @@ $(obj_files) &: $(org_files)
 
 $(archive_file): $(obj_files)
 	$(LILAC) archive $^ --out-file $@
+	touch $@
 
 tangle: $(archive_file)
 	$(LILAC) tangle $< --out-dir .
@@ -2728,6 +2750,10 @@ looks like an option to ~lilac~ and ~touch~. So if an Org file or an image has a
 name like that, ~make~ stops before it does anything else, and names the files in
 ~unsafe_files~. Lilac itself can handle these names, so it is only the ~Makefile~
 that needs them renamed.
+
+Lilac doesn't write an object or an archive again if it would stay the same. So the
+rules for them ~touch~ their files at the end. Otherwise these would stay older than
+the files that they are made from, and ~make~ would run the rules again every time.
 
 The archive depends only on the objects, because ~lilac archive~ reads nothing
 else. The ~weave~ and ~lint~ rules read ~Lilac.toml~, so they depend on ~tangle~,
@@ -3250,14 +3276,13 @@ place them here because they deal with IO.
 module Lilac.Util
   ( readFrom,
     readFileOrDie,
-    readFileRobustly,
-    writeFileRobustly,
-    writeBytesRobustly,
-    copyFileIfChanged,
+    readBytesOrDie,
+    changedFiles,
+    writeFilesRobustly,
   )
 where
 
-import Control.Exception (catch)
+import Control.Exception (IOException, catch, onException, try)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Relude
@@ -3266,33 +3291,50 @@ import Relude
     Either (Left, Right),
     FilePath,
     IO,
-    Maybe (Just, Nothing),
+    IORef,
+    Int,
     Text,
+    const,
+    either,
+    filterM,
+    fmap,
     fromMaybe,
+    mapM,
+    mapM_,
+    modifyIORef',
+    newIORef,
     otherwise,
     pure,
+    readIORef,
+    sequence_,
     show,
-    when,
+    zip,
     ($),
     (.),
     (/=),
     (<$>),
     (<>),
+    (=<<),
     (==),
+    (>>),
+    (||),
   )
 import System.Directory.OsPath qualified as D
 import System.Exit (die)
 import System.File.OsPath qualified as P.IO
+import System.IO (IOMode (AppendMode))
 import System.IO.Error (IOError)
-import System.OsPath (OsPath)
+import System.OsPath (OsPath, (</>))
 import System.OsPath qualified as P
+import System.Posix.Files (getFileStatus, isDirectory, isRegularFile)
+import System.Posix.Process (getProcessID)
 
 <<f:readFrom>>
 <<f:readFileOrDie>>
-<<f:readFileRobustly>>
-<<f:writeFileRobustly>>
-<<f:writeBytesRobustly>>
-<<f:copyFileIfChanged>>
+<<f:readBytesOrDie>>
+<<f:changedFiles>>
+<<f:writeFilesRobustly>>
+<<f:prepareWrite>>
 #+end_src
 
 [[f:readFrom]] reads a path from the given prefix, and returns a =Text=.
@@ -3328,95 +3370,151 @@ without reading it from a file.
 #+begin_src haskell
 readFileOrDie :: OsPath -> IO Text
 readFileOrDie path = do
-  bytes <- catch (P.IO.readFile' path) readHandler
+  bytes <- readBytesOrDie path
   case TE.decodeUtf8' bytes of -- (ref:f:readFileOrDie-decodeUtf8)
     Left err ->
       die $ "could not read " <> show path <> ": it is not valid UTF-8 (" <> show err <> ")"
     Right text -> pure . fromMaybe text $ T.stripPrefix "\xFEFF" text -- (ref:f:readFileOrDie-bom)
+#+end_src
+
+[[f:readBytesOrDie]] does the same for a file that isn't text, such as the image of
+a figure (see [[f:readFigureImages]]).
+
+#+name: f:readBytesOrDie
+#+begin_src haskell
+readBytesOrDie :: OsPath -> IO ByteString
+readBytesOrDie path = catch (P.IO.readFile' path) readHandler
   where
     readHandler :: IOError -> IO ByteString
     readHandler e = die $ "could not read " <> show path <> ": " <> show e
 #+end_src
 
-The functions [[f:readFileRobustly]] and [[f:writeFileRobustly]] are able to handle
-errors. [[f:readFileRobustly]] returns the empty string for a file that cannot be
-read. So it is only meant for files that may legitimately be absent. One such
-file is the existing copy of a file that we are about to tangle (see
-[[f:tangle]]). Such a
-file may not be valid UTF-8, if something other than Lilac wrote it. So we
-decode it leniently [[(f:readFileRobustly-lenient)]]. Its text then differs from the text
-that we want to write, which is all that [[f:tangle]] needs to know.
+[[f:changedFiles]] takes the files that a subcommand is about to write, and only
+keeps those that differ from what is on disk. A file that isn't there yet, or that
+we can't read, counts as different. So does anything that isn't a regular file
+[[(f:changedFiles-special)]], such as the pipe behind ~lilac archive --out-file
+/dev/stdout~. It has no contents to compare, and if we tried to read it, we would
+wait forever for someone to write into it.
 
-#+name: f:readFileRobustly
+#+name: f:changedFiles
 #+begin_src haskell
-readFileRobustly :: OsPath -> IO Text
-readFileRobustly path
-  | P.unpack path == [] = pure ""
-  | otherwise = do
-      catch
-        (TE.decodeUtf8Lenient <$> P.IO.readFile' path) -- (ref:f:readFileRobustly-lenient)
-        readHandler
-  where
-    readHandler :: IOError -> IO Text
-    readHandler _ = pure ""
+changedFiles :: [(OsPath, ByteString)] -> IO [(OsPath, ByteString)]
+changedFiles = filterM $ \(path, bytes) -> do
+  isRegular <- try @IOException $ fmap isRegularFile . getFileStatus =<< P.decodeUtf path
+  if isRegular == Right True -- (ref:f:changedFiles-special)
+    then either (const True) (/= bytes) <$> try @IOException (P.IO.readFile' path)
+    else pure True
 #+end_src
 
-For writing, the main thing [[f:writeFileRobustly]] will do is create paths
-(directories) if they are missing. If that fails, such as when a part of the path
-is a file [[(f:writeFileRobustly-mkdir)]], or if the write operation itself fails,
-we exit with an error that names the file. If we carried on instead,
-~lilac tangle~ (or ~lilac weave~) would report success, and a build tool like
+[[f:writeFilesRobustly]] writes all of the output of a subcommand, or none of it.
+If we just wrote one file after another, a full disk would leave us with some new
+files, some old ones, and one that is cut off in the middle. No run of Lilac
+would have made such a set of files, and ~make~ could take some of them to be up to
+date. So we do it in two steps:
+
+  1) Write each file under a temporary name, next to where it belongs
+     [[(f:writeFilesRobustly-prepare)]]. If one of these writes fails, we remove
+     the temporary files again [[(f:writeFilesRobustly-cleanup)]], and no output has
+     changed.
+
+  2) Rename all of the temporary files to their real names
+     [[(f:writeFilesRobustly-finish)]]. We only get here once all of the contents
+     are on the disk. A rename needs no more space, and it replaces a file in one
+     go, so nobody ever sees half of a file.
+
+This is not perfect. If the machine crashes between two of the renames, only some
+of the files are new. We can't rule this out, because no filesystem call renames
+several files at once. A step 1 that fails also leaves behind the directories
+that it made. And the disk needs room for the old and the new contents at the same
+time.
+
+If anything goes wrong, we exit with an error that names the file. If we carried on
+instead, ~lilac tangle~ (or ~lilac weave~) would report success, and a build tool like
 GNU Make would then go on with stale files.
 
-#+name: f:writeFileRobustly
+#+name: f:writeFilesRobustly
 #+begin_src haskell
-writeFileRobustly :: OsPath -> Text -> IO ()
-writeFileRobustly path = writeBytesRobustly path . TE.encodeUtf8
+writeFilesRobustly :: [(OsPath, ByteString)] -> IO ()
+writeFilesRobustly files = do
+  temporaryPaths <- newIORef []
+  let removeTemporaryFiles =
+        mapM_ (try @IOException . D.removeFile) =<< readIORef temporaryPaths
+  ( do
+      finishers <- mapM (prepareWrite temporaryPaths) $ zip [0 ..] files -- (ref:f:writeFilesRobustly-prepare)
+      sequence_ finishers -- (ref:f:writeFilesRobustly-finish)
+    )
+    `onException` removeTemporaryFiles -- (ref:f:writeFilesRobustly-cleanup)
 #+end_src
 
-[[f:writeBytesRobustly]] does the same for bytes, such as the JSON of an object or
-an archive. [[f:lilacCompile]] [[(lilacCompile-writeBytesRobustly)]] and
-[[f:lilacArchive]] [[(f:lilacArchive-writeBytesRobustly)]] use it. You may think
-that they could use ~encodeFile~ from Aeson instead. But that neither makes the
-directory nor names the file in its error. So
-~lilac archive --out-file nodir/a.larc~ would end with
-~withBinaryFile: does not exist~ and a Haskell backtrace.
+[[f:prepareWrite]] does the first step for one file, and returns the second step as
+an action to run later. It creates the directory of the file if it is missing
+[[(f:prepareWrite-mkdir)]].
 
-#+name: f:writeBytesRobustly
+Replacing a file by a rename is not quite the same as writing into it, so we take
+care of the differences that a user would notice:
+
+  - A symbolic link stays a link. We follow it first [[(f:prepareWrite-link)]], and
+    replace the file that it leads to. Otherwise the rename would replace the link
+    itself.
+
+  - A file that is there already keeps its mode [[(f:prepareWrite-mode)]]. The
+    temporary file is a new one, so it would otherwise lose the executable bit of
+    a script, for example.
+
+  - We still fail for a file that we may not write. A rename only needs the right
+    to write into the directory, so it would replace a read-only file without a
+    word. So we open the file for appending first [[(f:prepareWrite-writable)]],
+    and close it again. This changes nothing about the file, but it fails just
+    like a write would. It also fails if there is a directory in the way.
+
+  - A device or a pipe can't be replaced, as in ~lilac archive --out-file
+    /dev/stdout~. We write into it directly, in the second step
+    [[(f:prepareWrite-special)]].
+
+Two differences remain. The file belongs to whoever runs Lilac afterwards, even if
+it was someone else's before. And if it has other hard links, those keep the old
+contents.
+
+The temporary name starts with a dot, so ~lilac serve~ doesn't reload any page
+because of it (see [[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::(f:fsWatcher-notHidden)]]). It has the ID of our process
+in it [[(f:prepareWrite-name)]], so that two runs of Lilac never use the same one. It
+doesn't have the name of the file in it, because the result could be longer than
+the filesystem allows.
+
+#+name: f:prepareWrite
 #+begin_src haskell
-writeBytesRobustly :: OsPath -> ByteString -> IO ()
-writeBytesRobustly path bytes = do
-  catch (D.createDirectoryIfMissing True $ P.takeDirectory path) writeHandler -- (ref:f:writeFileRobustly-mkdir)
-  catch (P.IO.writeFile' path bytes) writeHandler
+prepareWrite :: IORef [OsPath] -> (Int, (OsPath, ByteString)) -> IO (IO ())
+prepareWrite temporaryPaths (n, (path, bytes)) = orDie $ do
+  D.createDirectoryIfMissing True $ P.takeDirectory path -- (ref:f:prepareWrite-mkdir)
+  target <- D.canonicalizePath path -- (ref:f:prepareWrite-link)
+  existing <- try @IOException $ getFileStatus =<< P.decodeUtf path
+  pid <- getProcessID
+  let temporaryPath =
+        P.takeDirectory target
+          </> P.unsafeEncodeUtf (".lilac-" <> show pid <> "-" <> show n <> ".tmp") -- (ref:f:prepareWrite-name)
+      writeTemporaryFile = do
+        modifyIORef' temporaryPaths (temporaryPath :)
+        P.IO.writeFile' temporaryPath bytes
+      finish = pure . orDie $ D.renameFile temporaryPath target
+  case existing of
+    Left _ -> writeTemporaryFile >> finish
+    Right status
+      | isRegularFile status || isDirectory status -> do
+          P.IO.withBinaryFile target AppendMode $ \_ -> pure () -- (ref:f:prepareWrite-writable)
+          writeTemporaryFile
+          D.copyPermissions target temporaryPath -- (ref:f:prepareWrite-mode)
+          finish
+      | otherwise -> pure . orDie $ P.IO.writeFile' path bytes -- (ref:f:prepareWrite-special)
   where
-    writeHandler :: IOError -> IO ()
+    orDie :: IO a -> IO a
+    orDie action = catch action writeHandler
+    writeHandler :: IOError -> IO a
     writeHandler e = die $ "could not write " <> show path <> ": " <> show e
 #+end_src
 
-[[f:copyFileIfChanged]] copies a file that isn't text, such as the image of a
-figure (see [[f:copyFigureImages]]). It only writes the copy if its bytes differ
-from the file that is already there [[(f:copyFileIfChanged-compare)]], for the same
-reasons that [[f:lilacWeave]] only writes the pages that changed. The source has
-to be there, so we fail if we can't read it.
-
-#+name: f:copyFileIfChanged
-#+begin_src haskell
-copyFileIfChanged :: OsPath -> OsPath -> IO ()
-copyFileIfChanged source dest = do
-  bytes <- catch (P.IO.readFile' source) readHandler
-  existing <- catch (Just <$> P.IO.readFile' dest) absentHandler
-  let changed = existing /= Just bytes -- (ref:f:copyFileIfChanged-compare)
-  when changed $ do
-    catch (D.createDirectoryIfMissing True $ P.takeDirectory dest) writeHandler
-    catch (P.IO.writeFile' dest bytes) writeHandler
-  where
-    readHandler :: IOError -> IO ByteString
-    readHandler e = die $ "could not read " <> show source <> ": " <> show e
-    absentHandler :: IOError -> IO (Maybe ByteString)
-    absentHandler _ = pure Nothing
-    writeHandler :: IOError -> IO ()
-    writeHandler e = die $ "could not write " <> show dest <> ": " <> show e
-#+end_src
+You may think that ~lilac compile~ and ~lilac archive~ could use ~encodeFile~ from
+Aeson to write their JSON instead. But that writes the file in place, and it
+neither makes the directory nor names the file in its error.
 
 * Tests
 :PROPERTIES:
@@ -3448,28 +3546,41 @@ way they never see each other's files.
 #+begin_src haskell
 module Lilac.CliSpec (spec) where
 
+import Control.Concurrent (threadDelay)
+import Control.Exception (IOException, bracket, try)
 import Data.Text qualified as T
+import Network.Socket qualified as N
+import Network.Socket.ByteString qualified as N
 import Relude
   ( Bool (False, True),
     ByteString,
     FilePath,
     IO,
+    Int,
+    Maybe (Nothing),
     String,
     Text,
+    Word8,
     appendFileText,
     decodeUtf8,
     filterM,
     fmap,
     for_,
+    fromMaybe,
+    isNothing,
     not,
     pure,
     readFileBS,
+    rightToMaybe,
     show,
+    sort,
     toString,
     unless,
+    when,
     writeFileBS,
     writeFileText,
     ($),
+    (-),
     (.),
     (<$>),
     (<>),
@@ -3479,10 +3590,14 @@ import Relude
 import System.Directory
   ( createDirectory,
     createDirectoryIfMissing,
+    createDirectoryLink,
+    createFileLink,
     doesDirectoryExist,
     doesFileExist,
     executable,
     getPermissions,
+    listDirectory,
+    pathIsSymbolicLink,
     removeDirectoryRecursive,
     setOwnerExecutable,
     setOwnerWritable,
@@ -3491,7 +3606,15 @@ import System.Directory
 import System.Exit (ExitCode (ExitFailure, ExitSuccess))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Process.Typed (proc, readProcess, setWorkingDir)
+import System.Process.Typed
+  ( nullStream,
+    proc,
+    readProcess,
+    setStderr,
+    setStdout,
+    setWorkingDir,
+    withProcessTerm,
+  )
 import Test.Hspec
   ( Spec,
     around,
@@ -3521,6 +3644,9 @@ spec = around withProject $ do
 <<data:helloBlock>>
 <<f:buildFoo>>
 <<f:isExecutable>>
+<<f:makeReadOnly>>
+<<f:withServer>>
+<<f:httpGet>>
 #+end_src
 
 ** Helpers
@@ -3609,6 +3735,20 @@ isExecutable :: FilePath -> IO Bool
 isExecutable path = fmap executable $ getPermissions path
 #+end_src
 
+[[f:makeReadOnly]] is how a test checks that a subcommand leaves a file alone. It
+makes the file read-only, and then runs the subcommand again. If the subcommand
+tried to write the file, it would fail. You may think that we could compare the
+modification times of the file instead. But a test runs so fast that a file
+that was written twice could have the same time.
+
+#+name: f:makeReadOnly
+#+begin_src haskell
+makeReadOnly :: FilePath -> IO ()
+makeReadOnly path = do
+  permissions <- getPermissions path
+  setPermissions path $ setOwnerWritable False permissions
+#+end_src
+
 ** ~lilac init~
 
 [[f:withProject]] already ran ~lilac init~, so we only check what it left behind.
@@ -3628,6 +3768,11 @@ with the rest of the same edit. Here a citation needs the new ~citationStyle~ an
 ~lilac archive~ read ~Lilac.toml~ and checked these, it would fail against the old
 files. So the new ones would never be tangled, and every later ~make~ would fail
 in the same way (see [[id:7bfc8599-8ae2-4e17-a308-4033e4452ace][Files outside the documents]]).
+
+If an Org file is saved without a change, its object and the archive stay the same,
+so Lilac doesn't write them again. ~make~ must still see that it is done, instead of
+building them again every time [[(t:cli-init-up-to-date)]]. ~make --question~ only
+succeeds if there is nothing left to do.
 
 A file name that ~make~ can't handle makes it stop before anything else, and name
 the file [[(t:cli-init-unsafe-names)]].
@@ -3701,6 +3846,11 @@ describe "lilac init" $ do
     runInOk dir "make" ["tangle", "weave"]
     foo <- readFileBS (dir </> "site" </> "foo.html")
     (decodeUtf8 foo :: String) `shouldContain` "A Book"
+  it "has nothing left to build after an Org file is saved without a change" $ \dir -> do
+    indexOrg <- readFileBS (dir </> "index.org")
+    writeFileBS (dir </> "index.org") indexOrg
+    runInOk dir "make" ["tangle", "weave"]
+    runInOk dir "make" ["--question", "tangle", "weave"] -- (ref:t:cli-init-up-to-date)
   it "names the files whose names make can't handle" $ \dir -> do
     for_ ["a b.org", "-x.org", "it's.png"] $ \name -> writeFileText (dir </> name) "x" -- (ref:t:cli-init-unsafe-names)
     (exitCode, output) <- runIn dir "make" ["tangle"]
@@ -3735,6 +3885,26 @@ describe "lilac compile" $ do
     let (beforeA, fromA) = T.breakOn "a.org:5:" output
     toString fromA `shouldContain` "a.org:5:"
     toString beforeA `shouldContain` "b.org:5:"
+  it "writes no object when a document fails to parse" $ \dir -> do
+    writeFooOrg dir helloBlock
+    writeFileText (dir </> "bad.org") ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-00000000c0b0\n:END:\n\n* \n"
+    (exitCode, _) <- runIn dir "lilac" ["compile", "foo.org", "bad.org"]
+    exitCode `shouldBe` ExitFailure 1
+    doesFileExist (dir </> "foo.lobj") `shouldReturn` False
+    doesFileExist (dir </> "bad.lobj") `shouldReturn` False
+  it "writes no object when it can't write one of them" $ \dir -> do
+    writeFooOrg dir helloBlock
+    writeFileText (dir </> "z.org") ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-00000000c0b0\n:END:\n"
+    createDirectory (dir </> "z.lobj")
+    (exitCode, output) <- runIn dir "lilac" ["compile", "foo.org", "z.org"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "could not write \"z.lobj\""
+    doesFileExist (dir </> "foo.lobj") `shouldReturn` False
+  it "leaves an object alone when it is the same" $ \dir -> do
+    writeFooOrg dir helloBlock
+    runInOk dir "lilac" ["compile", "foo.org"]
+    makeReadOnly (dir </> "foo.lobj")
+    runInOk dir "lilac" ["compile", "foo.org"]
   it "compiles a file that is given twice only once" $ \dir -> do
     writeFooOrg dir helloBlock
     runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
@@ -3763,10 +3933,19 @@ describe "lilac archive" $ do
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "could not write \"Lilac.toml/project.larc\""
     toString output `shouldNotContain` "HasCallStack"
+  it "can write the archive to standard output" $ \dir -> do
+    (exitCode, output) <- runIn dir "lilac" ["archive", "index.lobj", "--out-file", "/dev/stdout"]
+    exitCode `shouldBe` ExitSuccess
+    toString output `shouldContain` "\"objects\":"
   it "writes the archive to --out-file" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir
     doesFileExist (dir </> "project.larc") `shouldReturn` True
+  it "leaves the archive alone when it is the same" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    makeReadOnly (dir </> "project.larc")
+    buildFoo dir
   it "fails for a broken link" $ \dir -> do
     writeFooOrg dir "See [[nowhere]].\n"
     runInOk dir "lilac" ["compile", "index.org", "foo.org"]
@@ -3801,6 +3980,15 @@ describe "lilac archive" $ do
 
 ** ~lilac tangle~
 
+If one root block can't be expanded, no file is written, not even that of a root
+block that is fine [[(t:cli-tangle-expansion-error)]]. The bad one has two Noweb
+references on a line, and the second expands to more than one line (see
+[[id:512acfd6-4360-40f6-a684-649d6d2fcfba::(f:expandBlock-multi-line-error)]]).
+
+The same goes for a file that can't be written, such as a read-only one. The files
+before it keep their old contents, and [[f:writeFilesRobustly]] leaves no temporary
+files behind [[(t:cli-tangle-no-temporary-files)]].
+
 #+name: t:cli-tangle
 #+begin_src haskell
 describe "lilac tangle" $ do
@@ -3828,6 +4016,16 @@ describe "lilac tangle" $ do
     (_, output') <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
     toString output' `shouldContain` "  out/sub/x.txt: out/sub is a file, not a directory"
     doesFileExist (dir </> "out" </> "hello.txt") `shouldReturn` False
+  it "writes no file when a root block fails to expand" $ \dir -> do
+    writeFooOrg dir
+      $ helloBlock
+      <> "\n#+name: two\n#+begin_src txt\n1\n2\n#+end_src\n"
+      <> "\n#+header: :tangle bad.txt\n#+begin_src txt\n@<<two>>, @<<two>>\n#+end_src\n" -- (ref:t:cli-tangle-expansion-error)
+    buildFoo dir
+    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "expands to more than one line"
+    doesDirectoryExist (dir </> "out") `shouldReturn` False
   it "writes into the current directory without --out-dir" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir
@@ -3860,6 +4058,41 @@ describe "lilac tangle" $ do
       exitCode `shouldBe` ExitFailure 1
       toString output
         `shouldContain` ("lilac " <> subcommand <> ": cannot write into \"Lilac.toml\": not a directory")
+  it "leaves a file alone when its contents are the same" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    runInOk dir "lilac" ["tangle", "project.larc"]
+    makeReadOnly (dir </> "hello.txt")
+    runInOk dir "lilac" ["tangle", "project.larc"]
+  it "writes no file when it can't write one of them" $ \dir -> do
+    let build text = do
+          writeFooOrg dir
+            $ "#+header: :tangle out/a.txt\n#+begin_src txt\n"
+            <> text
+            <> "\n#+end_src\n\n#+header: :tangle out/z.txt\n#+begin_src txt\n"
+            <> text
+            <> "\n#+end_src\n"
+          buildFoo dir
+    build "old"
+    runInOk dir "lilac" ["tangle", "project.larc"]
+    makeReadOnly (dir </> "out" </> "z.txt")
+    build "new"
+    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "out/z.txt\": "
+    readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
+    (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "z.txt"] -- (ref:t:cli-tangle-no-temporary-files)
+  it "keeps the symbolic link and the mode of a file that it rewrites" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    writeFileText (dir </> "real.txt") "old\n"
+    permissions <- getPermissions (dir </> "real.txt")
+    setPermissions (dir </> "real.txt") $ setOwnerExecutable True permissions
+    createFileLink "real.txt" (dir </> "hello.txt")
+    runInOk dir "lilac" ["tangle", "project.larc"]
+    pathIsSymbolicLink (dir </> "hello.txt") `shouldReturn` True
+    readFileBS (dir </> "real.txt") `shouldReturn` "hello\n"
+    isExecutable (dir </> "real.txt") `shouldReturn` True
   it "makes a file with a shebang executable" $ \dir -> do
     writeFooOrg dir
       $ helloBlock
@@ -3875,6 +4108,16 @@ describe "lilac tangle" $ do
 #+end_src
 
 ** ~lilac weave~
+
+The weaver should never make a page that has an HTML ~id~ twice, so no Org file can
+show that ~lilac weave~ then writes nothing. Instead, we change an archive by hand
+[[(t:cli-weave-duplicate-id)]]. We give one of its blocks the name of another one,
+which ~lilac compile~ would never let through.
+
+The tests for files that haven't changed use [[f:makeReadOnly]]. The one for pages
+also changes the page afterwards, and checks that weaving then does fail
+[[(t:cli-weave-changed-page)]]. This shows that a read-only file really stops a
+write.
 
 #+name: t:cli-weave
 #+begin_src haskell
@@ -3926,10 +4169,19 @@ describe "lilac weave" $ do
     let args = ["weave", "--out-dir", "out", "--write-css", "--write-js"] :: [String]
         files = [dir </> "out" </> "css" </> "default.css", dir </> "out" </> "js" </> "lilac.js"]
     runInOk dir "lilac" args
-    for_ files $ \file -> do
-      permissions <- getPermissions file
-      setPermissions file $ setOwnerWritable False permissions
+    for_ files makeReadOnly
     runInOk dir "lilac" args
+  it "leaves a page alone when its HTML is the same" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+    makeReadOnly (dir </> "out" </> "foo.html")
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+    writeFooOrg dir $ helloBlock <> "\nMore.\n" -- (ref:t:cli-weave-changed-page)
+    buildFoo dir
+    (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "could not write \"out/foo.html\""
   it "links to the favicon only if there is one" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir
@@ -3977,6 +4229,17 @@ describe "lilac weave" $ do
     toString output `shouldContain` "  out/img/a.svg: is a directory\n"
     doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
     doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
+  it "writes no page when a page has an HTML id twice" $ \dir -> do
+    writeFooOrg dir $ helloBlock <> "\n#+name: other\n#+begin_src txt\nx\n#+end_src\n"
+    buildFoo dir
+    archive <- readFileBS (dir </> "project.larc")
+    writeFileText (dir </> "project.larc")
+      . T.replace "\"name\":\"other\"" "\"name\":\"hello\"" -- (ref:t:cli-weave-duplicate-id)
+      $ decodeUtf8 archive
+    (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "Found HTML ids used by more than one element"
+    doesDirectoryExist (dir </> "out") `shouldReturn` False
   it "copies the images of figures into --out-dir" $ \dir -> do
     createDirectory (dir </> "img")
     writeFileText (dir </> "img" </> "a.svg") "<svg/>"
@@ -3984,6 +4247,8 @@ describe "lilac weave" $ do
     buildFoo dir
     runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
     readFileBS (dir </> "out" </> "img" </> "a.svg") `shouldReturn` "<svg/>"
+    makeReadOnly (dir </> "out" </> "img" </> "a.svg")
+    runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
     runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "."]
     readFileBS (dir </> "img" </> "a.svg") `shouldReturn` "<svg/>"
   it "fails for a file link to a path that doesn't exist" $ \dir -> do
@@ -4104,11 +4369,79 @@ describe "lilac lint" $ do
 
 ** ~lilac serve~
 
-A test that starts the server would have to find a free port, wait for the
-server to come up, and stop it again. Instead we only check that ~lilac serve~
-fails right away for bad arguments, before it starts listening (see
-[[(f:lilacServe-isDir)]] and [[f:serveOptsHandler]]). The [[id:e2e4e12d-8a06-4647-81f0-d24a59af80e4][tests of ~Lilac.Serve~]]
-cover how the server finds the files to send.
+Most of these tests check that ~lilac serve~ fails right away for bad arguments,
+before it starts listening (see [[(f:lilacServe-isDir)]] and
+[[f:serveOptsHandler]]). The others start the server with [[f:withServer]], and send
+it requests with [[f:httpGet]]. The [[id:e2e4e12d-8a06-4647-81f0-d24a59af80e4][tests of ~Lilac.Serve~]] cover how the server
+finds the files to send.
+
+[[f:withServer]] runs a test with a server for the given directory. The server
+needs a port of its own, because the tests run in parallel. So we let the system
+pick a free one [[(f:withServer-port)]], by binding a socket to port 0. We close that
+socket again before the server starts, and then wait until the server answers
+[[(f:withServer-wait)]]. It stops when the test is over, whether the test passes or
+not.
+
+#+name: f:withServer
+#+begin_src haskell
+withServer :: FilePath -> FilePath -> (N.PortNumber -> IO ()) -> IO ()
+withServer dir served test = do
+  port <- bracket newSocket N.close $ \sock -> do
+    N.bind sock . N.SockAddrInet 0 $ N.tupleToHostAddress (127, 0, 0, 1) -- (ref:f:withServer-port)
+    N.socketPort sock
+  let server =
+        setWorkingDir dir
+          . setStdout nullStream
+          . setStderr nullStream
+          $ proc "lilac" ["serve", served, "--port", show port]
+      waitUntilUp :: Int -> IO ()
+      waitUntilUp 0 = expectationFailure "lilac serve did not start"
+      waitUntilUp n = do
+        response <- httpGet (127, 0, 0, 1) port "/"
+        when (isNothing response) $ do
+          threadDelay 50_000
+          waitUntilUp (n - 1)
+  withProcessTerm server $ \_ -> do
+    waitUntilUp 200 -- (ref:f:withServer-wait)
+    test port
+  where
+    newSocket = N.socket N.AF_INET N.Stream N.defaultProtocol
+#+end_src
+
+[[f:httpGet]] asks for a path, and returns the whole response, headers included. It
+returns ~Nothing~ if there is no server at the address. An HTTP/1.0 request is two
+lines, and the server closes the connection after its response. So a plain socket
+is enough, and we don't need an HTTP client.
+
+#+name: f:httpGet
+#+begin_src haskell
+httpGet :: (Word8, Word8, Word8, Word8) -> N.PortNumber -> ByteString -> IO (Maybe ByteString)
+httpGet address port path = do
+  result <-
+    try @IOException
+      . bracket (N.socket N.AF_INET N.Stream N.defaultProtocol) N.close
+      $ \sock -> do
+        N.connect sock . N.SockAddrInet port $ N.tupleToHostAddress address
+        N.sendAll sock $ "GET " <> path <> " HTTP/1.0\r\n\r\n"
+        receiveAll sock
+  pure $ rightToMaybe result
+  where
+    receiveAll sock = do
+      chunk <- N.recv sock 65536
+      if chunk == ""
+        then pure ""
+        else (chunk <>) <$> receiveAll sock
+#+end_src
+
+The server must not send a file that a symbolic link leads to outside of the
+directory, whether we read it ourselves, as for HTML files, or leave it to the static
+file server [[(t:cli-serve-links-outside)]]. Links that stay inside still work, and so
+does a served directory that is itself a link [[(t:cli-serve-linked-root)]].
+
+To check that the server listens only on ~127.0.0.1~ by default, we also try to
+reach it at ~127.0.0.2~ [[(t:cli-serve-other-address)]]. On Linux, all addresses that
+start with ~127~ belong to the machine itself. So a server that listened on every
+address would answer there too.
 
 #+name: t:cli-serve
 #+begin_src haskell
@@ -4130,6 +4463,37 @@ describe "lilac serve" $ do
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "lilac serve: cannot serve at nosuchhost.invalid:8080: "
     toString output `shouldNotContain` "backtrace"
+  it "listens only on the loopback address by default" $ \dir -> do
+    withServer dir "site" $ \port -> do
+      response <- httpGet (127, 0, 0, 1) port "/index.html"
+      toString (decodeUtf8 @Text $ fromMaybe "" response) `shouldContain` "200 OK"
+      httpGet (127, 0, 0, 2) port "/index.html" `shouldReturn` Nothing -- (ref:t:cli-serve-other-address)
+  it "serves no file that a symbolic link leads to outside of the directory" $ \dir -> do
+    let page = "<html><body>secret</body></html>" :: Text
+    createDirectory (dir </> "private")
+    for_ ["index.htm", "page.html", "notes.txt"] $ \name -> writeFileText (dir </> "private" </> name) page
+    createDirectory (dir </> "site" </> "sub")
+    createDirectoryLink "../private" (dir </> "site" </> "out")
+    createFileLink "../private/page.html" (dir </> "site" </> "page.html")
+    createFileLink "../private/notes.txt" (dir </> "site" </> "notes.txt")
+    createFileLink "../../private/index.htm" (dir </> "site" </> "sub" </> "index.htm")
+    createFileLink "index.html" (dir </> "site" </> "inside.html")
+    writeFileText (dir </> "site" </> "real.txt") "public"
+    createFileLink "real.txt" (dir </> "site" </> "inside.txt")
+    createDirectoryLink "site" (dir </> "linked-site") -- (ref:t:cli-serve-linked-root)
+    for_ ["site", "linked-site"] $ \served ->
+      withServer dir served $ \port -> do
+        let get path = toString . decodeUtf8 @Text . fromMaybe "" <$> httpGet (127, 0, 0, 1) port path
+        for_ ["/page.html", "/notes.txt", "/out/page.html", "/out/notes.txt", "/out", "/out/", "/sub/"] $ \path -> do
+          response <- get path -- (ref:t:cli-serve-links-outside)
+          response `shouldNotContain` "secret"
+          response `shouldNotContain` "notes.txt"
+        for_ ["/page.html", "/notes.txt", "/out/notes.txt"] $ \path -> do
+          response <- get path
+          response `shouldContain` "404 Not Found"
+        for_ ["/inside.html", "/inside.txt"] $ \path -> do
+          response <- get path
+          response `shouldContain` "200 OK"
 #+end_src
 
 * Footnotes

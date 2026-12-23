@@ -1,6 +1,7 @@
 module Lilac.Serve
   ( fsWatcher,
     liveReloadMiddleware,
+    resolvesInRoot,
     staysInRoot,
     urlPathToHtmlPath,
   )
@@ -19,7 +20,7 @@ import Control.Concurrent.STM
     writeTChan,
     writeTVar,
   )
-import Control.Exception (catch, finally)
+import Control.Exception (IOException, catch, finally, try)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.FileEmbed (embedFile)
@@ -67,12 +68,18 @@ import Relude
     (-),
     (.),
     (<$>),
+    (<*>),
     (<>),
     (==),
     (||),
   )
 import Relude.Extra.Map (delete, insert, lookup)
-import System.Directory (doesDirectoryExist, doesFileExist, getModificationTime)
+import System.Directory
+  ( canonicalizePath,
+    doesDirectoryExist,
+    doesFileExist,
+    getModificationTime,
+  )
 import System.FSNotify
   ( Event (Added, Modified, WatchedDirectoryRemoved),
     EventIsDirectory (IsDirectory),
@@ -107,12 +114,16 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
           relPath =
             T.unpack . urlPathToHtmlPath $ TE.decodeUtf8Lenient rawPath --
           fullPath = dropTrailingPathSeparator root </> relPath
+      inRoot <-
+        if staysInRoot relPath --
+          then resolvesInRoot root relPath --
+          else pure False
       isDirWithoutSlash <-
-        if staysInRoot relPath && not ("/" `BS.isSuffixOf` rawPath)
+        if inRoot && not ("/" `BS.isSuffixOf` rawPath)
           then doesDirectoryExist fullPath
           else pure False
       isHtmlFile <-
-        if takeExtension fullPath == ".html" && staysInRoot relPath --
+        if inRoot && takeExtension fullPath == ".html"
           then doesFileExist fullPath
           else pure False
       if
@@ -143,6 +154,17 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
 
 staysInRoot :: FilePath -> Bool
 staysInRoot = notElem ".." . splitDirectories
+
+resolvesInRoot :: FilePath -> FilePath -> IO Bool
+resolvesInRoot root relPath = do
+  resolved <-
+    try @IOException
+      $ (,)
+      <$> canonicalizePath root
+      <*> canonicalizePath (root </> relPath) --
+  pure $ case resolved of
+    Right (realRoot, realPath) -> splitDirectories realRoot `isPrefixOf` splitDirectories realPath --
+    Left _ -> False
 
 urlPathToHtmlPath :: Text -> Text
 urlPathToHtmlPath urlPath

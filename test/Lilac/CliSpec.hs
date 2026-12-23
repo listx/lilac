@@ -1,27 +1,40 @@
 module Lilac.CliSpec (spec) where
 
+import Control.Concurrent (threadDelay)
+import Control.Exception (IOException, bracket, try)
 import Data.Text qualified as T
+import Network.Socket qualified as N
+import Network.Socket.ByteString qualified as N
 import Relude
   ( Bool (False, True),
     ByteString,
     FilePath,
     IO,
+    Int,
+    Maybe (Nothing),
     String,
     Text,
+    Word8,
     appendFileText,
     decodeUtf8,
     filterM,
     fmap,
     for_,
+    fromMaybe,
+    isNothing,
     not,
     pure,
     readFileBS,
+    rightToMaybe,
     show,
+    sort,
     toString,
     unless,
+    when,
     writeFileBS,
     writeFileText,
     ($),
+    (-),
     (.),
     (<$>),
     (<>),
@@ -31,10 +44,14 @@ import Relude
 import System.Directory
   ( createDirectory,
     createDirectoryIfMissing,
+    createDirectoryLink,
+    createFileLink,
     doesDirectoryExist,
     doesFileExist,
     executable,
     getPermissions,
+    listDirectory,
+    pathIsSymbolicLink,
     removeDirectoryRecursive,
     setOwnerExecutable,
     setOwnerWritable,
@@ -43,7 +60,15 @@ import System.Directory
 import System.Exit (ExitCode (ExitFailure, ExitSuccess))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Process.Typed (proc, readProcess, setWorkingDir)
+import System.Process.Typed
+  ( nullStream,
+    proc,
+    readProcess,
+    setStderr,
+    setStdout,
+    setWorkingDir,
+    withProcessTerm,
+  )
 import Test.Hspec
   ( Spec,
     around,
@@ -119,6 +144,11 @@ spec = around withProject $ do
       runInOk dir "make" ["tangle", "weave"]
       foo <- readFileBS (dir </> "site" </> "foo.html")
       (decodeUtf8 foo :: String) `shouldContain` "A Book"
+    it "has nothing left to build after an Org file is saved without a change" $ \dir -> do
+      indexOrg <- readFileBS (dir </> "index.org")
+      writeFileBS (dir </> "index.org") indexOrg
+      runInOk dir "make" ["tangle", "weave"]
+      runInOk dir "make" ["--question", "tangle", "weave"] --
     it "names the files whose names make can't handle" $ \dir -> do
       for_ ["a b.org", "-x.org", "it's.png"] $ \name -> writeFileText (dir </> name) "x" --
       (exitCode, output) <- runIn dir "make" ["tangle"]
@@ -148,6 +178,26 @@ spec = around withProject $ do
       let (beforeA, fromA) = T.breakOn "a.org:5:" output
       toString fromA `shouldContain` "a.org:5:"
       toString beforeA `shouldContain` "b.org:5:"
+    it "writes no object when a document fails to parse" $ \dir -> do
+      writeFooOrg dir helloBlock
+      writeFileText (dir </> "bad.org") ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-00000000c0b0\n:END:\n\n* \n"
+      (exitCode, _) <- runIn dir "lilac" ["compile", "foo.org", "bad.org"]
+      exitCode `shouldBe` ExitFailure 1
+      doesFileExist (dir </> "foo.lobj") `shouldReturn` False
+      doesFileExist (dir </> "bad.lobj") `shouldReturn` False
+    it "writes no object when it can't write one of them" $ \dir -> do
+      writeFooOrg dir helloBlock
+      writeFileText (dir </> "z.org") ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-00000000c0b0\n:END:\n"
+      createDirectory (dir </> "z.lobj")
+      (exitCode, output) <- runIn dir "lilac" ["compile", "foo.org", "z.org"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "could not write \"z.lobj\""
+      doesFileExist (dir </> "foo.lobj") `shouldReturn` False
+    it "leaves an object alone when it is the same" $ \dir -> do
+      writeFooOrg dir helloBlock
+      runInOk dir "lilac" ["compile", "foo.org"]
+      makeReadOnly (dir </> "foo.lobj")
+      runInOk dir "lilac" ["compile", "foo.org"]
     it "compiles a file that is given twice only once" $ \dir -> do
       writeFooOrg dir helloBlock
       runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
@@ -168,10 +218,19 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "could not write \"Lilac.toml/project.larc\""
       toString output `shouldNotContain` "HasCallStack"
+    it "can write the archive to standard output" $ \dir -> do
+      (exitCode, output) <- runIn dir "lilac" ["archive", "index.lobj", "--out-file", "/dev/stdout"]
+      exitCode `shouldBe` ExitSuccess
+      toString output `shouldContain` "\"objects\":"
     it "writes the archive to --out-file" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
       doesFileExist (dir </> "project.larc") `shouldReturn` True
+    it "leaves the archive alone when it is the same" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      makeReadOnly (dir </> "project.larc")
+      buildFoo dir
     it "fails for a broken link" $ \dir -> do
       writeFooOrg dir "See [[nowhere]].\n"
       runInOk dir "lilac" ["compile", "index.org", "foo.org"]
@@ -228,6 +287,16 @@ spec = around withProject $ do
       (_, output') <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
       toString output' `shouldContain` "  out/sub/x.txt: out/sub is a file, not a directory"
       doesFileExist (dir </> "out" </> "hello.txt") `shouldReturn` False
+    it "writes no file when a root block fails to expand" $ \dir -> do
+      writeFooOrg dir
+        $ helloBlock
+        <> "\n#+name: two\n#+begin_src txt\n1\n2\n#+end_src\n"
+        <> "\n#+header: :tangle bad.txt\n#+begin_src txt\n<<two>>, <<two>>\n#+end_src\n" --
+      buildFoo dir
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "expands to more than one line"
+      doesDirectoryExist (dir </> "out") `shouldReturn` False
     it "writes into the current directory without --out-dir" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
@@ -260,6 +329,41 @@ spec = around withProject $ do
         exitCode `shouldBe` ExitFailure 1
         toString output
           `shouldContain` ("lilac " <> subcommand <> ": cannot write into \"Lilac.toml\": not a directory")
+    it "leaves a file alone when its contents are the same" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      makeReadOnly (dir </> "hello.txt")
+      runInOk dir "lilac" ["tangle", "project.larc"]
+    it "writes no file when it can't write one of them" $ \dir -> do
+      let build text = do
+            writeFooOrg dir
+              $ "#+header: :tangle out/a.txt\n#+begin_src txt\n"
+              <> text
+              <> "\n#+end_src\n\n#+header: :tangle out/z.txt\n#+begin_src txt\n"
+              <> text
+              <> "\n#+end_src\n"
+            buildFoo dir
+      build "old"
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      makeReadOnly (dir </> "out" </> "z.txt")
+      build "new"
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "out/z.txt\": "
+      readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
+      (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "z.txt"] --
+    it "keeps the symbolic link and the mode of a file that it rewrites" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      writeFileText (dir </> "real.txt") "old\n"
+      permissions <- getPermissions (dir </> "real.txt")
+      setPermissions (dir </> "real.txt") $ setOwnerExecutable True permissions
+      createFileLink "real.txt" (dir </> "hello.txt")
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      pathIsSymbolicLink (dir </> "hello.txt") `shouldReturn` True
+      readFileBS (dir </> "real.txt") `shouldReturn` "hello\n"
+      isExecutable (dir </> "real.txt") `shouldReturn` True
     it "makes a file with a shebang executable" $ \dir -> do
       writeFooOrg dir
         $ helloBlock
@@ -321,10 +425,19 @@ spec = around withProject $ do
       let args = ["weave", "--out-dir", "out", "--write-css", "--write-js"] :: [String]
           files = [dir </> "out" </> "css" </> "default.css", dir </> "out" </> "js" </> "lilac.js"]
       runInOk dir "lilac" args
-      for_ files $ \file -> do
-        permissions <- getPermissions file
-        setPermissions file $ setOwnerWritable False permissions
+      for_ files makeReadOnly
       runInOk dir "lilac" args
+    it "leaves a page alone when its HTML is the same" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      makeReadOnly (dir </> "out" </> "foo.html")
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      writeFooOrg dir $ helloBlock <> "\nMore.\n" --
+      buildFoo dir
+      (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "could not write \"out/foo.html\""
     it "links to the favicon only if there is one" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
@@ -372,6 +485,17 @@ spec = around withProject $ do
       toString output `shouldContain` "  out/img/a.svg: is a directory\n"
       doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
       doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
+    it "writes no page when a page has an HTML id twice" $ \dir -> do
+      writeFooOrg dir $ helloBlock <> "\n#+name: other\n#+begin_src txt\nx\n#+end_src\n"
+      buildFoo dir
+      archive <- readFileBS (dir </> "project.larc")
+      writeFileText (dir </> "project.larc")
+        . T.replace "\"name\":\"other\"" "\"name\":\"hello\"" --
+        $ decodeUtf8 archive
+      (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "Found HTML ids used by more than one element"
+      doesDirectoryExist (dir </> "out") `shouldReturn` False
     it "copies the images of figures into --out-dir" $ \dir -> do
       createDirectory (dir </> "img")
       writeFileText (dir </> "img" </> "a.svg") "<svg/>"
@@ -379,6 +503,8 @@ spec = around withProject $ do
       buildFoo dir
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
       readFileBS (dir </> "out" </> "img" </> "a.svg") `shouldReturn` "<svg/>"
+      makeReadOnly (dir </> "out" </> "img" </> "a.svg")
+      runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "out"]
       runInOk dir "lilac" ["weave", "project.larc", "--out-dir", "."]
       readFileBS (dir </> "img" </> "a.svg") `shouldReturn` "<svg/>"
     it "fails for a file link to a path that doesn't exist" $ \dir -> do
@@ -500,6 +626,37 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "lilac serve: cannot serve at nosuchhost.invalid:8080: "
       toString output `shouldNotContain` "backtrace"
+    it "listens only on the loopback address by default" $ \dir -> do
+      withServer dir "site" $ \port -> do
+        response <- httpGet (127, 0, 0, 1) port "/index.html"
+        toString (decodeUtf8 @Text $ fromMaybe "" response) `shouldContain` "200 OK"
+        httpGet (127, 0, 0, 2) port "/index.html" `shouldReturn` Nothing --
+    it "serves no file that a symbolic link leads to outside of the directory" $ \dir -> do
+      let page = "<html><body>secret</body></html>" :: Text
+      createDirectory (dir </> "private")
+      for_ ["index.htm", "page.html", "notes.txt"] $ \name -> writeFileText (dir </> "private" </> name) page
+      createDirectory (dir </> "site" </> "sub")
+      createDirectoryLink "../private" (dir </> "site" </> "out")
+      createFileLink "../private/page.html" (dir </> "site" </> "page.html")
+      createFileLink "../private/notes.txt" (dir </> "site" </> "notes.txt")
+      createFileLink "../../private/index.htm" (dir </> "site" </> "sub" </> "index.htm")
+      createFileLink "index.html" (dir </> "site" </> "inside.html")
+      writeFileText (dir </> "site" </> "real.txt") "public"
+      createFileLink "real.txt" (dir </> "site" </> "inside.txt")
+      createDirectoryLink "site" (dir </> "linked-site") --
+      for_ ["site", "linked-site"] $ \served ->
+        withServer dir served $ \port -> do
+          let get path = toString . decodeUtf8 @Text . fromMaybe "" <$> httpGet (127, 0, 0, 1) port path
+          for_ ["/page.html", "/notes.txt", "/out/page.html", "/out/notes.txt", "/out", "/out/", "/sub/"] $ \path -> do
+            response <- get path --
+            response `shouldNotContain` "secret"
+            response `shouldNotContain` "notes.txt"
+          for_ ["/page.html", "/notes.txt", "/out/notes.txt"] $ \path -> do
+            response <- get path
+            response `shouldContain` "404 Not Found"
+          for_ ["/inside.html", "/inside.txt"] $ \path -> do
+            response <- get path
+            response `shouldContain` "200 OK"
 
 withProject :: (FilePath -> IO ()) -> IO ()
 withProject test =
@@ -541,3 +698,48 @@ buildFoo dir = do
 
 isExecutable :: FilePath -> IO Bool
 isExecutable path = fmap executable $ getPermissions path
+
+makeReadOnly :: FilePath -> IO ()
+makeReadOnly path = do
+  permissions <- getPermissions path
+  setPermissions path $ setOwnerWritable False permissions
+
+withServer :: FilePath -> FilePath -> (N.PortNumber -> IO ()) -> IO ()
+withServer dir served test = do
+  port <- bracket newSocket N.close $ \sock -> do
+    N.bind sock . N.SockAddrInet 0 $ N.tupleToHostAddress (127, 0, 0, 1) --
+    N.socketPort sock
+  let server =
+        setWorkingDir dir
+          . setStdout nullStream
+          . setStderr nullStream
+          $ proc "lilac" ["serve", served, "--port", show port]
+      waitUntilUp :: Int -> IO ()
+      waitUntilUp 0 = expectationFailure "lilac serve did not start"
+      waitUntilUp n = do
+        response <- httpGet (127, 0, 0, 1) port "/"
+        when (isNothing response) $ do
+          threadDelay 50_000
+          waitUntilUp (n - 1)
+  withProcessTerm server $ \_ -> do
+    waitUntilUp 200 --
+    test port
+  where
+    newSocket = N.socket N.AF_INET N.Stream N.defaultProtocol
+
+httpGet :: (Word8, Word8, Word8, Word8) -> N.PortNumber -> ByteString -> IO (Maybe ByteString)
+httpGet address port path = do
+  result <-
+    try @IOException
+      . bracket (N.socket N.AF_INET N.Stream N.defaultProtocol) N.close
+      $ \sock -> do
+        N.connect sock . N.SockAddrInet port $ N.tupleToHostAddress address
+        N.sendAll sock $ "GET " <> path <> " HTTP/1.0\r\n\r\n"
+        receiveAll sock
+  pure $ rightToMaybe result
+  where
+    receiveAll sock = do
+      chunk <- N.recv sock 65536
+      if chunk == ""
+        then pure ""
+        else (chunk <>) <$> receiveAll sock

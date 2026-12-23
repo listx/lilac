@@ -2,13 +2,13 @@ module Main (main) where
 
 import Citeproc qualified as CP
 import Control.Concurrent (forkIO, myThreadId, throwTo)
-import Control.Concurrent.Async (mapConcurrently, mapConcurrently_)
+import Control.Concurrent.Async (mapConcurrently)
 import Control.Concurrent.STM
   ( newBroadcastTChanIO,
     newTVarIO,
   )
 import Control.Exception (SomeException, catch, evaluate, finally, throwIO, try)
-import Data.Aeson (FromJSON, ToJSON, Value, eitherDecodeStrictText, encode)
+import Data.Aeson (FromJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
 import Data.Map.Strict qualified as M
@@ -22,7 +22,7 @@ import Data.UUID.V4 (nextRandom)
 import GHC.IO.Exception (IOException (ioe_description))
 import Lilac.Compile qualified as LC
 import Lilac.Parse qualified as LP
-import Lilac.Serve (fsWatcher, liveReloadMiddleware)
+import Lilac.Serve (fsWatcher, liveReloadMiddleware, resolvesInRoot)
 import Lilac.Tangle qualified as LT
 import Lilac.Types
   ( Archive (objects, symbols),
@@ -169,10 +169,11 @@ import Relude
     filter,
     filterM,
     fmap,
-    foldlM,
+    forM,
     forM_,
     fromMaybe,
     fromString,
+    fst,
     intercalate,
     isNothing,
     length,
@@ -198,8 +199,8 @@ import Relude
     putTextLn,
     readIORef,
     readMaybe,
-    reverse,
     runStateT,
+    second,
     show,
     sort,
     stderr,
@@ -215,7 +216,7 @@ import Relude
     writeIORef,
     ($),
     (&&),
-    (+),
+    (-),
     (.),
     (/=),
     (<),
@@ -233,7 +234,7 @@ import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
-import System.FilePath (isAbsolute, normalise, splitDirectories)
+import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
@@ -243,7 +244,12 @@ import Toml (decode)
 import Toml.Schema
   ( Result (Failure, Success),
   )
-import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
+import WaiAppStatic.Types
+  ( LookupResult (LRNotFound),
+    MaxAge (NoCache),
+    StaticSettings (ssLookupFile, ssMaxAge),
+    fromPiece,
+  )
 
 readOsPath :: ReadM OsPath
 readOsPath = f =<< str
@@ -630,7 +636,7 @@ lilacCompile _globalOpts compileOpts = do
   results <-
     mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs --
   case [err | Left err <- results] of
-    [] -> mapConcurrently_ writeObjToPath [objAndPath | Right objAndPath <- results]
+    [] -> LU.writeFilesRobustly =<< LU.changedFiles [output | Right output <- results] --
     errs -> die $ intercalate "\n" errs --
   where
     genObject inputPath = do
@@ -646,19 +652,20 @@ lilacCompile _globalOpts compileOpts = do
               (runStateT LP.orgDocParser defaultOrgParserState) --
               sourceName --
               (LP.normalizeInput input) --
-      pure
-        $ case ( whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input, --
-                 whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input
-               ) of
-          (Just kind, _) -> Left $ wrongKind kind
-          (_, Just kind) -> Left $ wrongKind kind
-          _ -> case parseResult of
-            Left errBundle -> Left $ MP.errorBundlePretty errBundle
-            Right (orgDoc, _) -> Right (LC.mkObject orgDoc, inputPath) --
-    writeObjToPath :: (ToJSON a) => (a, OsPath) -> IO ()
-    writeObjToPath (obj, inputPath) = do
-      let outPath = P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj"
-      LU.writeBytesRobustly outPath . toStrict $ encode obj --
+      case ( whenDecodesAs (Proxy @Object) "an object (from \"lilac compile\")" input, --
+             whenDecodesAs (Proxy @Archive) "an archive (from \"lilac archive\")" input
+           ) of
+        (Just kind, _) -> pure . Left $ wrongKind kind
+        (_, Just kind) -> pure . Left $ wrongKind kind
+        _ -> case parseResult of
+          Left errBundle -> pure . Left $ MP.errorBundlePretty errBundle
+          Right (orgDoc, _) -> do
+            json <-
+              evaluate --
+                . toStrict
+                . encode
+                $ LC.mkObject orgDoc --
+            pure $ Right (P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj", json)
 
 lilacArchive :: ArchiveOpts -> IO ()
 lilacArchive archiveOpts = do
@@ -671,7 +678,7 @@ lilacArchive archiveOpts = do
         die
           $ "Found Noweb references that form cycles, between these blocks:\n"
           <> intercalate "\n\n" (map (showCycle archive) cycles) --
-      LU.writeBytesRobustly archiveOpts.outFile . toStrict $ encode archive --
+      LU.writeFilesRobustly =<< LU.changedFiles [(archiveOpts.outFile, toStrict $ encode archive)] --
   where
     showCycle :: Archive -> Tree LinkOid -> String
     showCycle archive = intercalate "\n" . map (showBlock archive) . toList
@@ -797,23 +804,13 @@ dieForOutputPathsInTheWay paths = do
 tangle :: GlobalOpts -> TangleOpts -> Archive -> [(OsPath, Text)] -> IO ()
 tangle globalOpts tangleOpts archive blocks = do
   putStrLn' $ "Blocks to process: " <> (show $ length blocks)
-  (tangled, tangledPaths, skipped) <- foldlM f (0, [], 0) blocks
-  putStrLn' $ "Tangled: " <> (show tangled)
-  when (tangled > 0) $ mapM_ printTangled $ reverse tangledPaths
-  putStrLn' $ "Skipped: " <> (show skipped)
+  changed <- LU.changedFiles $ map (second TE.encodeUtf8) blocks --
+  LU.writeFilesRobustly changed --
+  putStrLn' $ "Tangled: " <> (show $ length changed)
+  mapM_ (printTangled . fst) changed
+  putStrLn' $ "Skipped: " <> (show $ length blocks - length changed)
   mapM_ makeExecutable $ LT.scriptPaths archive tangleOpts.outDir --
   where
-    f :: (Int, [OsPath], Int) -> (OsPath, Text) -> IO (Int, [OsPath], Int)
-    f (tangled, tangledPaths, skipped) (path, contentToWrite) = do
-      alreadyExists <- D.doesPathExist path
-      existingContent <- LU.readFileRobustly path
-      let g
-            | (alreadyExists && existingContent /= contentToWrite)
-                || not alreadyExists = do
-                LU.writeFileRobustly path contentToWrite
-                pure (tangled + 1, path : tangledPaths, skipped)
-            | otherwise = pure (tangled, tangledPaths, skipped + 1)
-       in g
     printTangled :: OsPath -> IO ()
     printTangled path = do
       fp <- P.decodeUtf path
@@ -858,16 +855,16 @@ lilacWeave globalOpts weaveOpts = do
     $ [path | (path, _) <- assets]
     <> [outPath | (_, outPath, _) <- pages]
     <> [destPath | (_, destPath) <- images]
-  mapM_ (uncurry writeIfChanged) assets --
-  forM_ pages $ \(_, outPath, html) ->
-    writeIfChanged outPath html --
-  copyFigureImages images --
+  imageFiles <- readFigureImages images --
+  changed <- --
+    LU.changedFiles
+      $ [(path, TE.encodeUtf8 content) | (path, content) <- assets]
+      <> [(outPath, TE.encodeUtf8 html) | (_, outPath, html) <- pages]
+      <> imageFiles
+  LU.writeFilesRobustly changed --
   when (globalOpts.verbose && not (isNothing weaveOpts.input))
     $ putStrLn "Finished weaving."
   where
-    writeIfChanged path content = do
-      existing <- LU.readFileRobustly path
-      when (existing /= content) $ LU.writeFileRobustly path content
     weaveArchiveFile projectConf outDir inputPath = do
       archive <- decodeArchiveOrDie inputPath
       externalFiles <- --
@@ -933,12 +930,17 @@ figureImageCopies outDir archive =
           destPath <- P.combine outDir <$> P.encodeUtf sitePath
           pure $ Just (sourcePath, destPath)
 
-copyFigureImages :: [(OsPath, OsPath)] -> IO ()
-copyFigureImages images =
-  forM_ images $ \(sourcePath, destPath) -> do
-    same <-
-      (==) <$> D.canonicalizePath sourcePath <*> D.canonicalizePath destPath
-    unless same $ LU.copyFileIfChanged sourcePath destPath --
+readFigureImages :: [(OsPath, OsPath)] -> IO [(OsPath, ByteString)]
+readFigureImages images =
+  catMaybes <$> forM images readImage
+  where
+    readImage :: (OsPath, OsPath) -> IO (Maybe (OsPath, ByteString))
+    readImage (sourcePath, destPath) = do
+      same <-
+        (==) <$> D.canonicalizePath sourcePath <*> D.canonicalizePath destPath
+      if same --
+        then pure Nothing
+        else Just . (destPath,) <$> LU.readBytesOrDie sourcePath
 
 weavePage ::
   ProjectConf ->
@@ -1019,7 +1021,20 @@ lilacServe globalOpts serveOpts = do
           fsChan
           logLock
           globalOpts.verbose
-          $ staticApp (defaultFileServerSettings targetDir) {ssMaxAge = NoCache} --
+          $ staticApp
+            staticSettings
+              { ssMaxAge = NoCache, --
+                ssLookupFile = lookupInRoot --
+              }
+      staticSettings = defaultFileServerSettings targetDir
+      lookupInRoot pieces = do
+        inRoot <-
+          resolvesInRoot targetDir
+            . joinPath
+            $ map (toString . fromPiece) pieces
+        if inRoot
+          then ssLookupFile staticSettings pieces
+          else pure LRNotFound
       teardown = do
         wasServing <- readIORef serving
         when wasServing $ putTextLn "\nLilac server has stopped."
@@ -1073,18 +1088,10 @@ lilacInit globalOpts initOpts = do
     . intercalate "\n"
     $ "lilac init would overwrite these existing files and directories, so it did not write anything:"
     : map ("  " <>) existingFiles
-  let write p = LU.writeFileRobustly (P.unsafeEncodeUtf p) --
   uuid <- nextRandom --
   when (globalOpts.verbose) $ do
     putStrLn $ "Using UUID " <> show uuid <> " for index.org"
   let indexOrg = mkIndexOrg initOpts uuid --
-  when (globalOpts.verbose) $ do
-    putStrLn "Writing index.org"
-  write
-    "index.org"
-    indexOrg
-  when (globalOpts.verbose) $ do
-    putStrLn "Writing Lilac.toml"
   let lilacToml =
         decodeUtf8 @Text @ByteString $(embedFile "src/Lilac/init/Lilac.toml")
           <> if initOpts.onlyLocalImports
@@ -1096,9 +1103,12 @@ lilacInit globalOpts initOpts = do
                   $(embedFile "src/Lilac/init/Lilac.toml.htmlHead.toml")
                 <> "\n"
             else ""
-  write
-    "Lilac.toml"
-    lilacToml
+  when (globalOpts.verbose) $ do
+    putStrLn "Writing index.org and Lilac.toml"
+  LU.writeFilesRobustly --
+    [ (P.unsafeEncodeUtf "index.org", TE.encodeUtf8 indexOrg),
+      (P.unsafeEncodeUtf "Lilac.toml", TE.encodeUtf8 lilacToml)
+    ]
   when (globalOpts.verbose) $ do
     putStrLn "Tangling files out of index.org"
   bootstrapLilac initOpts --
