@@ -1,3 +1,5 @@
+.DELETE_ON_ERROR:
+
 define INSTALL_HELP
 To install Lilac, run either:
 	- 'make install' (Cabal)

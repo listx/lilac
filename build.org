@@ -698,6 +698,18 @@ image_svgs = $(image_sources:.pikchr=.svg)
 	pikchr --svg-only $< > $@
 #+end_src
 
+If ~pikchr~ fails, it prints its error message where the SVG should go, so the
+message ends up in the ~.svg~ file. That file is newer than its source. So the next
+~make weave~ would find nothing to do for it, and would copy the broken image into
+the site. [[make:Delete on error]] makes Make delete the target of a recipe that
+fails, if the recipe changed it. This goes for every rule in the ~Makefile~. See
+[[https://www.gnu.org/software/make/manual/html_node/Errors.html][Errors in Recipes]] in the manual of Make.
+
+#+name: make:Delete on error
+#+begin_src makefile
+.DELETE_ON_ERROR:
+#+end_src
+
 Ignore the SVG text from diffs, because they are not human-readable.
 
 #+name: gitattributes-ignore-svgs
@@ -870,6 +882,7 @@ outputs. See [[id:b649d761-1103-47be-86e4-56a7362a5ecc][Sentinels]] for a discus
 #+name: Makefile
 #+header: :tangle Makefile
 #+begin_src makefile
+<<make:Delete on error>>
 <<make:All>>
 <<make:Lilac binary>>
 <<make:Org files>>
