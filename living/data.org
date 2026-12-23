@@ -3,7 +3,7 @@
 :END:
 #+title: Data and State
 
-Freshness: bf5a19962659c3bfffc9c390aaa2c58f17c7b943 (2026-12-21)
+Freshness: 2c859f6d1ec5eae5d75246546b685a7a39de4106 (2026-12-23)
 
 * Entities
 
@@ -127,6 +127,12 @@ Anyone can make them again from the shared files.
     and the images of figures. ~lilac weave~ never removes a page, so the page
     of a removed document stays.
 
+  - Temporary files (~.lilac-<pid>-<n>.tmp~): Each output file starts as one
+    of these, in the directory where it belongs ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:prepareWrite][f:prepareWrite]]). They
+    are gone when a subcommand ends, even if it fails. Only a run that is
+    killed on the spot, or a crash of the machine, leaves them behind. The
+    ~.gitignore~ doesn't cover them, so ~git status~ then shows them.
+
   - Lilac's own build: The ~Makefile~ of this repository also keeps sentinel
     files ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::gitignore:Makefile sentinels][gitignore:Makefile sentinels]]) and the
     ~.lilac-git-version~ file ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitVersionFile][f:gitVersionFile]]). For the site at
@@ -149,9 +155,12 @@ Anyone can make them again from the shared files.
 * Lifecycle of a document's output
 
 A document's output moves through the files below, one subcommand at a time.
-Each box says where that file lives. A later file is only as new as the run of
-the subcommand that made it, so ~make~ decides which steps to run from the
-times of the files ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Batch compile Org files][make:Batch compile Org files]]).
+Each box says where that file lives. ~make~ decides which steps to run from the
+times of the files ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Batch compile Org files][make:Batch compile Org files]]). But a
+subcommand doesn't write a file that would stay the same, so an old file can be
+up to date. This is why the ~Makefile~ touches the objects
+([[id:fd28007a-3f93-4393-979b-30b0d18416ff::(touch obj_files)]]) and the archive
+([[id:fd28007a-3f93-4393-979b-30b0d18416ff::(make:Build archive-touch)][(make:Build archive-touch)]]) after each run.
 
 #+name: fig:living-data-lifecycle
 #+caption: What each subcommand makes out of a document, and where it puts it.
