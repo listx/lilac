@@ -144,7 +144,10 @@ spec = do
 
   weaveExpect
     "0300-weave-block-repeated-child"
-    [ "id=\"lb-b-x~b-y\"",
+    [ "Used by <a href=\"#lb-b-x~b-y\" class=\"internal-link\"><span class=\"verbatim\">x</span></a> ("
+        <> "<a href=\"#lb-b-x~b-y\" class=\"internal-link\">1</a>, "
+        <> "<a href=\"#lb-b-x~b-y~2\" class=\"internal-link\">2</a>).",
+      "id=\"lb-b-x~b-y\"",
       "id=\"lb-b-x~b-y~2\""
     ]
 
@@ -180,9 +183,10 @@ spec = do
           wovenA `shouldContain` "id=\"lb-b-x~b-shared\""
           wovenA `shouldContain` ("id=\"lb-b-x~" <> bAnchor <> "\"")
           wovenA `shouldContain` ("id=\"lb-b-x~" <> bAnchor <> "~2\"")
-        it "links to the first of them from the other document" $ do
-          T.unpack (T.concat $ weave "-b")
-            `shouldContain` ("#lb-b-x~" <> bAnchor <> "\"")
+        it "links to each of them from the other document" $ do
+          let wovenB = T.unpack . T.concat $ weave "-b"
+          wovenB `shouldContain` ("#lb-b-x~" <> bAnchor <> "\" class=\"internal-link\">1</a>, ")
+          wovenB `shouldContain` ("#lb-b-x~" <> bAnchor <> "~2\" class=\"internal-link\">2</a>).")
       Left errMsg -> it "programmer error" $ expectationFailure errMsg
 
   weaveExpect

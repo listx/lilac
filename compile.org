@@ -852,7 +852,8 @@ inside it:
 
   - ~ancestry~ :: [[(data:Archive-ancestry)]] A map of global cell indices of blocks
     to their parents (a block can have multiple parents because more than one
-    block can refer to the same child block). This is created by
+    block can refer to the same child block). A parent that names the child more
+    than once is in the list once for each of these links. This is created by
     [[f:mkBlockAncestry]] and later used by [[id:5b38fec8-43fb-4b72-8ea1-a86175fe9267::f:weaveBlockAncestry][f:weaveBlockAncestry]] for making each
     block link back to its parents, if any.
 
@@ -3547,10 +3548,14 @@ This information is used in [[id:5b38fec8-43fb-4b72-8ea1-a86175fe9267::f:weaveBl
 information. This can be helpful to know where exactly a block is referenced by
 a Noweb link.
 
+A block can name the same child more than once. The list of parents of that
+child then has the block once for each of these links, so that
+[[id:5b38fec8-43fb-4b72-8ea1-a86175fe9267::f:weaveBlockAncestry][f:weaveBlockAncestry]] can count them.
+
 #+name: f:mkBlockAncestry
 #+begin_src haskell
 mkBlockAncestry :: Archive -> [GCI] -> Map GCI [GCI]
-mkBlockAncestry archive blockGCIs = foldl' f mempty blockGCIs
+mkBlockAncestry archive blockGCIs = foldl' f mempty $ hashNub blockGCIs -- (ref:f:mkBlockAncestry-hashNub)
   where
     f :: Map GCI [GCI] -> GCI -> Map GCI [GCI]
     f acc blockGCI
@@ -3561,7 +3566,7 @@ mkBlockAncestry archive blockGCIs = foldl' f mempty blockGCIs
                     case lookup childLink archive.symbols of
                       Just childGCI ->
                         insertWith
-                          (\old new -> hashNub (old <> new))
+                          (<>)
                           childGCI
                           [blockGCI]
                           acc'
@@ -3577,6 +3582,11 @@ mkBlockAncestry archive blockGCIs = foldl' f mempty blockGCIs
       BTokenLinkTarget (LinkTargetOid linkOid) -> Just linkOid
       _ -> Nothing
 #+end_src
+
+We must look at each block only once [[(f:mkBlockAncestry-hashNub)]], or we would
+count its links again. The given list can have the same block several times,
+because a block has several symbols: one with the ID of its document, one with
+the ID of the heading that it is under, and one for each of its line labels.
 
 [[f:getBlockGCIsFromArchive]] gets all blocks (by their [[newtype:GCI]]) from the
 archive. This is used for calling [[f:mkBlockAncestry]] [[(f:mkArchive-ancestry)]].

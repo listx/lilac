@@ -3984,9 +3984,15 @@ weaveBlockAncestry block = case lookup "name" block.meta of
         parentGCIs = do
           selfGCI <- lookup selfLinkOid archive.symbols
           lookup selfGCI archive.ancestry
-        parents = sortOn getName . mapMaybe f $ fromMaybe [] parentGCIs
-        f :: GCI -> Maybe (GCI, GPath, Block, Prose)
-        f parentGCI = do
+        parents =
+          sortOn getName
+            . mapMaybe f
+            . M.toList
+            . M.fromListWith (+) -- (ref:f:weaveBlockAncestry-numLinks)
+            . map (,1)
+            $ fromMaybe [] parentGCIs
+        f :: (GCI, Int) -> Maybe (GCI, Int, GPath, Block, Prose)
+        f (parentGCI, numLinks) = do
           (_, cell) <- gciToObjCell archive parentGCI
           parentBlock <-
             case cell of
@@ -3994,9 +4000,9 @@ weaveBlockAncestry block = case lookup "name" block.meta of
               _ -> Nothing
           (offset, path) <- IntMap.lookupLE parentGCI.unGCI archive.offsets
           prose <- gciToName archive offset parentGCI
-          pure (parentGCI, path, parentBlock, prose)
-        getName :: (GCI, GPath, Block, Prose) -> Text
-        getName (_, _, b, _) =
+          pure (parentGCI, numLinks, path, parentBlock, prose)
+        getName :: (GCI, Int, GPath, Block, Prose) -> Text
+        getName (_, _, _, b, _) =
           T.toLower
             . fromMaybe (fromMaybe "" $ lookup "tangle" b.meta) -- (ref:f:weaveBlockAncestry-getName)
             $ lookup "name" b.meta
@@ -4012,6 +4018,10 @@ weaveBlockAncestry block = case lookup "name" block.meta of
 If a block is anonymous (does not have a name) (at [[(anonymous-orphan)]]), then it
 cannot have any parents because no block would be able to name it (via a [[id:d9b8b9d6-0334-4d9a-9146-d6bd158f0d77][Noweb
 reference]]) as a child.
+
+A parent is in ~ancestry~ once for each time that it names this block. So we
+count how often each parent occurs [[(f:weaveBlockAncestry-numLinks)]], in order to
+show it only once, but with a link to each of these places.
 
 We sort the parents by their names, and a root block without a name by its
 tangle path [[(f:weaveBlockAncestry-getName)]]. This is also what the list shows
@@ -4054,9 +4064,9 @@ current document being woven.
 #+begin_src haskell
 weaveParentBlock ::
   Block ->
-  (GCI, GPath, Block, Prose) ->
+  (GCI, Int, GPath, Block, Prose) ->
   HtmlWeaver ()
-weaveParentBlock childBlock (gci, objPath, _, name) = do
+weaveParentBlock childBlock (gci, numLinks, objPath, _, name) = do
   weaveConf <- ask
   case getLinkToGCI weaveConf gci of
     Nothing -> pure ()
@@ -4066,16 +4076,25 @@ weaveParentBlock childBlock (gci, objPath, _, name) = do
             qualifyChildAnchor objPath weaveConf.originObjectPath -- (ref:f:weaveParentBlock-qualifyChildAnchor)
               . getLinkAnchor Nothing
               $ CBlock childBlock
-          linkAnchorWithChild = pagePath <> getChildLinkId parentAnchor childAnchor 1 -- (ref:f:weaveParentBlock-linkAnchorWithChild)
-      if objPath /= weaveConf.originObjectPath
-        then do
-          toHtml docName
-          toHtml @Text "→"
-          a_ [href_ linkAnchorWithChild, class_ "internal-link"]
-            $ weaveProse name
-        else do
-          a_ [href_ $ "#" <> linkAnchorWithChild, class_ "internal-link"]
-            $ weaveProse name
+          isElsewhere = objPath /= weaveConf.originObjectPath
+          linkTo :: Int -> HtmlWeaver () -> HtmlWeaver ()
+          linkTo occurrence =
+            a_
+              [ href_
+                  $ (if isElsewhere then pagePath else "#")
+                  <> getChildLinkId parentAnchor childAnchor occurrence, -- (ref:f:weaveParentBlock-linkAnchorWithChild)
+                class_ "internal-link"
+              ]
+      when isElsewhere $ do
+        toHtml docName
+        toHtml @Text "→"
+      linkTo 1 $ weaveProse name
+      when (numLinks > 1) $ do
+        toHtml @Text " (" -- (ref:f:weaveParentBlock-numbers)
+        sequence_
+          $ intersperse (toHtml @Text ", ")
+          $ map (\n -> linkTo n . toHtml $ T.show n) [1 .. numLinks]
+        toHtml @Text ")"
 #+end_src
 
 For a parent block in another document, the link to it is the path of that
@@ -4085,6 +4104,14 @@ of the link inside the parent block. That ID names the document of the child
 block (this one) when the parent block is in another document
 [[(f:weaveParentBlock-qualifyChildAnchor)]], in the same way as
 [[f:weaveLink]] does on the page of the parent block.
+
+The name of the parent leads to the first link to the child in it. If there are
+more, we add a numbered link to each of them [[(f:weaveParentBlock-numbers)]], as in
+~x (1, 2)~ for a block ~x~ that names the child twice. The numbers are the same
+ones that [[f:spliceLinks]] counts for the IDs of these links.
+[[t:0300-weave-block-repeated-child]] checks this for a parent in the same
+document, and [[t:0300-weave-block-children-elsewhere]] for one in another
+document.
 
 ** Body toggle (expand/collapse) button
 :PROPERTIES:
@@ -4469,16 +4496,24 @@ A block can name the same child block more than once. Each of these links needs
 an ~id~ of its own. So we count the links to the same block that came before it
 in the block [[(f:spliceLinks-occurrence)]]. [[f:getChildLinkId]] then adds that
 number, plus one, to the ~id~ of every link after the first. The first one keeps
-the ~id~ without a number, which is the one that [[f:weaveParentBlock]] links to.
+the ~id~ without a number. [[f:weaveParentBlock]] links to all of them.
 We count the links by the anchor that [[f:getChildLinkAnchor]] gives, and not by
 the target as it is written. This is because two links can name the same block
 in different ways: by the ID of its document, or by the ID of its heading.
-[[t:0300-weave-block-repeated-child]] checks this.
+[[t:0300-weave-block-repeated-child]] checks this. It puts the blocks under a
+heading with an ID, which gives each of them a second symbol. The "Used by" list
+must still count each link only once (see
+[[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::(f:mkBlockAncestry-hashNub)]]).
 
 #+name: ti:0300-weave-block-repeated-child
 #+header: :tangle test/Lilac/WeaveSpec/0300-weave-block-repeated-child
 #+header: :noweb off
 #+begin_src org
+,* Heading
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000c301
+:END:
+
 ,#+name: y
 ,#+begin_src txt
 y
@@ -4495,7 +4530,10 @@ y
 #+begin_src haskell
 weaveExpect
   "0300-weave-block-repeated-child"
-  [ "id=\"lb-b-x~b-y\"",
+  [ "Used by <a href=\"#lb-b-x~b-y\" class=\"internal-link\"><span class=\"verbatim\">x</span></a> ("
+      <> "<a href=\"#lb-b-x~b-y\" class=\"internal-link\">1</a>, "
+      <> "<a href=\"#lb-b-x~b-y~2\" class=\"internal-link\">2</a>).",
+    "id=\"lb-b-x~b-y\"",
     "id=\"lb-b-x~b-y~2\""
   ]
 #+end_src
@@ -4509,7 +4547,7 @@ of its own document, and the block ~shared~ of
 and by the ID of the heading that the block is under.
 [[t:0300-weave-block-children-elsewhere]] checks that the three links get three
 different IDs, and that the "Used by" list of the page of the other document
-links to the first of them.
+links to both of the links that lead there.
 
 #+name: ti:0300-weave-block-children-elsewhere-a
 #+header: :tangle test/Lilac/WeaveSpec/0300-weave-block-children-elsewhere-a
@@ -4584,9 +4622,10 @@ describe "0300-weave-block-children-elsewhere" $ do
         wovenA `shouldContain` "id=\"lb-b-x~b-shared\""
         wovenA `shouldContain` ("id=\"lb-b-x~" <> bAnchor <> "\"")
         wovenA `shouldContain` ("id=\"lb-b-x~" <> bAnchor <> "~2\"")
-      it "links to the first of them from the other document" $ do
-        T.unpack (T.concat $ weave "-b")
-          `shouldContain` ("#lb-b-x~" <> bAnchor <> "\"")
+      it "links to each of them from the other document" $ do
+        let wovenB = T.unpack . T.concat $ weave "-b"
+        wovenB `shouldContain` ("#lb-b-x~" <> bAnchor <> "\" class=\"internal-link\">1</a>, ")
+        wovenB `shouldContain` ("#lb-b-x~" <> bAnchor <> "~2\" class=\"internal-link\">2</a>).")
     Left errMsg -> it "programmer error" $ expectationFailure errMsg
 #+end_src
 
