@@ -1102,6 +1102,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:parseOrgDoc>>
 <<f:normalizeInput>>
 <<f:orgDocParser>>
+<<f:failIfNul>>
 <<f:defaultOrgDoc>>
 <<f:docMetaEntryParser>>
 <<f:keywordSeparatorParser>>
@@ -1304,6 +1305,7 @@ case no list items end)).
 #+begin_src haskell
 orgDocParser :: OrgParser OrgDoc
 orgDocParser = do
+  failIfNul -- (ref:f:orgDocParser-failIfNul)
   _ <- optional skipNewlinesAndComments -- (ref:first-newlines-comments-skip)
   (docOid, cslPath, bibPaths, meta) <- docMetaParser -- (ref:doc-metadata-parsing)
   cells <- many cellParser
@@ -1339,6 +1341,32 @@ orgDocParser = do
         citations = citations,
         meta = deleteRedundantKeys meta ["cite_export"] -- (ref:deleteRedundantKeys)
       }
+#+end_src
+
+A document can't have a NUL character in it, and [[f:failIfNul]] checks this before
+anything else [[(f:orgDocParser-failIfNul)]]. The weaver uses that character to mark
+places in a text where something else goes, such as the links in a source block (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getBlockContentsWithoutLinks][f:getBlockContentsWithoutLinks]]). If the document had one of its own, those
+links would end up in the wrong places. No text file should have a NUL in it, so
+we refuse it here, instead of escaping it everywhere.
+
+#+name: f:failIfNul
+#+begin_src haskell
+failIfNul :: OrgParser ()
+failIfNul = do
+  input <- MP.getInput
+  forM_ (T.findIndex (== '\NUL') input) $ \i -> do
+    MP.setOffset i
+    fail "a document cannot have a NUL character in it"
+#+end_src
+
+#+name: t:failIfNul
+#+begin_src haskell
+it "fails for a NUL character" $ do
+  L.parseOrgDoc (nilOidOrgDocPrefix <> "a\nb\NULc\n")
+    `shouldSatisfy` either
+      (T.isInfixOf "a document cannot have a NUL character in it")
+      (const False)
 #+end_src
 
 We now look at some of the less obvious parts (other than [[f:cellParser]] for
@@ -20976,6 +21004,7 @@ Below are all of the individual test cases.
 <<t:docMetaParser-id-not-uuid>>
 <<t:Generate headings>>
 <<t:normalizeInput>>
+<<t:failIfNul>>
 <<t:Keywords are case-insensitive>>
 <<t:Generate Org ID stack>>
 <<t:0004-properties-drawer-empty>>

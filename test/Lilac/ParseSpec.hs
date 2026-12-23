@@ -626,6 +626,12 @@ spec = do
     it "adds a missing final newline" $ do
       L.normalizeInput "a\nb" `shouldBe` "a\nb\n"
 
+  it "fails for a NUL character" $ do
+    L.parseOrgDoc (nilOidOrgDocPrefix <> "a\nb\NULc\n")
+      `shouldSatisfy` either
+        (T.isInfixOf "a document cannot have a NUL character in it")
+        (const False)
+
   describe "keywords" $ do
     it "parse the same in uppercase as in lowercase" $ do
       upper <- LU.readFrom "test/Lilac/ParseSpec/" "0007-blocks-uppercase-keywords"

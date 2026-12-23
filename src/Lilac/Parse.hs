@@ -433,6 +433,7 @@ normalizeInput =
 
 orgDocParser :: OrgParser OrgDoc
 orgDocParser = do
+  failIfNul --
   _ <- optional skipNewlinesAndComments --
   (docOid, cslPath, bibPaths, meta) <- docMetaParser --
   cells <- many cellParser
@@ -468,6 +469,13 @@ orgDocParser = do
         citations = citations,
         meta = deleteRedundantKeys meta ["cite_export"] --
       }
+
+failIfNul :: OrgParser ()
+failIfNul = do
+  input <- MP.getInput
+  forM_ (T.findIndex (== '\NUL') input) $ \i -> do
+    MP.setOffset i
+    fail "a document cannot have a NUL character in it"
 
 defaultOrgDoc :: OID -> [(Text, Text)] -> OrgDoc
 defaultOrgDoc oid metas =
