@@ -1289,6 +1289,7 @@ SCRIPT_ROOT="$(dirname "$(realpath "$0")")"
 <<f:tangle-loop:reset_everything>>
 <<f:tangle-loop:tangle>>
 <<f:tangle-loop:run_all_checks>>
+<<f:tangle-loop:get_timestamps>>
 <<f:tangle-loop:watch>>
 
 main()
@@ -1305,8 +1306,7 @@ main()
 	fi
 	__ok_to_lint=1
 
-	readarray -t org_files < <(<<sh:find-org-files>>)
-	watch "${org_files[@]}"
+	watch
 }
 
 main "$@"
@@ -1322,25 +1322,44 @@ watch()
 {
 	local s1
 	local s2
-	local files=("$@")
 
-	s1="$(stat -c %Y "${files[@]}")"
+	s1="$(get_timestamps)" || s1=""
 
 	run_all_checks # (ref:initial-call-tangle)
-	while true; do
-		s2="$(stat -c %Y "${files[@]}")"
+	while sleep 1; do
+		s2="$(get_timestamps)" || continue # (ref:f:tangle-loop:watch-continue)
 		if [[ ! "${s1}" == "${s2}" ]]; then
 			s1="${s2}"
 			run_all_checks
 		fi
-		sleep 1
 	done
 }
 #+end_src
 
 [[f:tangle-loop:watch]] checks for timestamps on the files we're interested in every
 second, and runs [[f:tangle-loop:run_all_checks]] if it detects a
-modification timestamp change.
+modification timestamp change. It gets them from
+[[f:tangle-loop:get_timestamps]].
+
+#+name: f:tangle-loop:get_timestamps
+#+begin_src bash
+get_timestamps()
+{
+	local org_files
+	readarray -t org_files < <(<<sh:find-org-files>>)
+	stat -c "%Y %n" "${org_files[@]}" 2>/dev/null
+}
+#+end_src
+
+[[f:tangle-loop:get_timestamps]] lists the Org files again every time, so that we
+also notice a document that is new, renamed, or deleted while the script runs. It
+prints the name of each file next to its timestamp, because a renamed file keeps its
+timestamp.
+
+A file can still disappear between the ~find~ and the ~stat~, for example while an
+editor or ~jj~ replaces it. Then ~stat~ fails, and [[f:tangle-loop:watch]] tries again
+a second later [[(f:tangle-loop:watch-continue)]]. Without the ~|| continue~, the ~set
+-e~ at the top would end the whole script.
 
 #+name: f:tangle-loop:run_all_checks
 #+begin_src bash
