@@ -29,6 +29,7 @@ for the same effect. See [[id:b0033603-7251-449b-ba7d-be4a1a118fd0::f:lilacServe
 module Lilac.Serve
   ( fsWatcher,
     liveReloadMiddleware,
+    resolvesInRoot,
     staysInRoot,
     urlPathToHtmlPath,
   )
@@ -47,7 +48,7 @@ import Control.Concurrent.STM
     writeTChan,
     writeTVar,
   )
-import Control.Exception (catch, finally)
+import Control.Exception (IOException, catch, finally, try)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.FileEmbed (embedFile)
@@ -95,12 +96,18 @@ import Relude
     (-),
     (.),
     (<$>),
+    (<*>),
     (<>),
     (==),
     (||),
   )
 import Relude.Extra.Map (delete, insert, lookup)
-import System.Directory (doesDirectoryExist, doesFileExist, getModificationTime)
+import System.Directory
+  ( canonicalizePath,
+    doesDirectoryExist,
+    doesFileExist,
+    getModificationTime,
+  )
 import System.FSNotify
   ( Event (Added, Modified, WatchedDirectoryRemoved),
     EventIsDirectory (IsDirectory),
@@ -121,6 +128,7 @@ import System.IO (stderr)
 <<type:GenMap>>
 <<f:liveReloadMiddleware>>
 <<f:staysInRoot>>
+<<f:resolvesInRoot>>
 <<f:urlPathToHtmlPath>>
 <<f:readStableHtmlFile>>
 <<f:fsWatcher>>
@@ -243,12 +251,16 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
           relPath =
             T.unpack . urlPathToHtmlPath $ TE.decodeUtf8Lenient rawPath -- (ref:f:liveReloadMiddleware-urlPathToHtmlPath)
           fullPath = dropTrailingPathSeparator root </> relPath
+      inRoot <-
+        if staysInRoot relPath -- (ref:f:liveReloadMiddleware-staysInRoot)
+          then resolvesInRoot root relPath -- (ref:f:liveReloadMiddleware-resolvesInRoot)
+          else pure False
       isDirWithoutSlash <-
-        if staysInRoot relPath && not ("/" `BS.isSuffixOf` rawPath)
+        if inRoot && not ("/" `BS.isSuffixOf` rawPath)
           then doesDirectoryExist fullPath
           else pure False
       isHtmlFile <-
-        if takeExtension fullPath == ".html" && staysInRoot relPath -- (ref:f:liveReloadMiddleware-staysInRoot)
+        if inRoot && takeExtension fullPath == ".html"
           then doesFileExist fullPath
           else pure False
       if
@@ -299,6 +311,35 @@ a 403.
 staysInRoot :: FilePath -> Bool
 staysInRoot = notElem ".." . splitDirectories
 #+end_src
+
+A symbolic link can lead out of the served directory too, without any ~..~ in the
+path of the request. So we also check where the path really leads, with
+[[f:resolvesInRoot]] [[(f:liveReloadMiddleware-resolvesInRoot)]]. The static file server
+follows links as well, so [[id:b0033603-7251-449b-ba7d-be4a1a118fd0::f:lilacServe][f:lilacServe]] makes it use the same check (see
+[[id:b0033603-7251-449b-ba7d-be4a1a118fd0::(f:lilacServe-resolvesInRoot)]]). It answers with a 404, as if the file
+weren't there. A link that stays inside of the served directory works as usual.
+
+#+name: f:resolvesInRoot
+#+begin_src haskell
+resolvesInRoot :: FilePath -> FilePath -> IO Bool
+resolvesInRoot root relPath = do
+  resolved <-
+    try @IOException
+      $ (,)
+      <$> canonicalizePath root
+      <*> canonicalizePath (root </> relPath) -- (ref:f:resolvesInRoot-canonicalize)
+  pure $ case resolved of
+    Right (realRoot, realPath) -> splitDirectories realRoot `isPrefixOf` splitDirectories realPath -- (ref:f:resolvesInRoot-prefix)
+    Left _ -> False
+#+end_src
+
+We resolve the links in the served directory itself too
+[[(f:resolvesInRoot-canonicalize)]]. Otherwise ~lilac serve~ would refuse every file
+of a directory that is a link, as our own ~resources/public~ is. We compare the
+paths directory by directory [[(f:resolvesInRoot-prefix)]], and not as strings,
+because ~/home/me/site-old~ starts with ~/home/me/site~ but isn't inside of it. A path
+that doesn't exist resolves as far as it does exist, so a request for a missing
+file still gets its usual 404.
 
 #+name: f:urlPathToHtmlPath
 #+begin_src haskell

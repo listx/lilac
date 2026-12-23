@@ -42,7 +42,7 @@ import Data.UUID.V4 (nextRandom)
 import GHC.IO.Exception (IOException (ioe_description))
 import Lilac.Compile qualified as LC
 import Lilac.Parse qualified as LP
-import Lilac.Serve (fsWatcher, liveReloadMiddleware)
+import Lilac.Serve (fsWatcher, liveReloadMiddleware, resolvesInRoot)
 import Lilac.Tangle qualified as LT
 import Lilac.Types
   ( Archive (objects, symbols),
@@ -254,7 +254,7 @@ import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
-import System.FilePath (isAbsolute, normalise, splitDirectories)
+import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
@@ -264,7 +264,12 @@ import Toml (decode)
 import Toml.Schema
   ( Result (Failure, Success),
   )
-import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
+import WaiAppStatic.Types
+  ( LookupResult (LRNotFound),
+    MaxAge (NoCache),
+    StaticSettings (ssLookupFile, ssMaxAge),
+    fromPiece,
+  )
 
 <<Option handling>>
 <<Basic colors>>
@@ -2157,6 +2162,12 @@ as in Chrome. So when an image that hadn't changed for a day did change, its
 page would reload, but could keep the old image for hours. Asking again costs a short
 request, which gets a ~304 Not Modified~ when the file is the same.
 
+The static file server looks up every file that it sends with ~ssLookupFile~. We wrap
+that function, so that it doesn't find a file that a symbolic link leads to outside
+of the served directory [[(f:lilacServe-resolvesInRoot)]] (see
+[[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:resolvesInRoot][f:resolvesInRoot]]). It also looks for the index page of a directory this way, so
+that page can't be such a link either.
+
 We check that there is a directory to serve before starting either of them
 [[(f:lilacServe-isDir)]]. Without the check, the ~fsWatcher~ thread would die with an
 exception about the missing directory, while the server would carry on and
@@ -2240,7 +2251,20 @@ lilacServe globalOpts serveOpts = do
           fsChan
           logLock
           globalOpts.verbose
-          $ staticApp (defaultFileServerSettings targetDir) {ssMaxAge = NoCache} -- (ref:f:lilacServe-no-cache)
+          $ staticApp
+            staticSettings
+              { ssMaxAge = NoCache, -- (ref:f:lilacServe-no-cache)
+                ssLookupFile = lookupInRoot -- (ref:f:lilacServe-resolvesInRoot)
+              }
+      staticSettings = defaultFileServerSettings targetDir
+      lookupInRoot pieces = do
+        inRoot <-
+          resolvesInRoot targetDir
+            . joinPath
+            $ map (toString . fromPiece) pieces
+        if inRoot
+          then ssLookupFile staticSettings pieces
+          else pure LRNotFound
       teardown = do
         wasServing <- readIORef serving
         when wasServing $ putTextLn "\nLilac server has stopped."
@@ -3566,6 +3590,7 @@ import Relude
 import System.Directory
   ( createDirectory,
     createDirectoryIfMissing,
+    createDirectoryLink,
     createFileLink,
     doesDirectoryExist,
     doesFileExist,
@@ -4408,6 +4433,11 @@ httpGet address port path = do
         else (chunk <>) <$> receiveAll sock
 #+end_src
 
+The server must not send a file that a symbolic link leads to outside of the
+directory, whether we read it ourselves, as for HTML files, or leave it to the static
+file server [[(t:cli-serve-links-outside)]]. Links that stay inside still work, and so
+does a served directory that is itself a link [[(t:cli-serve-linked-root)]].
+
 To check that the server listens only on ~127.0.0.1~ by default, we also try to
 reach it at ~127.0.0.2~ [[(t:cli-serve-other-address)]]. On Linux, all addresses that
 start with ~127~ belong to the machine itself. So a server that listened on every
@@ -4438,6 +4468,32 @@ describe "lilac serve" $ do
       response <- httpGet (127, 0, 0, 1) port "/index.html"
       toString (decodeUtf8 @Text $ fromMaybe "" response) `shouldContain` "200 OK"
       httpGet (127, 0, 0, 2) port "/index.html" `shouldReturn` Nothing -- (ref:t:cli-serve-other-address)
+  it "serves no file that a symbolic link leads to outside of the directory" $ \dir -> do
+    let page = "<html><body>secret</body></html>" :: Text
+    createDirectory (dir </> "private")
+    for_ ["index.htm", "page.html", "notes.txt"] $ \name -> writeFileText (dir </> "private" </> name) page
+    createDirectory (dir </> "site" </> "sub")
+    createDirectoryLink "../private" (dir </> "site" </> "out")
+    createFileLink "../private/page.html" (dir </> "site" </> "page.html")
+    createFileLink "../private/notes.txt" (dir </> "site" </> "notes.txt")
+    createFileLink "../../private/index.htm" (dir </> "site" </> "sub" </> "index.htm")
+    createFileLink "index.html" (dir </> "site" </> "inside.html")
+    writeFileText (dir </> "site" </> "real.txt") "public"
+    createFileLink "real.txt" (dir </> "site" </> "inside.txt")
+    createDirectoryLink "site" (dir </> "linked-site") -- (ref:t:cli-serve-linked-root)
+    for_ ["site", "linked-site"] $ \served ->
+      withServer dir served $ \port -> do
+        let get path = toString . decodeUtf8 @Text . fromMaybe "" <$> httpGet (127, 0, 0, 1) port path
+        for_ ["/page.html", "/notes.txt", "/out/page.html", "/out/notes.txt", "/out", "/out/", "/sub/"] $ \path -> do
+          response <- get path -- (ref:t:cli-serve-links-outside)
+          response `shouldNotContain` "secret"
+          response `shouldNotContain` "notes.txt"
+        for_ ["/page.html", "/notes.txt", "/out/notes.txt"] $ \path -> do
+          response <- get path
+          response `shouldContain` "404 Not Found"
+        for_ ["/inside.html", "/inside.txt"] $ \path -> do
+          response <- get path
+          response `shouldContain` "200 OK"
 #+end_src
 
 * Footnotes

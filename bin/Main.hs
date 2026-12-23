@@ -22,7 +22,7 @@ import Data.UUID.V4 (nextRandom)
 import GHC.IO.Exception (IOException (ioe_description))
 import Lilac.Compile qualified as LC
 import Lilac.Parse qualified as LP
-import Lilac.Serve (fsWatcher, liveReloadMiddleware)
+import Lilac.Serve (fsWatcher, liveReloadMiddleware, resolvesInRoot)
 import Lilac.Tangle qualified as LT
 import Lilac.Types
   ( Archive (objects, symbols),
@@ -234,7 +234,7 @@ import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
-import System.FilePath (isAbsolute, normalise, splitDirectories)
+import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
@@ -244,7 +244,12 @@ import Toml (decode)
 import Toml.Schema
   ( Result (Failure, Success),
   )
-import WaiAppStatic.Types (MaxAge (NoCache), StaticSettings (ssMaxAge))
+import WaiAppStatic.Types
+  ( LookupResult (LRNotFound),
+    MaxAge (NoCache),
+    StaticSettings (ssLookupFile, ssMaxAge),
+    fromPiece,
+  )
 
 readOsPath :: ReadM OsPath
 readOsPath = f =<< str
@@ -1016,7 +1021,20 @@ lilacServe globalOpts serveOpts = do
           fsChan
           logLock
           globalOpts.verbose
-          $ staticApp (defaultFileServerSettings targetDir) {ssMaxAge = NoCache} --
+          $ staticApp
+            staticSettings
+              { ssMaxAge = NoCache, --
+                ssLookupFile = lookupInRoot --
+              }
+      staticSettings = defaultFileServerSettings targetDir
+      lookupInRoot pieces = do
+        inRoot <-
+          resolvesInRoot targetDir
+            . joinPath
+            $ map (toString . fromPiece) pieces
+        if inRoot
+          then ssLookupFile staticSettings pieces
+          else pure LRNotFound
       teardown = do
         wasServing <- readIORef serving
         when wasServing $ putTextLn "\nLilac server has stopped."

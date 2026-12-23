@@ -44,6 +44,7 @@ import Relude
 import System.Directory
   ( createDirectory,
     createDirectoryIfMissing,
+    createDirectoryLink,
     createFileLink,
     doesDirectoryExist,
     doesFileExist,
@@ -630,6 +631,32 @@ spec = around withProject $ do
         response <- httpGet (127, 0, 0, 1) port "/index.html"
         toString (decodeUtf8 @Text $ fromMaybe "" response) `shouldContain` "200 OK"
         httpGet (127, 0, 0, 2) port "/index.html" `shouldReturn` Nothing --
+    it "serves no file that a symbolic link leads to outside of the directory" $ \dir -> do
+      let page = "<html><body>secret</body></html>" :: Text
+      createDirectory (dir </> "private")
+      for_ ["index.htm", "page.html", "notes.txt"] $ \name -> writeFileText (dir </> "private" </> name) page
+      createDirectory (dir </> "site" </> "sub")
+      createDirectoryLink "../private" (dir </> "site" </> "out")
+      createFileLink "../private/page.html" (dir </> "site" </> "page.html")
+      createFileLink "../private/notes.txt" (dir </> "site" </> "notes.txt")
+      createFileLink "../../private/index.htm" (dir </> "site" </> "sub" </> "index.htm")
+      createFileLink "index.html" (dir </> "site" </> "inside.html")
+      writeFileText (dir </> "site" </> "real.txt") "public"
+      createFileLink "real.txt" (dir </> "site" </> "inside.txt")
+      createDirectoryLink "site" (dir </> "linked-site") --
+      for_ ["site", "linked-site"] $ \served ->
+        withServer dir served $ \port -> do
+          let get path = toString . decodeUtf8 @Text . fromMaybe "" <$> httpGet (127, 0, 0, 1) port path
+          for_ ["/page.html", "/notes.txt", "/out/page.html", "/out/notes.txt", "/out", "/out/", "/sub/"] $ \path -> do
+            response <- get path --
+            response `shouldNotContain` "secret"
+            response `shouldNotContain` "notes.txt"
+          for_ ["/page.html", "/notes.txt", "/out/notes.txt"] $ \path -> do
+            response <- get path
+            response `shouldContain` "404 Not Found"
+          for_ ["/inside.html", "/inside.txt"] $ \path -> do
+            response <- get path
+            response `shouldContain` "200 OK"
 
 withProject :: (FilePath -> IO ()) -> IO ()
 withProject test =
