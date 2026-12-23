@@ -236,6 +236,7 @@ import Relude
     unless,
     when,
     writeIORef,
+    zip,
     ($),
     (&&),
     (-),
@@ -1365,7 +1366,11 @@ lilacTangle globalOpts tangleOpts = do
   blocks <-
     either die (pure . sort) -- (ref:f:lilacTangle-expansion-error)
       $ LT.expandRootBlocks archive tangleOpts.outDir -- (ref:f:lilacTangle-expand-all)
-  dieForOutputPathsInTheWay [path | (path, _) <- blocks] -- (ref:f:lilacTangle-in-the-way)
+  let paths = map fst blocks
+  dieForOutputPathsInTheWay paths -- (ref:f:lilacTangle-in-the-way)
+  resolvedPaths <- mapM D.canonicalizePath paths
+  dieForSharedPaths "Found tangle paths that lead to the same file:" -- (ref:f:lilacTangle-shared)
+    $ zip resolvedPaths paths
   when (globalOpts.verbose) $ do
     putStrLn' $ "Tangling " <> fp
   tangle globalOpts tangleOpts archive blocks
@@ -1396,6 +1401,15 @@ dieUnlessDirectory subcommand dir = do
     fp <- P.decodeUtf dir
     die $ "lilac " <> subcommand <> ": cannot write into " <> show fp <> ": not a directory"
 #+end_src
+
+Two root blocks can't have the same tangle path. ~lilac archive~ already checks that
+(see [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]]). But it only compares the paths as they are
+written, because it doesn't look at the disk. Two different paths can still lead to
+the same file through a symbolic link, such as ~real/f~ and ~alias/f~, where ~alias~
+links to ~real~. We write through such links, so the file of one block would
+overwrite that of the other, in every run. So once we know the paths,
+[[f:lilacTangle]] resolves the links in them, and fails if any two of them are the
+same after that [[(f:lilacTangle-shared)]], with [[f:dieForSharedPaths]].
 
 Something can also be in the way of a file under the ~--out-dir~. It can be a
 directory at its path, or a file where it needs a directory, as ~sub~ is for
@@ -4149,6 +4163,17 @@ describe "lilac tangle" $ do
     buildFoo dir
     runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
     readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
+    doesFileExist (dir </> "hello.txt") `shouldReturn` False
+  it "fails for two tangle paths that lead to the same file" $ \dir -> do
+    let block :: Text -> Text
+        block path = "\n#+header: :tangle " <> path <> "\n#+begin_src txt\nx\n#+end_src\n"
+    writeFooOrg dir $ helloBlock <> block "real/f" <> block "alias/f"
+    createDirectory (dir </> "real")
+    createDirectoryLink "real" (dir </> "alias")
+    buildFoo dir
+    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "real/f: ./alias/f, ./real/f"
     doesFileExist (dir </> "hello.txt") `shouldReturn` False
   it "fails for a directory at a tangle path before writing anything" $ \dir -> do
     writeFooOrg dir $ helloBlock <> "\n#+header: :tangle sub/x.txt\n#+begin_src txt\nx\n#+end_src\n"

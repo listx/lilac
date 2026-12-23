@@ -291,6 +291,17 @@ spec = around withProject $ do
       runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
       readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
       doesFileExist (dir </> "hello.txt") `shouldReturn` False
+    it "fails for two tangle paths that lead to the same file" $ \dir -> do
+      let block :: Text -> Text
+          block path = "\n#+header: :tangle " <> path <> "\n#+begin_src txt\nx\n#+end_src\n"
+      writeFooOrg dir $ helloBlock <> block "real/f" <> block "alias/f"
+      createDirectory (dir </> "real")
+      createDirectoryLink "real" (dir </> "alias")
+      buildFoo dir
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "real/f: ./alias/f, ./real/f"
+      doesFileExist (dir </> "hello.txt") `shouldReturn` False
     it "fails for a directory at a tangle path before writing anything" $ \dir -> do
       writeFooOrg dir $ helloBlock <> "\n#+header: :tangle sub/x.txt\n#+begin_src txt\nx\n#+end_src\n"
       buildFoo dir

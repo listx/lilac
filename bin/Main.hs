@@ -216,6 +216,7 @@ import Relude
     unless,
     when,
     writeIORef,
+    zip,
     ($),
     (&&),
     (-),
@@ -791,7 +792,11 @@ lilacTangle globalOpts tangleOpts = do
   blocks <-
     either die (pure . sort) --
       $ LT.expandRootBlocks archive tangleOpts.outDir --
-  dieForOutputPathsInTheWay [path | (path, _) <- blocks] --
+  let paths = map fst blocks
+  dieForOutputPathsInTheWay paths --
+  resolvedPaths <- mapM D.canonicalizePath paths
+  dieForSharedPaths "Found tangle paths that lead to the same file:" --
+    $ zip resolvedPaths paths
   when (globalOpts.verbose) $ do
     putStrLn' $ "Tangling " <> fp
   tangle globalOpts tangleOpts archive blocks
