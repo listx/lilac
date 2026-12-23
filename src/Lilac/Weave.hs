@@ -935,11 +935,15 @@ weaveBlockAncestry block = case lookup "name" block.meta of
         parentGCIs = do
           selfGCI <- lookup selfLinkOid archive.symbols
           lookup selfGCI archive.ancestry
-        parents = sortOn getName . mapMaybe f $ fromMaybe [] parentGCIs
-        f :: GCI -> Maybe (GCI, [GCI], GPath, Block, Prose)
-        f parentGCI = do
-          grandParentGCIs <-
-            pure . fromMaybe [] $ lookup parentGCI archive.ancestry
+        parents =
+          sortOn getName
+            . mapMaybe f
+            . M.toList
+            . M.fromListWith (+) --
+            . map (,1)
+            $ fromMaybe [] parentGCIs
+        f :: (GCI, Int) -> Maybe (GCI, Int, GPath, Block, Prose)
+        f (parentGCI, numLinks) = do
           (_, cell) <- gciToObjCell archive parentGCI
           parentBlock <-
             case cell of
@@ -947,8 +951,8 @@ weaveBlockAncestry block = case lookup "name" block.meta of
               _ -> Nothing
           (offset, path) <- IntMap.lookupLE parentGCI.unGCI archive.offsets
           prose <- gciToName archive offset parentGCI
-          pure (parentGCI, grandParentGCIs, path, parentBlock, prose)
-        getName :: (GCI, [GCI], GPath, Block, Prose) -> Text
+          pure (parentGCI, numLinks, path, parentBlock, prose)
+        getName :: (GCI, Int, GPath, Block, Prose) -> Text
         getName (_, _, _, b, _) =
           T.toLower
             . fromMaybe (fromMaybe "" $ lookup "tangle" b.meta) --
@@ -963,9 +967,9 @@ weaveBlockAncestry block = case lookup "name" block.meta of
 
 weaveParentBlock ::
   Block ->
-  (GCI, [GCI], GPath, Block, Prose) ->
+  (GCI, Int, GPath, Block, Prose) ->
   HtmlWeaver ()
-weaveParentBlock childBlock (gci, _, objPath, _, name) = do
+weaveParentBlock childBlock (gci, numLinks, objPath, _, name) = do
   weaveConf <- ask
   case getLinkToGCI weaveConf gci of
     Nothing -> pure ()
@@ -975,16 +979,25 @@ weaveParentBlock childBlock (gci, _, objPath, _, name) = do
             qualifyChildAnchor objPath weaveConf.originObjectPath --
               . getLinkAnchor Nothing
               $ CBlock childBlock
-          linkAnchorWithChild = pagePath <> getChildLinkId parentAnchor childAnchor 1 --
-      if objPath /= weaveConf.originObjectPath
-        then do
-          toHtml docName
-          toHtml @Text "→"
-          a_ [href_ linkAnchorWithChild, class_ "internal-link"]
-            $ weaveProse name
-        else do
-          a_ [href_ $ "#" <> linkAnchorWithChild, class_ "internal-link"]
-            $ weaveProse name
+          isElsewhere = objPath /= weaveConf.originObjectPath
+          linkTo :: Int -> HtmlWeaver () -> HtmlWeaver ()
+          linkTo occurrence =
+            a_
+              [ href_
+                  $ (if isElsewhere then pagePath else "#")
+                  <> getChildLinkId parentAnchor childAnchor occurrence, --
+                class_ "internal-link"
+              ]
+      when isElsewhere $ do
+        toHtml docName
+        toHtml @Text "→"
+      linkTo 1 $ weaveProse name
+      when (numLinks > 1) $ do
+        toHtml @Text " (" --
+        sequence_
+          $ intersperse (toHtml @Text ", ")
+          $ map (\n -> linkTo n . toHtml $ T.show n) [1 .. numLinks]
+        toHtml @Text ")"
 
 getLinkToGCI :: WeaveConf -> GCI -> Maybe (Text, Text, Prose)
 getLinkToGCI weaveConf gci

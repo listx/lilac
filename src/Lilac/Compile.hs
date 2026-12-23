@@ -1010,7 +1010,7 @@ getBlockGCIsFromArchive archive = foldl' f [] $ elems archive.symbols
       | otherwise = acc
 
 mkBlockAncestry :: Archive -> [GCI] -> Map GCI [GCI]
-mkBlockAncestry archive blockGCIs = foldl' f mempty blockGCIs
+mkBlockAncestry archive blockGCIs = foldl' f mempty $ hashNub blockGCIs --
   where
     f :: Map GCI [GCI] -> GCI -> Map GCI [GCI]
     f acc blockGCI
@@ -1021,7 +1021,7 @@ mkBlockAncestry archive blockGCIs = foldl' f mempty blockGCIs
                     case lookup childLink archive.symbols of
                       Just childGCI ->
                         insertWith
-                          (\old new -> hashNub (old <> new))
+                          (<>)
                           childGCI
                           [blockGCI]
                           acc'
