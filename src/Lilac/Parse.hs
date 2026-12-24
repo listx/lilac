@@ -2017,6 +2017,20 @@ failIfUnexpectedNonGlossaryTerm = do
 
 newlineAndIndentParser :: Int -> OrgParser Text
 newlineAndIndentParser expectedIndentLen = do
+  input <- MP.getInput
+  if startsPlainLine expectedIndentLen input --
+    then " " <$ MP.takeP Nothing (T.length "\n" + expectedIndentLen)
+    else checkedNewlineAndIndentParser expectedIndentLen
+
+startsPlainLine :: Int -> Text -> Bool
+startsPlainLine expectedIndentLen input = case T.stripPrefix "\n" input of
+  Nothing -> False
+  Just line ->
+    let (indent, rest) = T.splitAt expectedIndentLen line
+     in T.all (== ' ') indent && T.any isAlphaChar (T.take 1 rest)
+
+checkedNewlineAndIndentParser :: Int -> OrgParser Text
+checkedNewlineAndIndentParser expectedIndentLen = do
   MP.notFollowedBy cellBoundary --
   pState <- get
   --

@@ -1175,6 +1175,8 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:paragraphParser>>
 <<f:failIfUnexpectedNonGlossaryTerm>>
 <<f:newlineAndIndentParser>>
+<<f:startsPlainLine>>
+<<f:checkedNewlineAndIndentParser>>
 <<f:plainWordsParser>>
 <<f:cellBoundary>>
 <<f:blockMetaEntryParser>>
@@ -10419,7 +10421,7 @@ to abort the parser if it detects a cite key like ~@foo~ just after the whitespa
 The second tricky part is with ~spaceConsumer~. It chooses either a newline
 followed by an indent of length ~expectedIndentLen~ (in [[f:newlineAndIndentParser]]),
 or just spaces. The [[f:newlineAndIndentParser]] is what ensures we have consistent
-indentation for lines of a paragraph. It makes many checks before it even looks for
+indentation for lines of a paragraph. It can make many checks before it even looks for
 the newline, so we try [[f:onlySpaces]] first
 [[(f:proseSpaceConsumer-onlySpaces)]]. The order doesn't change the result, because
 one starts with a space, and the other with a newline.
@@ -10428,6 +10430,36 @@ one starts with a space, and the other with a newline.
 #+begin_src haskell
 newlineAndIndentParser :: Int -> OrgParser Text
 newlineAndIndentParser expectedIndentLen = do
+  input <- MP.getInput
+  if startsPlainLine expectedIndentLen input -- (ref:newlineAndIndentParser-plain-line)
+    then " " <$ MP.takeP Nothing (T.length "\n" + expectedIndentLen)
+    else checkedNewlineAndIndentParser expectedIndentLen
+#+end_src
+
+Almost every line of a paragraph starts with a letter, right after the indent
+that we expect. We look for such a line with [[f:startsPlainLine]]
+[[(newlineAndIndentParser-plain-line)]], and if we find one, we are done.
+
+#+name: f:startsPlainLine
+#+begin_src haskell
+startsPlainLine :: Int -> Text -> Bool
+startsPlainLine expectedIndentLen input = case T.stripPrefix "\n" input of
+  Nothing -> False
+  Just line ->
+    let (indent, rest) = T.splitAt expectedIndentLen line
+     in T.all (== ' ') indent && T.any isAlphaChar (T.take 1 rest)
+#+end_src
+
+For any other line, [[f:checkedNewlineAndIndentParser]] has a lot to check. All of
+these checks are for a line that is empty, that has the wrong indent, or that
+starts with something other than a letter, such as a ~#~, a ~-~, or a digit. So the
+shortcut can't skip a check that would have failed. If you add a check for a
+line that can start with a letter, [[f:startsPlainLine]] has to look for it too.
+
+#+name: f:checkedNewlineAndIndentParser
+#+begin_src haskell
+checkedNewlineAndIndentParser :: Int -> OrgParser Text
+checkedNewlineAndIndentParser expectedIndentLen = do
   MP.notFollowedBy cellBoundary -- (ref:newlineAndIndentParser-cell-boundary)
   pState <- get
   -- (ref:f:newlineAndIndentParser-rich-block-boundary)
