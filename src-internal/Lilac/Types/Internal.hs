@@ -18,7 +18,7 @@ import Data.Aeson.Types
     withText,
   )
 import Data.Text qualified as T
-import GHC.Generics (Generic)
+import GHC.Generics (Generic, Generically (Generically))
 import Relude
   ( Eq,
     FilePath,
@@ -34,7 +34,7 @@ import Relude
 type GPath :: Type
 newtype GPath = GPath FilePath
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (ToJSON)
+  deriving (ToJSON) via Generically GPath
   deriving newtype (Hashable)
 
 instance ToJSONKey GPath where

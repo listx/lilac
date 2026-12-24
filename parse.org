@@ -76,7 +76,8 @@ data OrgDoc = OrgDoc
     citations :: [Citation] -- (ref:data:OrgDoc-citations)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON) -- (ref:deriving-anyclass)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically OrgDoc -- (ref:deriving-via-generically)
 #+end_src
 
 As stated earlier, we use a list of cells [[(data:OrgDoc-cells)]] to represent most of the
@@ -91,7 +92,8 @@ newtype LCI = LCI
   { unLCI :: Int
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, FromJSONKey, ToJSON)
+  deriving anyclass (FromJSON, FromJSONKey)
+  deriving (ToJSON) via Generically LCI
 #+end_src
 
 The ~oid~ [[(data:OrgDoc-oid)]] is a unique identifier for the document. Every Org file we
@@ -112,7 +114,8 @@ concrete details of a UUID in the rest of the program.
 type OID :: Type
 newtype OID = OID UUID
   deriving stock (Eq, Ord, Generic)
-  deriving anyclass (FromJSON, FromJSONKey, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, ToJSONKey)
+  deriving (ToJSON) via Generically OID
 #+end_src
 
 There are some helpers in [[id:5908cefc-0e82-41a5-84ac-1c8c826f5e62][Org ID (OID)]] for this type, which plays a big role in
@@ -127,25 +130,25 @@ The ~headingOids~ [[(data:OrgDoc-headingOids)]] are the OIDs of all headings in 
 document that have one. [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkOidAliases][f:mkOidAliases]] uses them to treat a link to a heading's
 OID as a link to the document's OID.
 
-The ~deriving anyclass (ToJSON)~ [[(deriving-anyclass)]] is needed to create the
-default implementation for JSON conversion automatically for us. It is the
-equivalent of writing a default instance like
+Objects are JSON, so ~OrgDoc~ needs an instance of both ~FromJSON~ and ~ToJSON~. All
+child types need them too. Aeson can write these instances for us, based on the
+~Generic~ instance of the type. The ~deriving anyclass (FromJSON)~ is the equivalent
+of a default instance like
 
 #+begin_src haskell
-instance ToJSON OrgDoc
+instance FromJSON OrgDoc
 #+end_src
 
-but it's shorter because we don't have to put it on its own line, and it's even
-more closely coupled with the declaration of the ~OrgDoc~ type itself. If we try
-to use ~deriving stock (Eq, Generic, Show, ToJSON)~ we get an error like
+but it's shorter, and it's more closely coupled with the declaration of the
+~OrgDoc~ type itself. It can't go into the list of ~deriving stock~, because GHC only
+knows how to derive a few classes, such as ~Eq~ and ~Show~, on its own.
 
-#+begin_quote
-‘ToJSON’ is not a stock derivable class (Eq, Show, etc.)
-#+end_quote
-
-which is why we use the ~deriving anyclass~ variant. All child types also require
-the same ~deriving anyclass (ToJSON)~ declaration for this to work. At the end of
-it though, we can use the ~encode~ and ~encodeFile~ functions from ~Data.Aeson~.
+You may think that we could derive ~ToJSON~ in the same way. That does work, but
+~encode~ is then slow. The default instance first turns the whole document into a
+~Value~, which is Aeson's tree of JSON values, only to turn that tree into text.
+With ~deriving via Generically~ [[(deriving-via-generically)]], we get an instance that
+writes the text directly. It writes the same JSON, except that the keys come in
+the order of the fields.
 
 ** Auxiliary data structures
 
@@ -175,7 +178,8 @@ represent these edges, we use a ~newtype~.
 type PseudoEdge :: Type
 newtype PseudoEdge = PseudoEdge (LCI, LinkOid)
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically PseudoEdge
 #+end_src
 
 The [[newtype:PseudoEdge]] represents a link between a local cell index and a target
@@ -2579,7 +2583,8 @@ data Cell
   | CGlossaryTerm GlossaryTerm
   | CCommand Command
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Cell
 #+end_src
 
 All of the different cell types describe some sort of content, except for one,
@@ -2597,7 +2602,8 @@ data Command
   = PrintBibliography
   | PrintGlossary Bool
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Command
 #+end_src
 
 The [[f:cellParser]] is responsible for parsing these different recognized values of
@@ -3117,7 +3123,8 @@ data StyledText = StyledText
     style :: StyleMask
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically StyledText
 #+end_src
 
 The [[newtype:StyleMask]] is a low-level bit mask that can store multiple boolean
@@ -3160,7 +3167,8 @@ data Style
   | Subscript
   | Superscript
   deriving stock (Enum, Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Style
 #+end_src
 
 The [[f:styleMarkers]] keeps track of the characters that activate and deactivate
@@ -4232,7 +4240,8 @@ use a ~newtype~ around a ~Word8~ (an 8-bit word) so as to keep it distinct from
 type StyleMask :: Type
 newtype StyleMask = StyleMask Word8
   deriving stock (Eq, Generic, Ord)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically StyleMask
 #+end_src
 
 We have a custom ~Show~ instance because the default ~Show~ would just treat the
@@ -4810,7 +4819,8 @@ data Link = Link
     target :: LinkTarget
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Link
 #+end_src
 
 The [[data:LinkTarget]] is a rich definition of the kind of target we are linking
@@ -4866,7 +4876,8 @@ data LinkTarget
   | LinkTargetURI N.URI
   | LinkTargetFilePath FilePath -- (ref:data:LinkTarget-LinkTargetFilePath)
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, FromJSONKey, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, ToJSONKey)
+  deriving (ToJSON) via Generically LinkTarget
 #+end_src
 
 The [[data:LinkOid]] is made up of the Org ID and the name. This is used pervasively
@@ -7179,7 +7190,8 @@ data Footnote = Footnote
     body :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Footnote
 #+end_src
 
 Parsing footnote definitions is a little different than other cells, because the
@@ -7976,7 +7988,8 @@ data Citation = Citation
     suffix :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Citation
 #+end_src
 
 If you just want to see what citations /look like/ in practice, skip to the [[id:6b021d10-3339-46b7-b5dc-a10c7b8aef03][Tests]]
@@ -7996,7 +8009,8 @@ data Cite = Cite
     suffix :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Cite
 #+end_src
 
 Each [[data:Cite]] also has its own ~prefix~ and ~suffix~ for describing things using
@@ -9246,7 +9260,8 @@ newtype Prose = Prose
   { unProse :: [PToken]
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Prose
 #+end_src
 
 A ~PToken~ can be a [[id:b616c1e2-6b42-41cf-8e5d-c1832f95b59b][styled string]], [[id:f8254d58-7a3d-4595-a265-e0d6255e6ab5][link]], [[id:a54a7762-a861-42b1-b2c8-2b760281052c][citation]], or [[id:d1064535-5c98-4c80-a901-5cdc1fd5297f][math fragment]]. For the
@@ -9265,7 +9280,8 @@ data PToken
   | PTokenDivStart Text
   | PTokenDivEnd
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically PToken
 #+end_src
 
 The ~PTokenDivStart~ and ~PTokenDivEnd~ markers are similar to the [[data:ListMarker]],
@@ -10866,7 +10882,8 @@ data Heading = Heading
     meta :: Map Text Text -- (ref:data:Heading-meta)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Heading
 #+end_src
 
 The ~section~ field is generated during the parse, and is the section number like
@@ -12094,7 +12111,8 @@ data Block = Block
     body :: [BToken] -- (ref:data:Block-body)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Block
 #+end_src
 
 The type of block (such as ~src~ or ~example~ as discussed above) is stored in the
@@ -13327,7 +13345,8 @@ data BToken
   | BTokenPadding
   | BTokenLinkTarget LinkTarget
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically BToken
 #+end_src
 
 [[f:blockParser]] parses the ~body~ as a list of ~BToken~ values (~bTokens~)
@@ -15231,7 +15250,8 @@ data RichBlock = RichBlock
     marker :: RichBlockDelimiter -- (ref:data:RichBlock-marker)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically RichBlock
 #+end_src
 
 The ~parentOid~ field [[(data:RichBlock-parentOid)]] is the ID of the nearest heading
@@ -15252,7 +15272,8 @@ data RichBlockDelimiter
   = RBStart
   | RBEnd
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically RichBlockDelimiter
 #+end_src
 
 ** Parser
@@ -16209,7 +16230,8 @@ data ListMarker
   | LGlossaryItemStart
   | LGlossaryItemEnd
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically ListMarker
 #+end_src
 
 We take this model from HTML, which uses ~<ol>~ and ~</ol>~ to encode the start and
@@ -17685,7 +17707,8 @@ data GlossaryTerm = GlossaryTerm
     definition :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically GlossaryTerm
 #+end_src
 
 Glossary terms are created from [[newtype:Prose]] in [[f:convertToGlossaryTerm]]. A
@@ -18317,7 +18340,8 @@ data Figure = Figure
     link :: Link -- (ref:data:Figure-field-link)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Figure
 #+end_src
 
 The ~parentOid~ [[(data:Figure-field-parentOid)]] is just like the one in [[data:Block]].
@@ -18805,7 +18829,8 @@ data Table = Table
     grid :: Map (Int, Int) Prose -- (ref:data:Table-grid)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Table
 #+end_src
 
 The ~parentOid~ [[(data:Table-parentOid)]] is just like the one in [[data:Block]].
@@ -19347,7 +19372,8 @@ data TextAlign
   | TextAlignCenter
   | TextAlignRight
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically TextAlign
 #+end_src
 
 We detect the alignment markers similar to [[f:tableLineParser]]; once we parse the
@@ -19999,7 +20025,8 @@ data MathFragment = MathFragment
     body :: Text
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically MathFragment
 #+end_src
 
 There are three ways to write math fragments: using ~\begin{equation}~ and

@@ -273,7 +273,8 @@ data Object = Object
     externalOids :: [LinkOid] -- (ref:data:Object-externalOids)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Object
 #+end_src
 
 The ~externalOids~ [[(data:Object-externalOids)]] lists all OID link targets which
@@ -330,6 +331,7 @@ from JSON. The [[instance:ToJSON LinkOid]] converts the ~LinkOid~ to a JSON ~Val
 #+begin_src haskell
 instance ToJSON LinkOid where
   toJSON linkOid = Data.Aeson.Types.String (T.show linkOid)
+  toEncoding linkOid = toEncoding (T.show linkOid)
 #+end_src
 
 The [[instance:ToJSONKey LinkOid]] is simpler, because it just expects a type that
@@ -775,7 +777,8 @@ data Archive = Archive
     gtoc :: GTOC -- (ref:data:Archive-gtoc)
   }
   deriving stock (Eq, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Archive
 #+end_src
 
 Archives use a /global cell index/ with [[newtype:GCI]] to distinguish these against a
@@ -790,7 +793,8 @@ newtype GCI = GCI
   { unGCI :: Int
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSONKey)
+  deriving (ToJSON) via Generically GCI
 #+end_src
 
 Archives also keep track of a global table of contents, called ~GTOC~ (for
@@ -811,7 +815,8 @@ newtype GTOC = GTOC
   { unGTOC :: Tree GPath
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSONKey)
+  deriving (ToJSON) via Generically GTOC
 #+end_src
 
 The other fields in [[data:Archive]] are based on the ~objects~ [[(data:Archive-objects)]]

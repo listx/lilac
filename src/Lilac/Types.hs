@@ -94,6 +94,7 @@ import Data.Aeson
     ToJSONKey,
     fromJSONKey,
     parseJSON,
+    toEncoding,
     toJSON,
     toJSONKey,
   )
@@ -112,7 +113,7 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Tree (Tree)
 import Data.UUID (UUID, fromText, fromWords64)
-import GHC.Generics (Generic)
+import GHC.Generics (Generic, Generically (Generically))
 import Lilac.Types.Internal (GPath (GPath))
 import Network.URI qualified as N
 import Relude
@@ -185,7 +186,8 @@ data BToken
   | BTokenPadding
   | BTokenLinkTarget LinkTarget
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically BToken
 
 type Block :: Type
 data Block = Block
@@ -194,7 +196,8 @@ data Block = Block
     body :: [BToken] --
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Block
 
 type RichBlock :: Type
 data RichBlock = RichBlock
@@ -203,14 +206,16 @@ data RichBlock = RichBlock
     marker :: RichBlockDelimiter --
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically RichBlock
 
 type RichBlockDelimiter :: Type
 data RichBlockDelimiter
   = RBStart
   | RBEnd
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically RichBlockDelimiter
 
 type Cell :: Type
 data Cell
@@ -226,7 +231,8 @@ data Cell
   | CGlossaryTerm GlossaryTerm
   | CCommand Command
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Cell
 
 getTangledBlocks :: [Cell] -> [(Text, Block)]
 getTangledBlocks cells = mapMaybe f cells
@@ -267,7 +273,8 @@ data Command
   = PrintBibliography
   | PrintGlossary Bool
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Command
 
 type Figure :: Type
 data Figure = Figure
@@ -277,7 +284,8 @@ data Figure = Figure
     link :: Link --
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Figure
 
 type Heading :: Type
 data Heading = Heading
@@ -287,7 +295,8 @@ data Heading = Heading
     meta :: Map Text Text --
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Heading
 
 getProseContents :: Prose -> Text
 getProseContents prose = join $ foldl' f [] prose.unProse
@@ -346,7 +355,8 @@ data Link = Link
     target :: LinkTarget
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Link
 
 type LinkOid :: Type
 data LinkOid = LinkOid
@@ -357,6 +367,7 @@ data LinkOid = LinkOid
 
 instance ToJSON LinkOid where
   toJSON linkOid = Data.Aeson.Types.String (T.show linkOid)
+  toEncoding linkOid = toEncoding (T.show linkOid)
 
 instance ToJSONKey LinkOid where
   toJSONKey = toJSONKeyText show
@@ -393,7 +404,8 @@ data LinkTarget
   | LinkTargetURI N.URI
   | LinkTargetFilePath FilePath --
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, FromJSONKey, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, ToJSONKey)
+  deriving (ToJSON) via Generically LinkTarget
 
 type ListMarker :: Type
 data ListMarker
@@ -408,7 +420,8 @@ data ListMarker
   | LGlossaryItemStart
   | LGlossaryItemEnd
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically ListMarker
 
 type MathFragment :: Type
 data MathFragment = MathFragment
@@ -417,7 +430,8 @@ data MathFragment = MathFragment
     body :: Text
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically MathFragment
 
 type OrgDoc :: Type
 data OrgDoc = OrgDoc
@@ -434,14 +448,16 @@ data OrgDoc = OrgDoc
     citations :: [Citation] --
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON) --
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically OrgDoc --
 
 type LCI :: Type
 newtype LCI = LCI
   { unLCI :: Int
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, FromJSONKey, ToJSON)
+  deriving anyclass (FromJSON, FromJSONKey)
+  deriving (ToJSON) via Generically LCI
 
 type OrgParserConf :: Type
 data OrgParserConf = OrgParserConf
@@ -566,7 +582,8 @@ newtype Prose = Prose
   { unProse :: [PToken]
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Prose
 
 instance Semigroup Prose where
   x <> y = Prose $ x.unProse <> y.unProse
@@ -583,7 +600,8 @@ data PToken
   | PTokenDivStart Text
   | PTokenDivEnd
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically PToken
 
 type Style :: Type
 data Style
@@ -596,7 +614,8 @@ data Style
   | Subscript
   | Superscript
   deriving stock (Enum, Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Style
 
 type StyledText :: Type
 data StyledText = StyledText
@@ -604,7 +623,8 @@ data StyledText = StyledText
     style :: StyleMask
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically StyledText
 
 stext :: Text -> [Style] -> StyledText
 stext body styles = StyledText {body = body, style = styleMaskFrom styles}
@@ -621,7 +641,8 @@ data Table = Table
     grid :: Map (Int, Int) Prose --
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Table
 
 type TextAlign :: Type
 data TextAlign
@@ -629,7 +650,8 @@ data TextAlign
   | TextAlignCenter
   | TextAlignRight
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically TextAlign
 
 isTextAlignMarker :: Prose -> Maybe TextAlign
 isTextAlignMarker tableCell = f tableCell.unProse
@@ -669,7 +691,8 @@ instance Show StyleMask where
 type StyleMask :: Type
 newtype StyleMask = StyleMask Word8
   deriving stock (Eq, Generic, Ord)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically StyleMask
 
 styleMaskFrom :: [Style] -> StyleMask
 styleMaskFrom ss = StyleMask $ foldl' f (0 :: Word8) ss
@@ -683,7 +706,8 @@ data Footnote = Footnote
     body :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Footnote
 
 type GlossaryTerm :: Type
 data GlossaryTerm = GlossaryTerm
@@ -691,7 +715,8 @@ data GlossaryTerm = GlossaryTerm
     definition :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically GlossaryTerm
 
 type Citation :: Type
 data Citation = Citation
@@ -702,7 +727,8 @@ data Citation = Citation
     suffix :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Citation
 
 type Cite :: Type
 data Cite = Cite
@@ -712,12 +738,14 @@ data Cite = Cite
     suffix :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Cite
 
 type OID :: Type
 newtype OID = OID UUID
   deriving stock (Eq, Ord, Generic)
-  deriving anyclass (FromJSON, FromJSONKey, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, ToJSONKey)
+  deriving (ToJSON) via Generically OID
 
 instance Show OID where
   show (OID uuid) = Prelude.show uuid
@@ -745,7 +773,8 @@ fromText t = case Data.UUID.fromText t of
 type PseudoEdge :: Type
 newtype PseudoEdge = PseudoEdge (LCI, LinkOid)
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically PseudoEdge
 
 type OrgParser :: Type -> Type
 type OrgParser = StateT OrgParserState (MP.ParsecT Void Text Identity)
@@ -798,7 +827,8 @@ data Object = Object
     externalOids :: [LinkOid] --
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Object
 
 type Archive :: Type
 data Archive = Archive
@@ -813,14 +843,16 @@ data Archive = Archive
     gtoc :: GTOC --
   }
   deriving stock (Eq, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Archive
 
 type GCI :: Type
 newtype GCI = GCI
   { unGCI :: Int
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSONKey)
+  deriving (ToJSON) via Generically GCI
 
 gciToObjCell :: Archive -> GCI -> Maybe (Object, Cell)
 gciToObjCell archive gci
@@ -891,7 +923,8 @@ newtype GTOC = GTOC
   { unGTOC :: Tree GPath
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSONKey)
+  deriving (ToJSON) via Generically GTOC
 
 type ProjectConf :: Type
 data ProjectConf = ProjectConf

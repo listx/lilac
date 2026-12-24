@@ -115,6 +115,7 @@ import Data.Aeson
     ToJSONKey,
     fromJSONKey,
     parseJSON,
+    toEncoding,
     toJSON,
     toJSONKey,
   )
@@ -133,7 +134,7 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Tree (Tree)
 import Data.UUID (UUID, fromText, fromWords64)
-import GHC.Generics (Generic)
+import GHC.Generics (Generic, Generically (Generically))
 import Lilac.Types.Internal (GPath (GPath))
 import Network.URI qualified as N
 import Relude
@@ -328,7 +329,7 @@ import Data.Aeson.Types
     withText,
   )
 import Data.Text qualified as T
-import GHC.Generics (Generic)
+import GHC.Generics (Generic, Generically (Generically))
 import Relude
   ( Eq,
     FilePath,
@@ -408,7 +409,7 @@ values decoded from JSON are not validated.
 type GPath :: Type
 newtype GPath = GPath FilePath
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (ToJSON)
+  deriving (ToJSON) via Generically GPath
   deriving newtype (Hashable)
 #+end_src
 
