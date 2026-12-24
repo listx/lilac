@@ -77,7 +77,7 @@ expandRootBlock archive (tPath, tanglePath, gpath, rootBlock) = do
   where
     withFinalNewline :: Text -> Text
     withFinalNewline text
-      | T.null text || T.isSuffixOf "\n" text = text
+      | T.null text = text --
       | otherwise = text <> "\n"
     maybeAddShebang :: Block -> Text -> Text
     maybeAddShebang block text

@@ -154,7 +154,7 @@ expandRootBlock archive (tPath, tanglePath, gpath, rootBlock) = do
   where
     withFinalNewline :: Text -> Text
     withFinalNewline text
-      | T.null text || T.isSuffixOf "\n" text = text
+      | T.null text = text -- (ref:f:expandRootBlock-empty)
       | otherwise = text <> "\n"
     maybeAddShebang :: Block -> Text -> Text
     maybeAddShebang block text
@@ -185,7 +185,11 @@ scriptPaths archive outDir =
 #+end_src
 
 Every line of the file ends with a newline, including the last one, so a file
-ends with a newline even though the body of a block doesn't.
+ends with a newline even though the body of a block doesn't. If the body itself
+ends with a newline, then the last line of the block is empty, and we add a
+newline for that line too. Otherwise the file would have one line less than the
+block. The exception is a block that expands to nothing
+[[(f:expandRootBlock-empty)]]. It has no lines, so its file is empty.
 
 We don't trim the whitespace at the end of each line here. You may think that we
 should trim the spaces of every line, because a prefix given to an empty line
@@ -790,6 +794,37 @@ checkExpansionOfText
         ]
     )
   ]
+#+end_src
+
+Empty lines at the end of a block stay in the file.
+
+#+name: t:0101-block-expansion-empty-lines-at-end
+#+begin_src haskell
+checkExpansionOfText
+  ( T.unlines
+      [ ":PROPERTIES:",
+        ":ID:       00000000-0000-0000-0000-00000000e015",
+        ":END:",
+        "",
+        "#+header: :tangle one.txt",
+        "#+begin_src text",
+        "a",
+        "",
+        "#+end_src",
+        "",
+        "#+header: :tangle two.txt",
+        "#+begin_src text",
+        "a",
+        "",
+        "",
+        "#+end_src",
+        "",
+        "#+header: :tangle empty.txt",
+        "#+begin_src text",
+        "#+end_src"
+      ]
+  )
+  [("one.txt", "a\n\n"), ("two.txt", "a\n\n\n"), ("empty.txt", "")]
 #+end_src
 
 We only drop a special comma at the start of a line (see
@@ -1609,6 +1644,7 @@ Below are all of the individual test cases.
 <<t:0101-block-expansion-prefix-nonspace>>
 <<t:0101-block-expansion-prefix-nonspace-nested>>
 <<t:0101-block-expansion-trailing-whitespace>>
+<<t:0101-block-expansion-empty-lines-at-end>>
 <<t:0101-block-expansion-special-commas>>
 <<t:0101-block-expansion-prefix-line-label>>
 <<t:0101-block-expansion-prefix-padding>>

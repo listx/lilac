@@ -159,6 +159,32 @@ spec = do
           ":ID:       00000000-0000-0000-0000-00000000e015",
           ":END:",
           "",
+          "#+header: :tangle one.txt",
+          "#+begin_src text",
+          "a",
+          "",
+          "#+end_src",
+          "",
+          "#+header: :tangle two.txt",
+          "#+begin_src text",
+          "a",
+          "",
+          "",
+          "#+end_src",
+          "",
+          "#+header: :tangle empty.txt",
+          "#+begin_src text",
+          "#+end_src"
+        ]
+    )
+    [("one.txt", "a\n\n"), ("two.txt", "a\n\n\n"), ("empty.txt", "")]
+
+  checkExpansionOfText
+    ( T.unlines
+        [ ":PROPERTIES:",
+          ":ID:       00000000-0000-0000-0000-00000000e015",
+          ":END:",
+          "",
           "#+header: :tangle a.txt",
           "#+begin_src text",
           "a <<b>>,* c",
