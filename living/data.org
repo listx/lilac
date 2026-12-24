@@ -7,9 +7,11 @@ Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
 
 * Entities
 
+Audited: 604b303a4042961ef01ef788698d94275c070346
+
 An entity here is a kind of value that Lilac writes to disk, or that one
-piece hands to another. This section covers the main ones. The rest are in
-[[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::module:Lilac.Types][module:Lilac.Types]], along with the types of each subcommand's
+piece hands to another. This section covers the main ones. Most of the others
+are in [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::module:Lilac.Types][module:Lilac.Types]], along with the types of each subcommand's
 options.
 
 #+name: fig:living-data-entities
@@ -43,17 +45,22 @@ text "refers to 0 or more" at Block.s + (0, -0.55in)
     document are a flat list. A cell is known within its document by its index
     in that list, an ~LCI~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::newtype:LCI][newtype:LCI]]).
 
-  - ~Block~: A cell with source code ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Block][data:Block]]). Its body is a
+  - ~Block~: A cell with source code, or with the contents of an example,
+    export, quote, or verse block ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Block][data:Block]]). Its body is a
     list of tokens, some of which are Noweb references to other blocks. Its
     metadata holds its name and its headers, such as ~:tangle~.
 
   - ~Object~: An ~OrgDoc~, plus the table of the names and OIDs in it that a
-    link can resolve to ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Object][data:Object]]). It also lists the OIDs that its
+    link can resolve to ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Object][data:Object]]). The OID of the document
+    itself is not in that table. Only the archive's own table has it. The object
+    also lists the OIDs that its
     links need from other documents. ~lilac compile~ writes it as JSON.
 
   - ~Archive~: All of the objects of a project, by the path of each object
     ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]]). Every cell has an index across the whole archive,
-    a ~GCI~ ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::newtype:GCI][newtype:GCI]]). The ~offsets~ of the archive turn a ~GCI~
+    a ~GCI~ ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::newtype:GCI][newtype:GCI]]). A document isn't a cell, but a link
+    can lead to it, so it has a ~GCI~ too, which is negative
+    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:docOidsToSymbols][f:docOidsToSymbols]]). The ~offsets~ of the archive turn a ~GCI~
     back into an object and an ~LCI~ ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:cumulativeOffsets][f:cumulativeOffsets]]). The
     archive also holds tables that ~lilac archive~ works out once, so that
     weaving doesn't have to: the symbols of all objects, backlinks, the
@@ -65,13 +72,15 @@ text "refers to 0 or more" at Block.s + (0, -0.55in)
     ~lilac weave~ and ~lilac lint~ read it ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readProjectConf][f:readProjectConf]]).
 
 Links name their targets with a ~LinkOid~: an OID, and optionally the name of a
-block or a line label within that document or heading ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]]).
+cell (such as a block, a table, or a figure) or a line label within that document or heading ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]]).
 The paths of objects are ~GPath~ values ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::newtype:GPath][newtype:GPath]]), because
 ~OsPath~ has no ~ToJSONKey~ instance, and the archive uses these paths as keys.
 Only [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::f:encodeGPath][f:encodeGPath]] checks that a ~GPath~ is a valid path. A ~GPath~ decoded
 from JSON is not checked.
 
 * Where state lives
+
+Audited: 604b303a4042961ef01ef788698d94275c070346
 
 Lilac keeps no state between runs other than its files on disk. Each
 subcommand reads its inputs, and writes its outputs, and nothing else. The
@@ -95,16 +104,19 @@ Mem: box "Memory only" bold "lilac serve's clients and watchers," "the state of 
 
 These files are the project. An author commits them.
 
-  - Org documents: The source of truth. Everything else that Lilac writes
-    comes from them.
+  - Org documents: The source of truth. The objects, the archive, and the
+    tangled files come from nothing else. The pages also depend on the other
+    files below, and the CSS and JavaScript of the site come from the ~lilac~
+    binary.
 
   - Tangled files: Lilac writes them, but the project commits them, and
     ~lilac lint~ checks that Git tracks each of them ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]]).
     Lilac never writes to Git. ~lilac lint~ only asks ~git ls-files~ what Git
     tracks ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitLsFiles][f:gitLsFiles]]).
 
-  - ~Lilac.toml~: The project configuration. ~lilac init~ writes a starter one.
-    In Lilac's own repository, it is tangled from [[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::toml:RawProjectConfig][index.org]].
+  - ~Lilac.toml~: The project configuration. ~lilac init~ writes a starter one,
+    and also an ~index.org~ that tangles it ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:index.org][text:index.org]]). In
+    Lilac's own repository, it is tangled from [[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::toml:RawProjectConfig][index.org]] too.
 
   - Bibliographies, CSL styles, and images: Files that the documents point
     to. ~lilac weave~ reads them ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:ExternalFiles][data:ExternalFiles]]), and copies the
@@ -132,12 +144,19 @@ Anyone can make them again from the shared files.
   - The woven site: Under the ~--out-dir~ of ~lilac weave~: one HTML page for
     each document, ~css/default.css~ and ~js/lilac.js~ if they were asked for,
     and the images of figures. ~lilac weave~ never removes a page, so the page
-    of a removed document stays.
+    of a removed document stays. If you put a ~favicon.png~ there yourself, the
+    pages link to it ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacWeave-hasFavicon)][(f:lilacWeave-hasFavicon)]]).
+
+  - Vendored assets (~vendor/~): MathJax and the fonts, which the two scripts of
+    ~lilac init --only-local-imports~ download ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:vendor-mathjax][text:vendor-mathjax]],
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:vendor-source-fonts][text:vendor-source-fonts]]). The ~Makefile~ copies them into the
+    site.
 
   - Temporary files (~.lilac-<pid>-<n>.tmp~): Each output file starts as one
     of these, in the directory where it belongs ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:prepareWrite][f:prepareWrite]]). They
-    are gone when a subcommand ends, even if it fails. Only a run that is
-    killed on the spot, or a crash of the machine, leaves them behind. The
+    are gone when a subcommand ends, even if it fails or you stop it with
+    Ctrl-C. A run that is stopped by another signal, such as the one that ~kill~
+    sends, leaves them behind, and so does a crash of the machine. The
     ~.gitignore~ of ~lilac init~ covers them, so ~git status~ doesn't show them.
 
   - Lilac's own build: The ~Makefile~ of this repository also keeps sentinel
@@ -160,9 +179,15 @@ Anyone can make them again from the shared files.
 
   - The browser: The frontend keeps the state of each page in ClojureScript
     atoms, such as which blocks are collapsed ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::f:state][f:state]]). It saves
-    nothing. A reload starts from the HTML again.
+    none of it, so a reload starts from the HTML again. If you click a link to a
+    place on the same page, it adds the anchor to the URL
+    ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::(history)][(history)]]). Under ~lilac serve~, a script of the
+    server also keeps the scroll positions of the page while it reloads, in the
+    browser's session storage ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::(sessionStorage)][(sessionStorage)]]).
 
 * Lifecycle of a document's output
+
+Audited: 604b303a4042961ef01ef788698d94275c070346
 
 A document's output moves through the files below, one subcommand at a time.
 Each box says where that file lives. ~make~ decides which steps to run from the
