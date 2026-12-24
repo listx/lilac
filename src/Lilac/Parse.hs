@@ -9,6 +9,7 @@ module Lilac.Parse
     genHeadingOidStack,
     isLineLabel,
     isNumericText,
+    leavesDirectory,
     maskToStyles,
     normaliseTanglePath,
     normalizeInput,
@@ -2200,7 +2201,7 @@ blockMetaEntryParser = do
   when (key == "tangle" && (elem value ["", "."] || namesDirectory (T.unpack rawValue))) $ do
     MP.setOffset o --
     fail $ "tangle path " <> show rawValue <> " does not name a file"
-  when (key == "tangle" && leavesOutDir (T.unpack value)) $ do
+  when (key == "tangle" && leavesDirectory (T.unpack value)) $ do
     MP.setOffset o --
     fail
       $ "tangle path "
@@ -2217,7 +2218,6 @@ blockMetaEntryParser = do
         <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] --
     isSpaceOrTab c = c == ' ' || c == '\t'
-    leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
     namesDirectory path =
       hasTrailingPathSeparator path || elem (takeFileName path) [".", ".."]
 
@@ -2316,6 +2316,9 @@ normaliseTanglePath =
     collapse (dir : dirs) ".."
       | dir /= "..", not (isAbsolute dir) = dirs --
     collapse dirs part = part : dirs
+
+leavesDirectory :: FilePath -> Bool
+leavesDirectory path = isAbsolute path || elem ".." (splitDirectories path)
 
 orgmodeTanglePathError :: Text -> Maybe String
 orgmodeTanglePathError path

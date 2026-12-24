@@ -228,7 +228,6 @@ import Relude
     stderr,
     stdin,
     stdout,
-    take,
     takeMVar,
     toList,
     toStrict,
@@ -258,7 +257,7 @@ import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
-import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
+import System.FilePath (joinPath, normalise, splitDirectories)
 import System.IO (hSetEncoding, mkTextEncoding, utf8)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
@@ -1117,7 +1116,7 @@ would make ~lilac weave~ write the page outside of ~--out-dir~. With an absolute
 path, the page would end up right next to the Org file. ~lilac weave~ would also
 link to it with a path on the filesystem.
 So [[f:readObjectPath]] only takes paths that stay inside the current directory
-[[(f:readObjectPath-check)]]. To archive the objects of a project from elsewhere,
+[[(f:readObjectPath-check)]], with [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:leavesDirectory][f:leavesDirectory]]. To archive the objects of a project from elsewhere,
 run ~lilac archive~ in the directory of the project, for example with ~make -C~.
 
 #+name: f:readObjectPath
@@ -1126,7 +1125,7 @@ readObjectPath :: ReadM GPath
 readObjectPath = do
   gPath <- readGPath
   let fp = decodeGPath gPath
-  when (isAbsolute fp || elem ".." (splitDirectories fp)) -- (ref:f:readObjectPath-check)
+  when (LP.leavesDirectory fp) -- (ref:f:readObjectPath-check)
     . readerError
     $ "the path of an object must stay inside the current directory, not "
     <> show fp
@@ -2092,7 +2091,7 @@ figureImageCopies outDir archive =
   where
     copyOf :: (GPath, (FilePath, FilePath)) -> IO (Maybe (OsPath, OsPath))
     copyOf (objPath, (source, sitePath))
-      | isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."] = do
+      | LP.leavesDirectory sitePath = do
           T.hPutStrLn stderr -- (ref:f:figureImageCopies-outside)
             . T.pack
             $ "warning: "

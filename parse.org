@@ -752,6 +752,7 @@ module Lilac.Parse
     genHeadingOidStack,
     isLineLabel,
     isNumericText,
+    leavesDirectory,
     maskToStyles,
     normaliseTanglePath,
     normalizeInput,
@@ -1187,6 +1188,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:failIfBlockInsideListItem>>
 <<f:assertUniqueTanglePath>>
 <<f:normaliseTanglePath>>
+<<f:leavesDirectory>>
 <<f:orgmodeTanglePathError>>
 <<f:blockParser>>
 <<f:firstParentOid>>
@@ -12795,7 +12797,7 @@ blockMetaEntryParser = do
   when (key == "tangle" && (elem value ["", "."] || namesDirectory (T.unpack rawValue))) $ do
     MP.setOffset o -- (ref:blockMetaEntryParser-no-file)
     fail $ "tangle path " <> show rawValue <> " does not name a file"
-  when (key == "tangle" && leavesOutDir (T.unpack value)) $ do
+  when (key == "tangle" && leavesDirectory (T.unpack value)) $ do
     MP.setOffset o -- (ref:blockMetaEntryParser-leavesOutDir)
     fail
       $ "tangle path "
@@ -12812,7 +12814,6 @@ blockMetaEntryParser = do
         <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] -- (ref:blockMetaEntryParser-isKeywordLetter)
     isSpaceOrTab c = c == ' ' || c == '\t'
-    leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
     namesDirectory path =
       hasTrailingPathSeparator path || elem (takeFileName path) [".", ".."]
 #+end_src
@@ -13049,7 +13050,8 @@ normalization), and fails if it names a directory in this way. See
 A tangle path must also stay inside the directory that ~lilac tangle~ writes to,
 which is its ~--out-dir~. So [[f:blockMetaEntryParser]] fails for a path that is
 absolute, or that still has a ~..~ in it after normalization
-[[(blockMetaEntryParser-leavesOutDir)]]. Such a ~..~ can only be at its start.
+[[(blockMetaEntryParser-leavesOutDir)]], which [[f:leavesDirectory]] finds out. Such a
+~..~ can only be at its start.
 ~lilac tangle~ joins the tangle path onto ~--out-dir~ as it is, so ~../x~ would be
 written next to that directory, and an absolute path could go anywhere at all.
 If we allowed this, tangling someone else's archive could write any file that
@@ -13058,6 +13060,18 @@ that Git tracks in ~--out-dir~. If a document in a subdirectory tangles files
 into the rest of the repository, tangle it with ~--out-dir~ set to the top of
 the repository instead. See
 [[ti:0007-blocks-tangle-path-parent]] and [[ti:0007-blocks-tangle-path-absolute]].
+
+#+name: f:leavesDirectory
+#+begin_src haskell
+leavesDirectory :: FilePath -> Bool
+leavesDirectory path = isAbsolute path || elem ".." (splitDirectories path)
+#+end_src
+
+[[f:leavesDirectory]] has a name of its own because the paths of objects and of
+images decide where Lilac writes too, so [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]] and
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]] need the same check. It only looks at the text of the path.
+So it also says yes for ~a/../b~, which doesn't leave the directory, unless the
+path was normalized first.
 
 #+name: ti:0007-blocks-tangle-path-parent
 #+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-parent

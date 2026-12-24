@@ -208,7 +208,6 @@ import Relude
     stderr,
     stdin,
     stdout,
-    take,
     takeMVar,
     toList,
     toStrict,
@@ -238,7 +237,7 @@ import System.Console.ANSI qualified as C
 import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
-import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
+import System.FilePath (joinPath, normalise, splitDirectories)
 import System.IO (hSetEncoding, mkTextEncoding, utf8)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
@@ -273,7 +272,7 @@ readObjectPath :: ReadM GPath
 readObjectPath = do
   gPath <- readGPath
   let fp = decodeGPath gPath
-  when (isAbsolute fp || elem ".." (splitDirectories fp)) --
+  when (LP.leavesDirectory fp) --
     . readerError
     $ "the path of an object must stay inside the current directory, not "
     <> show fp
@@ -958,7 +957,7 @@ figureImageCopies outDir archive =
   where
     copyOf :: (GPath, (FilePath, FilePath)) -> IO (Maybe (OsPath, OsPath))
     copyOf (objPath, (source, sitePath))
-      | isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."] = do
+      | LP.leavesDirectory sitePath = do
           T.hPutStrLn stderr --
             . T.pack
             $ "warning: "
