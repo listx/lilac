@@ -2999,7 +2999,10 @@ labels. For internal line labels (line labels that are in blocks in the
 current document), we just use the line label number
 [[(f:weaveLinkDisplayName-internal-line-label)]]. But for links to line labels in
 external blocks, we also weave the name of that external block
-[[(f:weaveLinkDisplayName-name-of-block)]].
+[[(f:weaveLinkDisplayName-name-of-block)]]. To tell the two apart, we compare the
+paths of the documents [[(f:weaveLinkDisplayName-other-document)]], and not the
+objects themselves. Two equal objects only turn out to be equal once we have
+compared every cell in them, and most links to line labels stay in one document.
 
 A link to a document or a heading without a description, such as
 ~[[id:UUID]]~, gets ~id:UUID~ as its name from the parser (see
@@ -3033,15 +3036,11 @@ weaveLinkDisplayName link = do
                   lineLabel.name
                   obj.orgDoc.lineLabels ->
                 if
-                  | Just originObj <-
-                      lookup
-                        weaveConf.originObjectPath
-                        weaveConf.archive.objects,
-                    originObj /= obj,
-                    Just (offset, _) <-
+                  | Just (offset, objPath) <-
                       IntMap.lookupLE
                         gci.unGCI
                         weaveConf.archive.offsets,
+                    objPath /= weaveConf.originObjectPath, -- (ref:f:weaveLinkDisplayName-other-document)
                     Just prose <- gciToName weaveConf.archive offset gci ->
                       (extractStyledText prose) -- (ref:f:weaveLinkDisplayName-name-of-block)
                         <> [stext " → " [], stext (T.show num) [Bold]]
