@@ -5350,12 +5350,12 @@ compressedTextParser disallowedChars ending = do
       pure $ T.concat ws
       where
         normalChars :: OrgParser Text
-        normalChars = do
-          cs <- MP.some $ normalChar
-          pure $ T.pack cs
+        normalChars =
+          MP.takeWhile1P Nothing (\c -> isNormalChar c && notElem c (take 1 ending)) -- (ref:f:compressedTextParser-run)
+            <|> (T.singleton <$> normalChar)
         normalChar :: OrgParser Char
         normalChar = do
-          _ <- MP.notFollowedBy . string $ T.pack ending
+          _ <- MP.notFollowedBy . string $ T.pack ending -- (ref:f:compressedTextParser-ending)
           MP.satisfy isNormalChar
         isNormalChar c =
           notElem c disallowedChars
@@ -5377,6 +5377,11 @@ because the link target contents will be hidden), we take the approach of being
 a bit lenient here. We still disallow newlines inside the link target inside
 blocks, which is why ~insideBlock~ is still a parameter for
 ~proseSpaceConsumer'~. See [[ti:0006-links-oids-lenient-whitespace]].
+
+We have to stop before the ~ending~ [[(f:compressedTextParser-ending)]], such as the
+~]]~ after a link target. Only a character that the ~ending~ starts with can be the
+start of it, so we take all of the characters before the next such character at
+once [[(f:compressedTextParser-run)]].
 
 *** Link display names
 :PROPERTIES:

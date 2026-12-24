@@ -2762,12 +2762,12 @@ compressedTextParser disallowedChars ending = do
       pure $ T.concat ws
       where
         normalChars :: OrgParser Text
-        normalChars = do
-          cs <- MP.some $ normalChar
-          pure $ T.pack cs
+        normalChars =
+          MP.takeWhile1P Nothing (\c -> isNormalChar c && notElem c (take 1 ending)) --
+            <|> (T.singleton <$> normalChar)
         normalChar :: OrgParser Char
         normalChar = do
-          _ <- MP.notFollowedBy . string $ T.pack ending
+          _ <- MP.notFollowedBy . string $ T.pack ending --
           MP.satisfy isNormalChar
         isNormalChar c =
           notElem c disallowedChars
