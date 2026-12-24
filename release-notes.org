@@ -5,6 +5,89 @@
 
 * Versions
 
+** v0.6.0.0
+
+Changes:
+
+  - Make ~lilac compile~ fail for two files that have the same object, such as
+    ~a.org~ and ~a.txt~. It wrote one object over the other, so one of the
+    documents went missing. Rename one of the files. 9cd032ef (compile: refuse
+    two files that have the same object, 2026-12-24)
+
+  - Make ~lilac tangle~ fail for two tangle paths that lead to the same file
+    through a symbolic link, such as ~real/f~ and ~alias/f~ where ~alias~ links
+    to ~real~. The file of one block overwrote that of the other. Remove one of
+    the blocks, or change its path. 2cf97bf6 (tangle: refuse two paths that lead
+    to the same file, 2026-12-24)
+
+  - Fail to compile a document with a NUL character in it. In a source block, it
+    moved the links of the Noweb references to the wrong places on the woven
+    page. 80092960 (parse: refuse a document with a NUL character in it,
+    2026-12-24)
+
+Improvements:
+
+  - Compile prose about twice as fast. For our largest document, ~parse.org~,
+    ~lilac compile~ went from 1.50 to 0.85 seconds. 062389c6 (parse: read plain
+    words without trying every other parser, 2026-12-24)
+
+  - Make the time to weave a table grow linearly with its rows. For a table with
+    1000 rows, ~lilac weave~ went from 3.54 to 0.06 seconds. fabb1f74 (weave:
+    make the time for a table grow linearly, 2026-12-24)
+
+  - Use UTF-8 whatever the locale is. In the ~C~ locale, which is common in
+    containers and cron jobs, Lilac refused file names outside of ASCII on the
+    command line, and died when it had to print one. f9cf5483 (cli: use UTF-8
+    whatever the locale is, 2026-12-24)
+
+  - Explain that a CSL style is a dependent style, which only names another
+    style to use, and say which one that is. ~lilac weave~ said that the root
+    element was missing. 566220da (compile: explain that dependent CSL styles
+    don't work, 2026-12-24)
+
+Fixes:
+
+  - Rebuild the archive when an Org file is deleted. ~make~ kept the deleted
+    document in the archive, and wove its page again. If your project has a
+    ~Makefile~ from an earlier ~lilac init~, copy the ~obj_list~ lines and the
+    rule for the archive from a new one. af203603 (build: rebuild the archive
+    when an Org file is deleted, 2026-12-24)
+
+  - Close the lists at the end of a definition in a glossary from
+    ~#+print_glossary:~. Every term after such a list ended up inside of it.
+    83321c38 (weave: close lists that end a collected glossary definition,
+    2026-12-24)
+
+  - Leave clicks with a modifier key to the browser. Ctrl-click on a link to the
+    same page opens it in a new tab, and Shift-click in a new window. 5b74dead
+    (fe: leave clicks with a modifier key to the browser, 2026-12-24)
+
+  - Make ~lilac serve~ print a URL that works for an IPv6 address, such as
+    ~http://[::1]:8080~, and never redirect to another host. 9377c81d (serve:
+    put brackets around an IPv6 address, 2026-12-24) c7c23a4e (serve: don't
+    redirect to another host, 2026-12-24)
+
+  - Try again after a failed download of the site's fonts. ~make weave~ took the
+    incomplete fonts for finished ones, and wove a site without them. This is in
+    ~vendor-source-fonts.sh~, which ~lilac init~ writes, so existing projects
+    have to copy it. a1a09648 (build: don't take a failed font download for a
+    finished one, 2026-12-24)
+
+Development:
+
+  - Delete the SVG of a diagram if ~pikchr~ fails, so that a second ~make weave~
+    doesn't publish an error message as an image. f658420a (build: don't keep
+    the output of a failed Pikchr run, 2026-12-24)
+
+  - Keep ~tangle-loop.sh~ running when an Org file is added, renamed, or
+    deleted. cd5a4d67 (tangle-loop.sh: survive changes to the list of Org files,
+    2026-12-24)
+
+  - Give the workflow that builds the site a token that can only read, apart
+    from the job that pushes to ~gh-pages~, and name all actions by commit.
+    6c0797dc (GHA: run all but the push to gh-pages with a read-only token,
+    2026-12-24)
+
 ** v0.5.0.0
 
 Changes:
