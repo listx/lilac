@@ -2020,7 +2020,9 @@ lilacWeave globalOpts weaveOpts = do
         M.fromList
           <$> mapConcurrently
             ( \(objPath, obj) ->
-                (objPath,) <$> LW.prepareCitations projectConf objPath obj externalFiles
+                fmap (objPath,)
+                  . evaluate -- (ref:f:lilacWeave-evaluate-citations)
+                  =<< LW.prepareCitations projectConf objPath obj externalFiles
             )
             (M.toList archive.objects)
       pages <-
@@ -2132,11 +2134,14 @@ bibliographies, and checks the ~file:~ links and citations of the archive
 glossary terms from other pages, along with their citations (see
 [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveCollectedGlossaryTerm][f:weaveCollectedGlossaryTerm]]). After that, the pages are independent of each
 other, so [[f:lilacWeave]] weaves them all at once in separate threads
-[[(f:lilacWeave-mapConcurrently)]]. [[f:weavePage]] has to evaluate the HTML of its
-page itself [[(f:weavePage-evaluate)]]. Otherwise, because Haskell is lazy, its
-thread would only hand back an unevaluated expression for it. The real work
-would then happen later, one page after another in the main thread, when we
-look for duplicate IDs. Note that the HTML is a strict ~Text~, so evaluating it
+[[(f:lilacWeave-mapConcurrently)]].
+
+In both cases, each thread has to evaluate its result itself. For Citeproc, we do
+that at [[(f:lilacWeave-evaluate-citations)]], and [[f:weavePage]] does it for the HTML
+of its page [[(f:weavePage-evaluate)]]. Otherwise, because Haskell is lazy, the
+thread would only hand back an unevaluated expression. The real work would then
+happen later, one page after another in the main thread, when we put the results
+into a map or look for duplicate IDs. Note that the HTML is a strict ~Text~, so evaluating it
 evaluates all of it. [[f:weavePage]] also prints the warnings about the citations
 of its page, which may come out in any order because of the threads.
 

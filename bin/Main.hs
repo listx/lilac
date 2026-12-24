@@ -920,7 +920,9 @@ lilacWeave globalOpts weaveOpts = do
         M.fromList
           <$> mapConcurrently
             ( \(objPath, obj) ->
-                (objPath,) <$> LW.prepareCitations projectConf objPath obj externalFiles
+                fmap (objPath,)
+                  . evaluate --
+                  =<< LW.prepareCitations projectConf objPath obj externalFiles
             )
             (M.toList archive.objects)
       pages <-
