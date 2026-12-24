@@ -3414,7 +3414,8 @@ place them here because they deal with IO.
 #+header: :tangle src/Lilac/Util.hs
 #+begin_src haskell
 module Lilac.Util
-  ( readFrom,
+  ( evaluateInParallel,
+    readFrom,
     readFileOrDie,
     readBytesOrDie,
     changedFiles,
@@ -3425,6 +3426,7 @@ where
 import Control.Exception (IOException, catch, onException, try)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import GHC.Conc (par, pseq)
 import Relude
   ( Bool (True),
     ByteString,
@@ -3438,6 +3440,7 @@ import Relude
     either,
     filterM,
     fmap,
+    foldr,
     fromMaybe,
     mapM,
     mapM_,
@@ -3469,6 +3472,7 @@ import System.OsPath qualified as P
 import System.Posix.Files (getFileStatus, isDirectory, isRegularFile)
 import System.Posix.Process (getProcessID)
 
+<<f:evaluateInParallel>>
 <<f:readFrom>>
 <<f:readFileOrDie>>
 <<f:readBytesOrDie>>
@@ -3516,6 +3520,20 @@ readFileOrDie path = do
       die $ "could not read " <> show path <> ": it is not valid UTF-8 (" <> show err <> ")"
     Right text -> pure . fromMaybe text $ T.stripPrefix "\xFEFF" text -- (ref:f:readFileOrDie-bom)
 #+end_src
+
+#+name: f:evaluateInParallel
+#+begin_src haskell
+evaluateInParallel :: [a] -> [a]
+evaluateInParallel xs = foldr par () xs `pseq` xs
+#+end_src
+
+[[f:evaluateInParallel]] gives back the same list. But first it calls ~par~ on every
+item, which makes a /spark/ of it. A spark is a hint to the runtime that somebody
+will need this value soon, and that an idle core may evaluate it now. If no core
+is idle, nothing is lost, because we then evaluate the item ourselves when we get
+to it. Like ~evaluate~, a spark only evaluates the outermost part of a value. We use
+sparks for pure functions, where the threads of ~mapConcurrently~ would force us
+into ~IO~.
 
 [[f:readBytesOrDie]] does the same for a file that isn't text, such as the image of
 a figure (see [[f:readFigureImages]]).

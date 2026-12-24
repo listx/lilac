@@ -1,5 +1,6 @@
 module Lilac.Util
-  ( readFrom,
+  ( evaluateInParallel,
+    readFrom,
     readFileOrDie,
     readBytesOrDie,
     changedFiles,
@@ -10,6 +11,7 @@ where
 import Control.Exception (IOException, catch, onException, try)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import GHC.Conc (par, pseq)
 import Relude
   ( Bool (True),
     ByteString,
@@ -23,6 +25,7 @@ import Relude
     either,
     filterM,
     fmap,
+    foldr,
     fromMaybe,
     mapM,
     mapM_,
@@ -53,6 +56,9 @@ import System.OsPath (OsPath, (</>))
 import System.OsPath qualified as P
 import System.Posix.Files (getFileStatus, isDirectory, isRegularFile)
 import System.Posix.Process (getProcessID)
+
+evaluateInParallel :: [a] -> [a]
+evaluateInParallel xs = foldr par () xs `pseq` xs
 
 readFrom :: FilePath -> FilePath -> IO Text
 readFrom prefix path = do

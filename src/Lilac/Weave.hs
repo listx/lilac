@@ -207,6 +207,7 @@ import Lilac.Types
     stripStyles,
     withoutFootnoteLinks,
   )
+import Lilac.Util qualified as LU
 import Lucid
   ( Attributes,
     HtmlT,
@@ -2434,9 +2435,12 @@ weaveFooter = do
 
 weaveMain :: Map Text Text -> [(LCI, Cell)] -> HtmlWeaver ()
 weaveMain docMeta lciCellPairs = do
+  weaveConf <- ask
   main_ [] $ do
     weaveDocMeta docMeta
-    forM_ lciCellPairs weaveCell
+    forM_
+      (LU.evaluateInParallel $ map (renderAsText weaveConf . weaveCell) lciCellPairs) --
+      toHtmlRaw
     let isHeading = \case
           CHeading {} -> True
           _ -> False

@@ -256,6 +256,7 @@ import Lilac.Types
     stripStyles,
     withoutFootnoteLinks,
   )
+import Lilac.Util qualified as LU
 import Lucid
   ( Attributes,
     HtmlT,
@@ -1324,9 +1325,12 @@ then calls [[f:weaveCell]] to weave all of the cells.
 #+begin_src haskell
 weaveMain :: Map Text Text -> [(LCI, Cell)] -> HtmlWeaver ()
 weaveMain docMeta lciCellPairs = do
+  weaveConf <- ask
   main_ [] $ do
     weaveDocMeta docMeta
-    forM_ lciCellPairs weaveCell
+    forM_
+      (LU.evaluateInParallel $ map (renderAsText weaveConf . weaveCell) lciCellPairs) -- (ref:f:weaveMain-parallel)
+      toHtmlRaw
     let isHeading = \case
           CHeading {} -> True
           _ -> False
@@ -1337,6 +1341,16 @@ weaveMain docMeta lciCellPairs = do
 
 The closing ~</div>~ tag is for closing up any heading container ~<div>~ elements
 that are created in [[(f:weaveHeading-heading-container)]].
+
+The cells don't depend on each other's HTML, so we weave them on all cores
+[[(f:weaveMain-parallel)]]. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] already weaves each page in a thread of its
+own, but that isn't enough, because the pages differ a lot in size. The largest
+one would still be busy long after all of the others are done. Most of that time
+goes into the syntax highlighting of blocks (see [[f:colorizeText]]).
+
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:evaluateInParallel][f:evaluateInParallel]] only evaluates the outermost part of each item. This is why
+[[f:weaveMain]] renders each cell to a strict ~Text~ first. Evaluating the outermost
+part of a strict ~Text~ evaluates all of it.
 
 Weaving cells just means delegating to each of the weavers that know how to
 handle each cell type. That's what [[f:weaveCell]] does.
