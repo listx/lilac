@@ -182,6 +182,52 @@ spec = do
   checkExpansionOfText
     ( T.unlines
         [ ":PROPERTIES:",
+          ":ID:       00000000-0000-0000-0000-00000000e016",
+          ":END:",
+          "",
+          "#+header: :tangle a.txt",
+          "#+begin_src text",
+          "    <<c>><<d>>",
+          "    <<c>>",
+          "    <<nested>>e",
+          "    <<c>>",
+          "#+end_src",
+          "",
+          "#+name: c",
+          "#+begin_src text",
+          "c",
+          "",
+          "#+end_src",
+          "",
+          "#+name: nested",
+          "#+begin_src text",
+          "<<c>>",
+          "#+end_src",
+          "",
+          "#+name: d",
+          "#+begin_src text",
+          "d",
+          "#+end_src"
+        ]
+    )
+    [ ( "a.txt",
+        T.unlines
+          [ "    c",
+            "    d",
+            "", --
+            "    c",
+            "",
+            "    c",
+            "    e",
+            "    c",
+            ""
+          ]
+      )
+    ]
+
+  checkExpansionOfText
+    ( T.unlines
+        [ ":PROPERTIES:",
           ":ID:       00000000-0000-0000-0000-00000000e015",
           ":END:",
           "",
