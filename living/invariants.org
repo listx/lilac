@@ -3,7 +3,7 @@
 :END:
 #+title: Invariants and Sharp Edges
 
-Freshness: 2c859f6d1ec5eae5d75246546b685a7a39de4106 (2026-12-23)
+Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
 
 * Invariants
 
@@ -154,6 +154,10 @@ character, such as Make with its tabs, or Python with its indentation.
     the file of the other ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]]). ~lilac
     archive~ fails for them, checked by
     [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0007-blocks-duplicate-tangle-paths-across-objs][t:0007-blocks-duplicate-tangle-paths-across-objs]].
+    It only compares the paths as they are written, so ~lilac tangle~ also fails
+    for two paths that lead to the same file through a symbolic link
+    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacTangle-shared)][(f:lilacTangle-shared)]]). The test "fails for two tangle paths that lead
+    to the same file" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this.
 
 ** An archive depends only on its objects
 
@@ -241,6 +245,18 @@ can hold anything.
     Our ~Makefile~ touches both ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::(touch obj_files)]],
     [[id:fd28007a-3f93-4393-979b-30b0d18416ff::(make:Build archive-touch)][(make:Build archive-touch)]]), and so does the one from ~lilac init~
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:index.org-after-Lilac.toml][text:index.org-after-Lilac.toml]]).
+
+  - ~make~ doesn't see that a document is gone: A deleted document makes nothing
+    newer than the archive, so it would stay in the archive. Our ~Makefile~ makes
+    the archive depend on a file that lists the objects, and changes that file
+    when the list does ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:List of objects][make:List of objects]]). The one from ~lilac
+    init~ does the same.
+
+  - The encoding comes first: [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:useUtf8][f:useUtf8]] has to run before anything else
+    in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilac-main][f:lilac-main]], because the encoding also decides how we read the
+    command-line arguments. Without it, Lilac fails for a file name such as
+    ~café.org~ in the ~C~ locale. The test "works with any locale" in
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-weave][t:cli-weave]] checks this.
 
   - A crash can still leave a mix of old and new files: We write all outputs
     under temporary names, and then rename them one after another
