@@ -3,7 +3,7 @@
 :END:
 #+title: Invariants and Sharp Edges
 
-Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
 
 * Invariants
 
@@ -52,16 +52,23 @@ stale output for an up-to-date one.
     checks this.
 
   - ~lilac init~ writes nothing if any of its files is already there
-    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]]). The test "refuses to overwrite an existing project"
-    in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-init][t:cli-init]] checks this. The one exception to
-    the promise is the build that it runs afterwards. If that fails, the new
-    files stay, because they are what the author has to fix
+    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]]). This includes the files that its build makes, such as
+    ~.objects~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacInit-generatedPaths)][(f:lilacInit-generatedPaths)]]). The tests "refuses to
+    overwrite an existing project", "...a site that is already there", and "...a
+    .objects file that is already there" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-init][t:cli-init]] check
+    this. The one exception to the promise is the build that it runs afterwards.
+    If that fails, the new files stay, because they are what the author has to fix
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]]).
 
   - If a write fails, such as on a full disk, no file changes
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]]). The tests "writes no file when it can't
     write one of them" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]], and "writes no object..." in
     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-compile][t:cli-compile]], check this.
+
+  - If all of the writes went well, but we can't replace one of the old files,
+    we put back the ones that we already replaced
+    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:undoReplacements][f:undoReplacements]]). The test "puts the files that it replaced
+    back when it can't replace one of them" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this.
 
 ** Lilac only rewrites a file whose contents changed
 :PROPERTIES:
@@ -76,7 +83,9 @@ would write with what is on disk.
   - ~lilac tangle~ skips a file whose contents are the same ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]]).
     The test "leaves a file alone when its contents are the same" in
     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this. Making a script executable changes its
-    mode, but not its modification time ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeExecutable][f:makeExecutable]]).
+    mode, but not its modification time ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeExecutable][f:makeExecutable]]). The test
+    "makes a file with a shebang executable" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks
+    this.
 
   - ~lilac weave~ skips a page whose HTML is the same ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]]).
     The test "leaves a page alone when its HTML is the same" in
@@ -144,7 +153,11 @@ link. ~file:~ links are not part of this promise, because ~lilac weave~ checks t
 
   - Every Noweb reference names a source block, not another kind of cell, such
     as a table ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findNowebLinksToNonBlocks][f:findNowebLinksToNonBlocks]]), checked by
-    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0405-noweb-links-to-non-blocks][t:0405-noweb-links-to-non-blocks]].
+    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0405-noweb-links-to-non-blocks][t:0405-noweb-links-to-non-blocks]]. It can't name a line label either
+    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::(f:findNowebLinksToNonBlocks-line-label)][(f:findNowebLinksToNonBlocks-line-label)]]), checked by
+    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0405-noweb-links-to-line-labels][t:0405-noweb-links-to-line-labels]]. The symbols lead from a line
+    label to its whole block, so a block that refers to its own label would
+    expand forever, and [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findCycles][f:findCycles]] wouldn't see it.
 
   - No link leads to an ~index~ block that isn't woven
     ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findLinksToHiddenIndexBlocks][f:findLinksToHiddenIndexBlocks]]), checked by
@@ -171,6 +184,12 @@ character, such as Make with its tabs, or Python with its indentation.
     or a removed line label leaves at the end of a line
     ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:trimTrailingWhitespace][f:trimTrailingWhitespace]]). The test
     [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::t:0101-block-expansion-trailing-whitespace][t:0101-block-expansion-trailing-whitespace]] checks this.
+
+  - Empty lines at the end of a root block stay in its file
+    ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlock][f:expandRootBlock]]). The test
+    [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::t:0101-block-expansion-empty-lines-at-end][t:0101-block-expansion-empty-lines-at-end]] checks this. A block
+    that holds nothing but one empty line counts as an empty block
+    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:zeroBTokensParser][f:zeroBTokensParser]]), so its file is empty.
 
   - A blank line goes between two Noweb references on lines of their own, but
     not between references inside a line ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandBlock][f:expandBlock]]). The tests
@@ -223,6 +242,10 @@ such syntax, or weaves it as plain text, where the author can see it. The
     keyword that it has no use for, and leaves it out of the page. The test
     [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-export-formats][t:0002-meta-export-formats]] checks this.
 
+  - It fails for ~#+attr_html:~, because an attribute such as ~:alt~ can hold text
+    for the reader ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:failIfUnsupportedKeyword-attr-html)][(f:failIfUnsupportedKeyword-attr-html)]]). The test
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-attr-html][t:0002-meta-attr-html]] checks this.
+
 Comments are not part of this promise, because leaving them out is what they are
 for. Neither are keywords that only hold settings, such as ~#+startup:~.
 
@@ -253,7 +276,9 @@ nothing would say so.
     a fixed ~id~ without a tag. The weaver also weaves copies of
     elements, such as those in the table of contents, without IDs
     ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:withoutHtmlIds][f:withoutHtmlIds]]). Every weave test checks the page that it
-    weaves with [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveExpect][f:weaveExpect]]).
+    weaves with [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveExpect][f:weaveExpect]]). A
+    test that doesn't use ~weaveExpect~ has to call
+    [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:hasUniqueHtmlIds][f:hasUniqueHtmlIds]] itself.
 
 ** ~lilac serve~ shows the directory only to this machine
 :PROPERTIES:
@@ -336,6 +361,9 @@ Audited: 604b303a4042961ef01ef788698d94275c070346
     under temporary names, and then rename them one after another
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:writeFilesRobustly-finish)][(f:writeFilesRobustly-finish)]]). No filesystem call renames several
     files at once, so a crash between two renames leaves only some of them new.
+    If a rename fails, we normally put the old files back. But we keep them as
+    hard links ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:prepareWrite-createLink)][(f:prepareWrite-createLink)]]), so on a filesystem without
+    those, the files that we already replaced stay new.
 
   - Objects outlive their documents: The object of a renamed or removed
     document stays on disk, and one from an older version of Lilac can fail to
