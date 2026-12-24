@@ -84,8 +84,8 @@ import Lilac.Types
         CRichBlock,
         CTable
       ),
-    Citation (cites),
-    Cite (id),
+    Citation (cites, prefix, suffix),
+    Cite (id, prefix, suffix),
     Command (PrintBibliography),
     Figure (caption, link, meta, parentOid),
     Footnote (body, name),
@@ -238,6 +238,7 @@ import System.OsPath qualified as P
 <<f:cumulativeOffsets>>
 <<f:findExternalOids>>
 <<f:findLinkOids>>
+<<f:citationProse>>
 <<data:PathState>>
 <<f:mkGTOC>>
 <<f:findRootIndex>>
@@ -567,6 +568,7 @@ findLinkOids orgDoc =
     . Set.toList
     . fromList
     $ concatMap searchInsideProse orgDoc.cells
+    <> concatMap (foldl' getLinksFromProse [] . citationProse) orgDoc.citations -- (ref:f:findLinkOids-citations)
   where
     searchInsideProse cell = case cell of -- (ref:f:findExternalOids-searchInsideProse)
       CBlock block -> foldl' getLinkFromBToken [] block.body
@@ -602,7 +604,10 @@ findLinkOids orgDoc =
 
 In [[f:findLinkOids]], we have to look at all areas where prose text can occur
 [[(f:findExternalOids-searchInsideProse)]], including the less obvious ones like
-glossary terms, footnote bodies, and the captions of figures and tables. If we
+glossary terms, footnote bodies, and the captions of figures and tables. The text
+around a citation, as in ~[cite:see [[foo]] @key]~, is not in any cell. The cell only
+has the number of the citation, so we go over the citations of the document too
+[[(f:findLinkOids-citations)]], with [[f:citationProse]]. If we
 miss one of these, then a broken link inside it will not get reported, and will
 instead get woven as a dead link by [[id:a63d2021-2596-4c43-81e3-d08e90077f75::f:showBrokenLink][f:showBrokenLink]]. The prose-like containers fall into two
 categories: [[id:e3400781-57e7-409d-a65c-7c3d66847587::data:BToken][data:BToken]] and [[id:c8616126-215d-49be-8874-c2aca7d93a54::data:PToken][data:PToken]]; these are handled by ~getLinkFromBToken~
@@ -611,6 +616,15 @@ categories: [[id:e3400781-57e7-409d-a65c-7c3d66847587::data:BToken][data:BToken]
 of them. Then [[f:findExternalOids]] checks if the link's target is external or not,
 only keeping it if it is external [[(f:findExternalOids-keepIfExternal)]] (i.e.,
 not found in ~symbols~ [[(f:findExternalOids-symbols)]]).
+
+#+name: f:citationProse
+#+begin_src haskell
+citationProse :: Citation -> [Prose]
+citationProse citation =
+  citation.prefix
+    : citation.suffix
+    : concatMap (\cite -> [cite.prefix, cite.suffix]) citation.cites
+#+end_src
 
 Although we call the helper ~keepIfExternal~, internal links that point to OIDs
 within the document will still get treated as "external" if there is a typo in
@@ -1648,6 +1662,37 @@ expectArchiveError
   )
 #+end_src
 
+The text around a citation can have links too: before and after all of its keys,
+and before and after each of them.
+
+#+name: ti:0401-broken-links-citations
+#+header: :tangle test/Lilac/CompileSpec/0401-broken-links-citations
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d017
+:END:
+
+See [cite:all of [[citation-prefix]];see [[cite-prefix]] @a and [[cite-suffix]]; @b; or [[citation-suffix]]].
+
+,#+print_bibliography:
+#+end_src
+
+#+name: t:0401-broken-links-citations
+#+begin_src haskell
+expectArchiveError
+  ["0401-broken-links-citations"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found broken links:",
+          "  id:00000000-0000-0000-0000-00000000d017::citation-prefix (test/Lilac/CompileSpec/0401-broken-links-citations)",
+          "  id:00000000-0000-0000-0000-00000000d017::citation-suffix (test/Lilac/CompileSpec/0401-broken-links-citations)",
+          "  id:00000000-0000-0000-0000-00000000d017::cite-prefix (test/Lilac/CompileSpec/0401-broken-links-citations)",
+          "  id:00000000-0000-0000-0000-00000000d017::cite-suffix (test/Lilac/CompileSpec/0401-broken-links-citations)"
+        ]
+  )
+#+end_src
+
 Detect broken links in paragraphs. In this case, ~[[foo]]~ is not a named cell
 anywhere.
 
@@ -2434,7 +2479,8 @@ there are, and the list is sorted [[(f:findBrokenFileLinks-sorted)]], as for
 from the last link to the first.
 
 [[f:fileLinks]] lists the paths of all ~file:~ links, with the object of each, in
-the order in which they come in each document.
+the order in which they come in each document. Those in the text around a
+citation come last (see [[f:citationProse]]).
 
 #+name: f:fileLinks
 #+begin_src haskell
@@ -2442,7 +2488,9 @@ fileLinks :: [(GPath, Object)] -> [(GPath, FilePath)]
 fileLinks pathObjs =
   [ (gPath, filePath)
   | (gPath, obj) <- pathObjs,
-    filePath <- concatMap extractFilesFromCell obj.orgDoc.cells
+    filePath <-
+      concatMap extractFilesFromCell obj.orgDoc.cells
+        <> concatMap (concatMap extractFilesFromProse . citationProse) obj.orgDoc.citations
   ]
   where
     extractFilesFromCell :: Cell -> [FilePath]
@@ -2536,6 +2584,33 @@ expectArchiveError
         "\n"
         [ "Found \"[[file:...]]\" links to Lilac documents, which can only be linked to by their ID:",
           "  0409-file-links-to-documents-b.org (test/Lilac/CompileSpec/0409-file-links-to-documents-a): link to it as [[id:00000000-0000-0000-0000-00000000d091]]"
+        ]
+  )
+#+end_src
+
+We also find the links in the text around a citation.
+
+#+name: ti:0409-file-links-to-documents-citation
+#+header: :tangle test/Lilac/CompileSpec/0409-file-links-to-documents-citation
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d092
+:END:
+
+[cite:See [[file:0409-file-links-to-documents-b.org][b]] and @a].
+
+,#+print_bibliography:
+#+end_src
+
+#+name: t:0409-file-links-to-documents-citation
+#+begin_src haskell
+expectArchiveError
+  ["0409-file-links-to-documents-citation", "0409-file-links-to-documents-b.org"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found \"[[file:...]]\" links to Lilac documents, which can only be linked to by their ID:",
+          "  0409-file-links-to-documents-b.org (test/Lilac/CompileSpec/0409-file-links-to-documents-citation): link to it as [[id:00000000-0000-0000-0000-00000000d091]]"
         ]
   )
 #+end_src
@@ -5364,6 +5439,7 @@ Below are all of the individual test cases.
 <<t:0400-external-symbols-newlines>>
 <<t:0401-broken-links-noweb>>
 <<t:0401-broken-links-prose-cells>>
+<<t:0401-broken-links-citations>>
 <<t:0401-broken-links-paragraph>>
 <<t:0401-broken-links-unknown-id>>
 <<t:0401-broken-links-orgmode-link-type>>
@@ -5377,6 +5453,7 @@ Below are all of the individual test cases.
 <<t:0405-noweb-links-to-line-labels>>
 <<t:0408-links-to-hidden-index-blocks>>
 <<t:0409-file-links-to-documents>>
+<<t:0409-file-links-to-documents-citation>>
 <<t:0406-broken-noweb-links>>
 <<t:0407-broken-noweb-links-elsewhere>>
 <<t:0407-broken-links-elsewhere>>
