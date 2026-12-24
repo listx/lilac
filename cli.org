@@ -315,6 +315,7 @@ import WaiAppStatic.Types
 <<f:failIfNotExcluding>>
 <<f:isExcludingPathspec>>
 <<f:gitLsFiles>>
+<<f:startOrDie>>
 <<f:diffSorted>>
 <<f:putStrColor>>
 <<f:putStrLnColor>>
@@ -1781,13 +1782,26 @@ gitLsFiles projectConfPath outDir pathspecs = do
   let config
         | null dir = proc "git" args
         | otherwise = setWorkingDir dir $ proc "git" args -- (ref:f:gitLsFiles-setWorkingDir)
-  (exitCode, out) <- readProcessStdout config
+  (exitCode, out) <-
+    startOrDie "lilac lint: could not start git, to list the files that it tracks" -- (ref:f:gitLsFiles-startOrDie)
+      $ readProcessStdout config
   confPath <- P.decodeUtf projectConfPath
   unless (exitCode == ExitSuccess)
     . die -- (ref:f:gitLsFiles-die)
     $ "lilac lint: could not list the files that Git tracks; run it inside a Git working tree, and check that Git can read the nonTangledPathspecs of "
     <> show confPath
   pure out
+#+end_src
+
+If Git isn't installed, there is no exit code to look at, because starting it
+throws an exception. [[f:startOrDie]] turns that into an error with one line
+[[(f:gitLsFiles-startOrDie)]].
+
+#+name: f:startOrDie
+#+begin_src haskell
+startOrDie :: String -> IO a -> IO a
+startOrDie errMsg start =
+  either (\e -> die $ errMsg <> ": " <> show e) pure =<< try @IOException start
 #+end_src
 
 [[f:diffSorted]] Takes two sorted lists and returns a list of differences. ~False~
@@ -2637,7 +2651,15 @@ bootstrapLilac initOpts = do
   self <- getExecutablePath -- (ref:f:bootstrapLilac-self)
   let run :: String -> FilePath -> [String] -> IO ()
       run description program args = do
-        (exitCode, outputLBS) <- readProcessStdout $ proc program args
+        (exitCode, outputLBS) <-
+          startOrDie -- (ref:f:bootstrapLilac-startOrDie)
+            ( "lilac init: could not start "
+                <> program
+                <> ", after the new files were written; once it is installed, run "
+                <> show description
+            )
+            . readProcessStdout
+            $ proc program args
         putLBS outputLBS
         unless (exitCode == ExitSuccess) -- (ref:f:bootstrapLilac-failed)
           . die
@@ -2700,7 +2722,9 @@ which of them failed, that the files were written, and what to do next
 [[(f:bootstrapLilac-failed)]]. You may think that we could run them with
 ~readProcessStdout_~. But that throws an exception when the command fails, and
 ~lilac init~ would end with ~Received ExitFailure 2 when running~, the whole
-command line of ~make~, and a backtrace.
+command line of ~make~, and a backtrace. The same goes for a program that isn't
+installed, so we start each one with [[f:startOrDie]]
+[[(f:bootstrapLilac-startOrDie)]].
 
 ** Files to write
 
@@ -3837,6 +3861,7 @@ import System.Directory
     doesDirectoryExist,
     doesFileExist,
     executable,
+    findExecutable,
     getModificationTime,
     getPermissions,
     listDirectory,
@@ -3883,6 +3908,8 @@ spec = around withProject $ do
 
 <<f:withProject>>
 <<f:runIn>>
+
+<<f:runWithoutPath>>
 <<f:runInOk>>
 <<f:writeFooOrg>>
 <<data:helloBlock>>
@@ -3917,6 +3944,19 @@ runIn :: FilePath -> FilePath -> [String] -> IO (ExitCode, Text)
 runIn dir program args = do
   (exitCode, out, err) <- readProcess . setWorkingDir dir $ proc program args
   pure (exitCode, decodeUtf8 out <> decodeUtf8 err)
+#+end_src
+
+[[f:runWithoutPath]] runs ~lilac~ as if no other program were installed. An empty
+directory as the ~PATH~ makes sure of that. We look up ~lilac~ first, while we still
+have the usual ~PATH~, because ~env~ would otherwise not find it either.
+
+#+name: f:runWithoutPath
+#+begin_src haskell
+runWithoutPath :: FilePath -> [String] -> IO (ExitCode, Text)
+runWithoutPath dir args = do
+  lilac <- fromMaybe "lilac" <$> findExecutable "lilac"
+  createDirectoryIfMissing True $ dir </> "empty"
+  runIn dir "env" $ ["PATH=" <> dir </> "empty", lilac] <> args
 #+end_src
 
 [[f:runInOk]] is for the steps that set up a test, which have to succeed. If one
@@ -4088,6 +4128,15 @@ describe "lilac init" $ do
     toString output
       `shouldContain` "lilac init: \"make tangle weave\" failed, after the new files were written"
     toString output `shouldNotContain` "HasCallStack"
+  it "says that make is missing, without a backtrace" $ \dir -> do
+    let fresh = dir </> "fresh"
+    createDirectory fresh
+    (exitCode, output) <- runWithoutPath fresh ["init"] -- (ref:t:cli-init-no-make)
+    exitCode `shouldBe` ExitFailure 1
+    toString output
+      `shouldContain` "lilac init: could not start make, after the new files were written; once it is installed, run \"make tangle weave\": "
+    toString output `shouldNotContain` "HasCallStack"
+    doesFileExist (fresh </> "Makefile") `shouldReturn` True
   it "builds a change to Lilac.toml, with what needs it, in one make" $ \dir -> do
     writeFileBS (dir </> "ieee.csl") =<< readFileBS "csl-styles/ieee.csl" -- (ref:t:cli-init-one-make)
     writeFileText (dir </> "bib.json") "[{\"id\": \"a\", \"type\": \"book\", \"title\": \"A Book\"}]"
@@ -4684,6 +4733,11 @@ describe "lilac lint" $ do
     (exitCode, output) <- runIn dir "lilac" ["lint", "hello-world.larc"]
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "run it inside a Git working tree"
+    toString output `shouldNotContain` "HasCallStack"
+  it "says that Git is missing, without a backtrace" $ \dir -> do
+    (exitCode, output) <- runWithoutPath dir ["lint", "hello-world.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "lilac lint: could not start git, to list the files that it tracks: "
     toString output `shouldNotContain` "HasCallStack"
   it "names the pathspecs when Git can't read one of them" $ \dir -> do
     runInOk dir "git" ["init", "--quiet"]

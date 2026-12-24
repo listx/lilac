@@ -49,6 +49,7 @@ import System.Directory
     doesDirectoryExist,
     doesFileExist,
     executable,
+    findExecutable,
     getModificationTime,
     getPermissions,
     listDirectory,
@@ -140,6 +141,15 @@ spec = around withProject $ do
       toString output
         `shouldContain` "lilac init: \"make tangle weave\" failed, after the new files were written"
       toString output `shouldNotContain` "HasCallStack"
+    it "says that make is missing, without a backtrace" $ \dir -> do
+      let fresh = dir </> "fresh"
+      createDirectory fresh
+      (exitCode, output) <- runWithoutPath fresh ["init"] --
+      exitCode `shouldBe` ExitFailure 1
+      toString output
+        `shouldContain` "lilac init: could not start make, after the new files were written; once it is installed, run \"make tangle weave\": "
+      toString output `shouldNotContain` "HasCallStack"
+      doesFileExist (fresh </> "Makefile") `shouldReturn` True
     it "builds a change to Lilac.toml, with what needs it, in one make" $ \dir -> do
       writeFileBS (dir </> "ieee.csl") =<< readFileBS "csl-styles/ieee.csl" --
       writeFileText (dir </> "bib.json") "[{\"id\": \"a\", \"type\": \"book\", \"title\": \"A Book\"}]"
@@ -678,6 +688,11 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "run it inside a Git working tree"
       toString output `shouldNotContain` "HasCallStack"
+    it "says that Git is missing, without a backtrace" $ \dir -> do
+      (exitCode, output) <- runWithoutPath dir ["lint", "hello-world.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "lilac lint: could not start git, to list the files that it tracks: "
+      toString output `shouldNotContain` "HasCallStack"
     it "names the pathspecs when Git can't read one of them" $ \dir -> do
       runInOk dir "git" ["init", "--quiet"]
       writeFileText
@@ -759,6 +774,12 @@ runIn :: FilePath -> FilePath -> [String] -> IO (ExitCode, Text)
 runIn dir program args = do
   (exitCode, out, err) <- readProcess . setWorkingDir dir $ proc program args
   pure (exitCode, decodeUtf8 out <> decodeUtf8 err)
+
+runWithoutPath :: FilePath -> [String] -> IO (ExitCode, Text)
+runWithoutPath dir args = do
+  lilac <- fromMaybe "lilac" <$> findExecutable "lilac"
+  createDirectoryIfMissing True $ dir </> "empty"
+  runIn dir "env" $ ["PATH=" <> dir </> "empty", lilac] <> args
 
 runInOk :: FilePath -> FilePath -> [String] -> IO ()
 runInOk dir program args = do
