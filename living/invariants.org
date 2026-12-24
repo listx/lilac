@@ -190,6 +190,41 @@ character, such as Make with its tabs, or Python with its indentation.
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacTangle-shared)][(f:lilacTangle-shared)]]). The test "fails for two tangle paths that lead
     to the same file" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this.
 
+** Lilac never drops the text of a document without saying so
+
+Lilac doesn't support all of Orgmode's syntax. Someone who is used to Orgmode
+will write some that it doesn't. If their text were missing from the page or from
+a tangled file, they may not notice for a long time. So Lilac either fails for
+such syntax, or weaves it as plain text, where the author can see it. The
+[[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] lists which is which.
+
+  - Lilac fails for a keyword that would pull in, generate, or leave out content,
+    such as ~#+include:~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfUnsupportedKeyword][f:failIfUnsupportedKeyword]]). The tests
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-doc-metadata-include][t:0002-doc-metadata-include]],
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-babel-and-spellings][t:0002-meta-babel-and-spellings]], and
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-doc-metadata-exclude-tags][t:0002-doc-metadata-exclude-tags]] check this.
+
+  - It fails for markup that Orgmode replaces with something else, such as a
+    macro or an export snippet. The tests
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0005-styled-strings-macro][t:0005-styled-strings-macro]] and
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0005-styled-strings-targets-and-snippets][t:0005-styled-strings-targets-and-snippets]] check this.
+
+  - It fails for a heading that Orgmode leaves out, such as one that starts with
+    ~COMMENT~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfLeftOutHeading][f:failIfLeftOutHeading]]), because its text would show
+    up on the page. The test [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0004-headings-left-out][t:0004-headings-left-out]] checks this.
+
+  - It fails for a block header that it doesn't know
+    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:blockMetaEntryParser][f:blockMetaEntryParser]]), checked by
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0007-blocks-header-unknown-key][t:0007-blocks-header-unknown-key]].
+
+  - It fails for a keyword with text for the page, such as ~#+html:~. This rule
+    is /broken/. Lilac accepts any keyword that it has no use for at the top of a
+    document ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]]) or right above a table, and leaves
+    it out of the page without a word.
+
+Comments are not part of this promise, because leaving them out is what they are
+for. Neither are keywords that only hold settings, such as ~#+startup:~.
+
 ** An archive depends only on its objects
 
 A project can tangle the files that its documents need, such as a bibliography,
