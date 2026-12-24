@@ -101,6 +101,7 @@ import Lilac.Types
     defaultOrgParserState,
     encodeGPath,
     gciToObjPath,
+    getTangledBlocks,
   )
 import Lilac.Util qualified as LU
 import Lilac.Version (lilacVersion)
@@ -748,15 +749,43 @@ decodeFileOrDie explainWrongKind path =
   either die pure =<< decodeFile explainWrongKind path
 
 decodeArchiveOrDie :: OsPath -> IO Archive
-decodeArchiveOrDie =
-  decodeFileOrDie
-    . orWhenNotJson
-      ( "not an archive, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
-          <> " and make an archive out of its object with \"lilac archive\""
-      )
-    . whenDecodesAs (Proxy @Object)
-    $ "an object (from \"lilac compile\"), not an archive;"
-    <> " make an archive out of objects with \"lilac archive\""
+decodeArchiveOrDie path = do
+  archive <- decodeFileOrDie explainWrongKind path
+  dieForPathsOutside path archive --
+  pure archive
+  where
+    explainWrongKind :: Text -> Maybe String
+    explainWrongKind =
+      orWhenNotJson
+        ( "not an archive, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
+            <> " and make an archive out of its object with \"lilac archive\""
+        )
+        . whenDecodesAs (Proxy @Object)
+        $ "an object (from \"lilac compile\"), not an archive;"
+        <> " make an archive out of objects with \"lilac archive\""
+
+dieForPathsOutside :: OsPath -> Archive -> IO ()
+dieForPathsOutside path archive =
+  unless (null outside) $ do
+    fp <- P.decodeUtf path
+    die
+      . intercalate "\n"
+      $ ("Found paths in " <> show fp <> " that lead outside of --out-dir:")
+      : outside
+  where
+    outside :: [String]
+    outside =
+      [ "  " <> objFp <> " (object)"
+      | (objFp, _) <- objects,
+        LP.leavesDirectory objFp
+      ]
+        <> [ "  " <> tangleFp <> " (tangle path in " <> objFp <> ")"
+           | (objFp, obj) <- objects,
+             tangleFp <- map (T.unpack . fst) $ getTangledBlocks obj.orgDoc.cells, --
+             LP.leavesDirectory tangleFp
+           ]
+    objects :: [(FilePath, Object)]
+    objects = map (first decodeGPath) $ M.toList archive.objects
 
 decodeObject :: OsPath -> IO (Either String Object)
 decodeObject =
