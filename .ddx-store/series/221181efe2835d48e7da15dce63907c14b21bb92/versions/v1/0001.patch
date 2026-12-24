@@ -1,0 +1,106 @@
+From f94911b798e1d8be074de40de838117163382741 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Fri, 25 Dec 2026 09:24:51 +1100
+Subject: [PATCH] tests: find lilac when PATH has a relative directory
+
+The release build fails in CI, because two tests of the CLI get the
+wrong exit code:
+
+    1) Lilac.Cli, lilac init, says that make is missing, without a backtrace
+         expected: ExitFailure 1
+          but got: ExitFailure 127
+
+The other one is the test in "lilac lint" that says that Git is missing.
+Both came with 7a365f0c (lint, init: say it when git or make is missing,
+2026-12-24).
+
+The problem is that runWithoutPath() looks up "lilac" in one directory,
+and runs it in another. If the PATH has a relative directory in it, the
+lookup gives us a relative path, which leads nowhere from there. The PATH
+of "make test" only has absolute ones, so we didn't notice.
+
+Make the path absolute. You can see the failure without Nix by running
+the test binary with the directory of "lilac" as a relative path, and
+then as an absolute one, at the front of the PATH. The other tests need
+the absolute one.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ cli.org               | 8 ++++++--
+ test/Lilac/CliSpec.hs | 3 ++-
+ 2 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/cli.org b/cli.org
+index a7578d86..a4e9b00a 100644
+--- a/cli.org
++++ b/cli.org
+@@ -3918,10 +3918,11 @@ import System.Directory
+     executable,
+     findExecutable,
+     getModificationTime,
+     getPermissions,
+     listDirectory,
++    makeAbsolute,
+     pathIsSymbolicLink,
+     removeDirectoryRecursive,
+     removeFile,
+     setOwnerExecutable,
+     setOwnerWritable,
+@@ -4001,17 +4002,20 @@ runIn dir program args = do
+   pure (exitCode, decodeUtf8 out <> decodeUtf8 err)
+ #+end_src
+ 
+ [[f:runWithoutPath]] runs ~lilac~ as if no other program were installed. An empty
+ directory as the ~PATH~ makes sure of that. We look up ~lilac~ first, while we still
+-have the usual ~PATH~, because ~env~ would otherwise not find it either.
++have the usual ~PATH~, because ~env~ would otherwise not find it either. The lookup
++can give us a relative path, because the ~PATH~ can have a relative directory in
++it, as in the Nix build. But ~env~ runs in ~dir~, where a relative path leads
++somewhere else. So we make the path absolute [[(f:runWithoutPath-absolute)]].
+ 
+ #+name: f:runWithoutPath
+ #+begin_src haskell
+ runWithoutPath :: FilePath -> [String] -> IO (ExitCode, Text)
+ runWithoutPath dir args = do
+-  lilac <- fromMaybe "lilac" <$> findExecutable "lilac"
++  lilac <- makeAbsolute . fromMaybe "lilac" =<< findExecutable "lilac" -- (ref:f:runWithoutPath-absolute)
+   createDirectoryIfMissing True $ dir </> "empty"
+   runIn dir "env" $ ["PATH=" <> dir </> "empty", lilac] <> args
+ #+end_src
+ 
+ [[f:runInOk]] is for the steps that set up a test, which have to succeed. If one
+diff --git a/test/Lilac/CliSpec.hs b/test/Lilac/CliSpec.hs
+index 453f438d..bf6cd231 100644
+--- a/test/Lilac/CliSpec.hs
++++ b/test/Lilac/CliSpec.hs
+@@ -52,10 +52,11 @@ import System.Directory
+     executable,
+     findExecutable,
+     getModificationTime,
+     getPermissions,
+     listDirectory,
++    makeAbsolute,
+     pathIsSymbolicLink,
+     removeDirectoryRecursive,
+     removeFile,
+     setOwnerExecutable,
+     setOwnerWritable,
+@@ -800,11 +801,11 @@ runIn dir program args = do
+   (exitCode, out, err) <- readProcess . setWorkingDir dir $ proc program args
+   pure (exitCode, decodeUtf8 out <> decodeUtf8 err)
+ 
+ runWithoutPath :: FilePath -> [String] -> IO (ExitCode, Text)
+ runWithoutPath dir args = do
+-  lilac <- fromMaybe "lilac" <$> findExecutable "lilac"
++  lilac <- makeAbsolute . fromMaybe "lilac" =<< findExecutable "lilac" --
+   createDirectoryIfMissing True $ dir </> "empty"
+   runIn dir "env" $ ["PATH=" <> dir </> "empty", lilac] <> args
+ 
+ runInOk :: FilePath -> FilePath -> [String] -> IO ()
+ runInOk dir program args = do
+
+base-commit: 9a05fb4ea9a116e61003ceb40e20a9d5645ed00e
+-- 
+2.56.1
+

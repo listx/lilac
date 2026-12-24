@@ -1,0 +1,72 @@
+series 221181efe2835d48e7da15dce63907c14b21bb92
+author noreply@anthropic.com
+
+v1 on 9a05fb4
+  1 f94911b
+
+verdicts
+  v1 as a whole: good from linus@ucla.edu
+
+v1 of 221181e, by noreply@anthropic.com
+
+cover letter
+
+commit 1 of 1: f94911b
+    1  tests: find lilac when PATH has a relative directory
+    2  
+    3  The release build fails in CI, because two tests of the CLI get the
+    4  wrong exit code:
+    5  
+    6      1) Lilac.Cli, lilac init, says that make is missing, without a backtrace
+    7           expected: ExitFailure 1
+    8            but got: ExitFailure 127
+    9  
+   10  The other one is the test in "lilac lint" that says that Git is missing.
+   11  Both came with 7a365f0c (lint, init: say it when git or make is missing,
+   12  2026-12-24).
+   13  
+   14  The problem is that runWithoutPath() looks up "lilac" in one directory,
+   15  and runs it in another. If the PATH has a relative directory in it, the
+   16  lookup gives us a relative path, which leads nowhere from there. The PATH
+   17  of "make test" only has absolute ones, so we didn't notice.
+   18  
+   19  Make the path absolute. You can see the failure without Nix by running
+   20  the test binary with the directory of "lilac" as a relative path, and
+   21  then as an absolute one, at the front of the PATH. The other tests need
+   22  the absolute one.
+   23  
+   24  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   25  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ cli.org @@
+ 4003  4004  
+ 4004  4005  [[f:runWithoutPath]] runs ~lilac~ as if no other program were installed. An empty
+ 4005  4006  directory as the ~PATH~ makes sure of that. We look up ~lilac~ first, while we still
+ 4006       -have the usual ~PATH~, because ~env~ would otherwise not find it either.
+       4007 +have the usual ~PATH~, because ~env~ would otherwise not find it either. The lookup
+       4008 +can give us a relative path, because the ~PATH~ can have a relative directory in
+       4009 +it, as in the Nix build. But ~env~ runs in ~dir~, where a relative path leads
+       4010 +somewhere else. So we make the path absolute [[(f:runWithoutPath-absolute)]].
+ 4007  4011  
+ 4008  4012  #+name: f:runWithoutPath
+ 4009  4013  #+begin_src haskell
+ 4010  4014  runWithoutPath :: FilePath -> [String] -> IO (ExitCode, Text)
+ 4011  4015  runWithoutPath dir args = do
+ 4012       -  lilac <- fromMaybe "lilac" <$> findExecutable "lilac"
+       4016 +  lilac <- makeAbsolute . fromMaybe "lilac" =<< findExecutable "lilac" -- (ref:f:runWithoutPath-absolute)
+ 4013  4017    createDirectoryIfMissing True $ dir </> "empty"
+ 4014  4018    runIn dir "env" $ ["PATH=" <> dir </> "empty", lilac] <> args
+ 4015  4019  #+end_src
+
+@@ cli.org @@
+ 3920  3920      getModificationTime,
+ 3921  3921      getPermissions,
+ 3922  3922      listDirectory,
+       3923 +    makeAbsolute,
+ 3923  3924      pathIsSymbolicLink,
+ 3924  3925      removeDirectoryRecursive,
+ 3925  3926      removeFile,
+
+@@ test/Lilac/CliSpec.hs @@ 2 lines folded
+
+@@ test/Lilac/CliSpec.hs @@ 1 lines folded

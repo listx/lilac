@@ -1,0 +1,31 @@
+tree e9edc1f945a4f91aa32912b9c9b42b482296f5a6
+parent 9a05fb4ea9a116e61003ceb40e20a9d5645ed00e
+author Linus Arver <linus@ucla.edu> 1798151091 +1100
+committer Linus Arver <linus@ucla.edu> 1798151091 +1100
+change-id kpptyvzylrrwquplppymwnxkqpvpxlwo
+
+tests: find lilac when PATH has a relative directory
+
+The release build fails in CI, because two tests of the CLI get the
+wrong exit code:
+
+    1) Lilac.Cli, lilac init, says that make is missing, without a backtrace
+         expected: ExitFailure 1
+          but got: ExitFailure 127
+
+The other one is the test in "lilac lint" that says that Git is missing.
+Both came with 7a365f0c (lint, init: say it when git or make is missing,
+2026-12-24).
+
+The problem is that runWithoutPath() looks up "lilac" in one directory,
+and runs it in another. If the PATH has a relative directory in it, the
+lookup gives us a relative path, which leads nowhere from there. The PATH
+of "make test" only has absolute ones, so we didn't notice.
+
+Make the path absolute. You can see the failure without Nix by running
+the test binary with the directory of "lilac" as a relative path, and
+then as an absolute one, at the front of the PATH. The other tests need
+the absolute one.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
