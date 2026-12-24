@@ -1909,6 +1909,15 @@ source block, we first collect the ~GCI~ of every source block
 [[(f:findNowebLinksToNonBlocks-blockGCIs)]], with the same offsets that the symbols
 use. The ~GCI~ of a document is negative, so it is never among them.
 
+A line label needs a check of its own [[(f:findNowebLinksToNonBlocks-line-label)]],
+because the symbols lead from a line label to the block that it is in (see
+[[f:getLineLabels]]). So by its ~GCI~, a Noweb link such as ~<<(x)>>~ looks like one to a
+source block. We would then expand it to that whole block, and not to the line.
+Worse, [[f:findCycles]] only knows blocks by their names. If the link were in the
+same block as the label, it wouldn't see the cycle, and ~lilac tangle~ would never
+end. The name of a block can't start with a ~(~, so we can tell a line label by
+that.
+
 If we took an example, quote, verse, or export block like a source block here,
 we would expand a Noweb link to a named ~#+begin_example~ block with its text. Orgmode only expands Noweb links to source blocks, and expands a link to
 an example block to nothing, as it does for a table. Only a source block can be
@@ -1929,9 +1938,11 @@ findNowebLinksToNonBlocks pathObjs symbols =
         CBlock block <- obj.orgDoc.cells,
         BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
         Just gci <- [lookup linkOid symbols],
-        not $ member gci blockGCIs
+        isLineLabel linkOid || (not $ member gci blockGCIs)
       ]
   where
+    isLineLabel :: LinkOid -> Bool
+    isLineLabel linkOid = T.isPrefixOf "(" linkOid.name -- (ref:f:findNowebLinksToNonBlocks-line-label)
     blockGCIs :: Set GCI
     blockGCIs =
       fromList -- (ref:f:findNowebLinksToNonBlocks-blockGCIs)
@@ -2004,6 +2015,38 @@ expectArchiveError
   )
 #+end_src
 
+Here the Noweb link leads to a line label of its own block. If we took it for a
+link to the block, expanding it would never end.
+
+#+name: ti:0405-noweb-links-to-line-labels
+#+header: :tangle test/Lilac/CompileSpec/0405-noweb-links-to-line-labels
+#+header: :noweb off
+#+header: :line-label off
+#+begin_src org
+:PROPERTIES:
+:ID:       00000000-0000-0000-0000-00000000d051
+:END:
+
+,#+name: a
+,#+header: :tangle a.txt
+,#+begin_src txt
+a (ref:x)
+<<(x)>>
+,#+end_src
+#+end_src
+
+#+name: t:0405-noweb-links-to-line-labels
+#+begin_src haskell
+expectArchiveError
+  ["0405-noweb-links-to-line-labels"]
+  ( toString
+      $ T.intercalate
+        "\n"
+        [ "Found Noweb references to something other than a source block:",
+          "  id:00000000-0000-0000-0000-00000000d051::(x) in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-line-labels)"
+        ]
+  )
+#+end_src
 
 ** Links to index blocks that are not woven
 
@@ -5331,6 +5374,7 @@ Below are all of the individual test cases.
 <<t:0401-broken-links-multi-ok>>
 <<t:0401-broken-links-multi-ok-alternates>>
 <<t:0405-noweb-links-to-non-blocks>>
+<<t:0405-noweb-links-to-line-labels>>
 <<t:0408-links-to-hidden-index-blocks>>
 <<t:0409-file-links-to-documents>>
 <<t:0406-broken-noweb-links>>

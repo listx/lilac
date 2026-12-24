@@ -611,9 +611,11 @@ findNowebLinksToNonBlocks pathObjs symbols =
         CBlock block <- obj.orgDoc.cells,
         BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
         Just gci <- [lookup linkOid symbols],
-        not $ member gci blockGCIs
+        isLineLabel linkOid || (not $ member gci blockGCIs)
       ]
   where
+    isLineLabel :: LinkOid -> Bool
+    isLineLabel linkOid = T.isPrefixOf "(" linkOid.name --
     blockGCIs :: Set GCI
     blockGCIs =
       fromList --
