@@ -1,0 +1,370 @@
+series dcb3ff7a455907baaacff0fef394ab1b3d648656
+author noreply@anthropic.com
+
+v1 on 4bbc5e7
+  cover letter:
+    living: refresh the docs after the performance series
+    
+    This brings the living docs up to date with 4bbc5e7f, the tip of "main"
+    and "next", which is on GitHub. The range since the last refresh has the
+    release of 0.6.0.0, an update of actions/checkout, and the performance
+    series (42e0b68). Every change here comes from that last one.
+    
+    Look hardest at [patch 3]. It adds two sharp edges, which are traps that
+    the performance series brought with it. No invariant changes.
+    
+    I compared every linked block that changed in the range with the claim
+    next to it, and found no invariant that the code breaks. Most of those
+    blocks only changed in how they derive ToJSON. No decision in the range
+    needs an ADR, and no figure needed a change, because the pieces still
+    call each other in the same way.
+    
+    Living docs: this series is the refresh.
+    
+      [patch 1] living: refresh the architecture for 4bbc5e7f
+      [patch 2] living: refresh the conventions for 4bbc5e7f
+      [patch 3] living: refresh the sharp edges for 4bbc5e7f
+      [patch 4] living: bump the freshness of the unchanged docs
+  1 58205bb
+  2 b38933a
+  3 07fcd1c
+  4 4c593f7
+
+v2 on 4bbc5e7
+  cover letter:
+    living: refresh the docs after the performance series
+    
+    This brings the living docs up to date with 4bbc5e7f, the tip of "main"
+    and "next", which is on GitHub. The range since the last refresh has the
+    release of 0.6.0.0, an update of actions/checkout, and the performance
+    series (42e0b68). Every change here comes from that last one.
+    
+    Look hardest at [patch 3]. It adds two sharp edges, which are traps that
+    the performance series brought with it. No invariant changes.
+    
+    I compared every linked block that changed in the range with the claim
+    next to it, and found no invariant that the code breaks. Most of those
+    blocks only changed in how they derive ToJSON. No decision in the range
+    needs an ADR, and no figure needed a change, because the pieces still
+    call each other in the same way.
+    
+    Living docs: this series is the refresh.
+    
+      [patch 1] living: refresh the architecture for 4bbc5e7f
+      [patch 2] living: refresh the conventions for 4bbc5e7f
+      [patch 3] living: refresh the sharp edges for 4bbc5e7f
+      [patch 4] living: bump the freshness of the unchanged docs
+    
+    v2 adds the trailers given on v1.
+  1 4dcedf0
+  2 13859ee
+  3 7191102
+  4 2fcb3d1
+
+thread c452c8c on v1 3:07fcd1c hunk message 1:1-3
+  c452c8c linus@ucla.edu:
+    In [v1 patch 3], hunk message 1:1-3:
+    > ADR-1 also says that a file from another version fails to decode. I left
+    > it alone, because it is accepted, and the format can still change in a
+    > way that makes this true.
+    
+    OK
+
+v2 of dcb3ff7, by noreply@anthropic.com
+
+cover letter
+    1  living: refresh the docs after the performance series
+    2  
+    3  This brings the living docs up to date with 4bbc5e7f, the tip of "main"
+    4  and "next", which is on GitHub. The range since the last refresh has the
+    5  release of 0.6.0.0, an update of actions/checkout, and the performance
+    6  series (42e0b68). Every change here comes from that last one.
+    7  
+    8  Look hardest at [patch 3]. It adds two sharp edges, which are traps that
+    9  the performance series brought with it. No invariant changes.
+   10  
+   11  I compared every linked block that changed in the range with the claim
+   12  next to it, and found no invariant that the code breaks. Most of those
+   13  blocks only changed in how they derive ToJSON. No decision in the range
+   14  needs an ADR, and no figure needed a change, because the pieces still
+   15  call each other in the same way.
+   16  
+   17  Living docs: this series is the refresh.
+   18  
+   19    [patch 1] living: refresh the architecture for 4bbc5e7f
+   20    [patch 2] living: refresh the conventions for 4bbc5e7f
+   21    [patch 3] living: refresh the sharp edges for 4bbc5e7f
+   22    [patch 4] living: bump the freshness of the unchanged docs
+   23  
+   24  v2 adds the trailers given on v1.
+
+commit 1 of 4: 4dcedf0
+    1  living: refresh the architecture for 4bbc5e7f
+    2  
+    3  Two flows do more of their work in parallel:
+    4  
+    5    1) "lilac archive" decodes all objects in parallel, since 203c80da
+    6       (archive subcommand: decode objects in parallel, 2026-12-24).
+    7  
+    8    2) "lilac weave" also weaves the cells of each page in parallel, since
+    9       b2e03756 (weaver: weave the cells of a page in parallel,
+   10       2026-12-24). That commit also gave "Lilac.Util" the helper for this.
+   11       "Lilac.Types" uses it too, since ba37a039 (types: encode and decode
+   12       the objects of an archive in parallel, 2026-12-24).
+   13  
+   14  The build gains benchmarks, since 1fdfe65d (build: add "make bench",
+   15  2026-12-24).
+   16  
+   17  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   18  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/architecture.org @@
+    3     3  :END:
+    4     4  #+title: Architecture
+    5     5  
+    6       -Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+          6 +Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+    7     7  
+    8     8  * Words
+    9     9  :PROPERTIES:
+
+@@ living/architecture.org @@
+  129   129      errors that Lilac prints for them ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Lilac.Util][module:Lilac.Util]]).
+  130   130      Every subcommand writes its output through [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]],
+  131   131      which writes all of the files that it is given, or none of them.
+        132 +    It also has [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:evaluateInParallel][f:evaluateInParallel]], with which the CLI,
+        133 +    ~Lilac.Types~, and ~Lilac.Weave~ spread pure work over all cores.
+  132   134  
+  133       -  - Build: The ~Makefile~, the Nix files, the linters, and CI, all in
+        135 +  - Build: The ~Makefile~, the Nix files, the linters, the benchmarks
+        136 +    ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run benchmarks][make:Run benchmarks]]), and CI, all in
+  134   137      [[id:fd28007a-3f93-4393-979b-30b0d18416ff::Makefile][build.org]]. The ~Makefile~ runs Lilac on its own
+  135   138      documents ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Tangle sources][make:Tangle sources]]). So a change that breaks Lilac
+  136   139      can stop the build from tangling the fix (see
+
+@@ living/architecture.org @@
+  218   221  
+  219   222  ~lilac archive~ combines objects into one archive ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]]):
+  220   223  
+  221       -  1) The CLI reads each object. It refuses an object path that leaves the
+        224 +  1) The CLI reads each object, and then decodes all of them in parallel
+        225 +     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacArchive-parallel)][(f:lilacArchive-parallel)]]). It refuses an object path that leaves the
+  222   226       current directory ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]]), because weaving puts each
+  223   227       page at the path of its object.
+  224   228  
+
+@@ living/architecture.org @@
+  312   316       [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:prepareCitations][f:prepareCitations]], before it weaves any page. This is because
+  313   317       a page can show glossary terms from other pages, along with their
+  314   318       citations. Then it weaves all pages at once, in separate threads, with
+  315       -     [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]].
+        319 +     [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]]. The cells of each page are woven in parallel
+        320 +     too ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveMain][f:weaveMain]]), because the largest page would otherwise still
+        321 +     be busy long after the others are done.
+  316   322  
+  317   323    3) The weaver calls ~Lilac.Compile~ to name the cells that it links to
+  318   324       ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:gciToName][f:gciToName]]).
+
+commit 2 of 4: 13859ee
+    1  living: refresh the conventions for 4bbc5e7f
+    2  
+    3  Three conventions change:
+    4  
+    5    1) Types derive "ToJSON" via "Generically" instead of with "deriving
+    6       anyclass", since f31f6899 (types: write JSON without building a
+    7       Value first, 2026-12-24). "Archive" has instances written by hand,
+    8       since ba37a039 (types: encode and decode the objects of an archive
+    9       in parallel, 2026-12-24).
+   10  
+   11    2) The example of a good error message is decodeFile(), because
+   12       decodeFileOrDie() only prints what that returns. This is since
+   13       203c80da (archive subcommand: decode objects in parallel,
+   14       2026-12-24).
+   15  
+   16    3) There is a new entry for pure work on many values at once, for the
+   17       helper from b2e03756 (weaver: weave the cells of a page in parallel,
+   18       2026-12-24).
+   19  
+   20  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   21  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/conventions.org @@
+    3     3  :END:
+    4     4  #+title: Conventions
+    5     5  
+    6       -Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+          6 +Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+    7     7  
+    8     8  * Literate programming
+    9     9  
+
+@@ living/conventions.org @@
+   47    47  
+   48    48    - Types: Give each type a standalone kind signature, such as ~type Object ::
+   49    49      Type~, and name its deriving strategies, as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Object][data:Object]] does. A
+   50       -    type that goes into an object or an archive derives ~FromJSON~ and ~ToJSON~
+   51       -    with ~deriving anyclass~. Records use ~OverloadedRecordDot~, so write
+         50 +    type that goes into an object or an archive derives ~FromJSON~ with
+         51 +    ~deriving anyclass~, but ~ToJSON~ with ~deriving (ToJSON) via Generically~. This
+         52 +    is because ~deriving anyclass~ gives a slow ~ToJSON~, which builds a tree of
+         53 +    JSON values before it writes any text. We write the instances of
+         54 +    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]] by hand, so that they can work on its objects in
+         55 +    parallel ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:ToJSON Archive][instance:ToJSON Archive]]). Records use ~OverloadedRecordDot~, so write
+   52    56      ~obj.orgDoc.cells~, not a selector function. The full list of language
+   53    57      extensions is in [[id:fd28007a-3f93-4393-979b-30b0d18416ff::Default GHC extensions][Default GHC extensions]].
+   54    58  
+
+@@ living/conventions.org @@
+   80    84      an example of its use.
+   81    85  
+   82    86    - Error messages: Fail with ~die~ and a message that names the file, says
+   83       -    what is wrong, and says what to do about it, as
+   84       -    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFileOrDie][f:decodeFileOrDie]] does. A message about a place in a document
+         87 +    what is wrong, and says what to do about it, such as the one that
+         88 +    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFile][f:decodeFile]] makes. A message about a place in a document
+   85    89      starts with ~path:line:column:~, so that editors can jump to it
+   86    90      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]). Never let a Haskell exception reach the user
+   87    91      with a backtrace.
+
+@@ living/conventions.org @@
+   92    96      because Haskell is lazy, and the work would otherwise happen later, in the
+   93    97      main thread.
+   94    98  
+         99 +  - Pure work on many values at once: Use [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:evaluateInParallel][f:evaluateInParallel]] for a list
+        100 +    of pure values that don't depend on each other, as [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveMain][f:weaveMain]]
+        101 +    does for the cells of a page. It returns a plain list, so it also works
+        102 +    outside of ~IO~, where ~mapConcurrently~ doesn't. It only evaluates the
+        103 +    outermost part of each value. So give it values where that does all of the
+        104 +    work, such as strict ~Text~, or the work would still happen later, on one
+        105 +    core.
+        106 +
+   95   107    - Command-line options: Each subcommand has a record of options and an
+   96   108      ~OptionHandler~ for it ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:OptionHandler][data:OptionHandler]]), built with
+   97   109      [[https://hackage.haskell.org/package/optparse-applicative][optparse-applicative]]. A long help text goes in a ~txt~ block of its own,
+
+commit 3 of 4: 7191102
+    1  living: refresh the sharp edges for 4bbc5e7f
+    2  
+    3  No invariant changes. There are two new sharp edges:
+    4  
+    5    1) A new field of "Archive" has to be added to two instances by hand,
+    6       and GHC only notices if one of them lacks it. See ba37a039 (types:
+    7       encode and decode the objects of an archive in parallel,
+    8       2026-12-24).
+    9  
+   10    2) New syntax can get lost in the shortcuts for plain text. See
+   11       04b06707 (parser: read the text of blocks in bigger pieces,
+   12       2026-12-24), db4c0173 (parser: read plain words together,
+   13       2026-12-24), and 4924db38 (parser: skip the checks for plain lines
+   14       of a paragraph, 2026-12-24).
+   15  
+   16  Also, an object from an older version of Lilac doesn't always fail to
+   17  decode. After f31f6899 (types: write JSON without building a Value
+   18  first, 2026-12-24), Lilac still reads the ones from before it.
+   19  
+   20  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   21  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/invariants.org @@
+    3     3  :END:
+    4     4  #+title: Invariants and Sharp Edges
+    5     5  
+    6       -Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+          6 +Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+    7     7  
+    8     8  * Invariants
+    9     9  
+
+ADR-1 also says that a file from another version fails to decode. I left
+it alone, because it is accepted, and the format can still change in a
+way that makes this true.
+
+I did not try out the trap with the fields of "Archive". It follows
+from the code: the constructor in the FromJSON instance needs every
+field, but the ToJSON instance only builds a list of pairs.
+
+@@ living/invariants.org @@
+  264   264      files at once, so a crash between two renames leaves only some of them new.
+  265   265  
+  266   266    - Objects outlive their documents: The object of a renamed or removed
+  267       -    document stays on disk, and one from an older version of Lilac fails to
+  268       -    decode ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFileOrDie][f:decodeFileOrDie]]). Delete it, or make it again.
+        267 +    document stays on disk, and one from an older version of Lilac can fail to
+        268 +    decode ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFile][f:decodeFile]]). Delete it, or make it again.
+        269 +
+        270 +  - The JSON instances of ~Archive~ are written by hand: Both
+        271 +    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:ToJSON Archive][instance:ToJSON Archive]] and [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:FromJSON Archive][instance:FromJSON Archive]] list
+        272 +    the fields of an archive. If you add a field, GHC fails when the second one
+        273 +    leaves it out, but says nothing about the first. ~lilac archive~ would then
+        274 +    write an archive that no other subcommand can decode.
+        275 +
+        276 +  - The parser has shortcuts for plain text: [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:startsPlainLine][f:startsPlainLine]],
+        277 +    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:plainWordsParser][f:plainWordsParser]], and [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:plainBlockTextParser][f:plainBlockTextParser]] each accept
+        278 +    text without trying the parsers for special syntax, because no such syntax
+        279 +    can start with the characters that they accept. If you add syntax that can,
+        280 +    such as a line that starts with a keyword made of letters, change them too.
+        281 +    Otherwise the parser takes it for plain text, and reports no error.
+  269   282  
+  270   283    - ~lilac weave~ runs where ~lilac archive~ ran: The paths of objects,
+  271   284      bibliographies, and images in an archive are relative to that directory
+
+  threads on this commit in earlier versions
+
+    thread c452c8c on v1 3:07fcd1c hunk message 1:1-3
+      c452c8c linus@ucla.edu:
+        In [v1 patch 3], hunk message 1:1-3:
+        > ADR-1 also says that a file from another version fails to decode. I left
+        > it alone, because it is accepted, and the format can still change in a
+        > way that makes this true.
+        
+        OK
+
+commit 4 of 4: 2fcb3d1
+    1  living: bump the freshness of the unchanged docs
+    2  
+    3  The overview, the data and state, the glossary, and the index of the
+    4  decisions are still true at 4bbc5e7f. No commit since d470f42a made a
+    5  decision that needs an ADR.
+    6  
+    7  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+    8  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/data.org @@
+    3     3  :END:
+    4     4  #+title: Data and State
+    5     5  
+    6       -Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+          6 +Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+    7     7  
+    8     8  * Entities
+    9     9  
+
+@@ living/glossary.org @@
+    3     3  :END:
+    4     4  #+title: Glossary
+    5     5  
+    6       -Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+          6 +Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+    7     7  
+    8     8  * Terms
+    9     9  
+
+@@ living/overview.org @@
+    3     3  :END:
+    4     4  #+title: Overview
+    5     5  
+    6       -Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+          6 +Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+    7     7  
+    8     8  * What Lilac is
+    9     9  
+
+@@ living/decisions/index.org @@
+    3     3  :END:
+    4     4  #+title: Architectural Decisions
+    5     5  
+    6       -Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+          6 +Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+    7     7  
+    8     8  #+name: index
+    9     9  #+begin_src txt

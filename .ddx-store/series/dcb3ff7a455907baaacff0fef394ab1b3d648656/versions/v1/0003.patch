@@ -1,0 +1,75 @@
+From 07fcd1c634419d75d1c63e5d145abf5e9f2c94e5 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Thu, 24 Dec 2026 22:36:30 +1100
+Subject: [PATCH] living: refresh the sharp edges for 4bbc5e7f
+
+No invariant changes. There are two new sharp edges:
+
+  1) A new field of "Archive" has to be added to two instances by hand,
+     and GHC only notices if one of them lacks it. See ba37a039 (types:
+     encode and decode the objects of an archive in parallel,
+     2026-12-24).
+
+  2) New syntax can get lost in the shortcuts for plain text. See
+     04b06707 (parser: read the text of blocks in bigger pieces,
+     2026-12-24), db4c0173 (parser: read plain words together,
+     2026-12-24), and 4924db38 (parser: skip the checks for plain lines
+     of a paragraph, 2026-12-24).
+
+Also, an object from an older version of Lilac doesn't always fail to
+decode. After f31f6899 (types: write JSON without building a Value
+first, 2026-12-24), Lilac still reads the ones from before it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ living/invariants.org | 19 ++++++++++++++++---
+ 1 file changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/living/invariants.org b/living/invariants.org
+index 07ad42ab..c3f228de 100644
+--- a/living/invariants.org
++++ b/living/invariants.org
+@@ -1,11 +1,11 @@
+ :PROPERTIES:
+ :ID:       6a29dba0-3abf-46a5-8aad-84769f28924d
+ :END:
+ #+title: Invariants and Sharp Edges
+ 
+-Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
++Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+ 
+ * Invariants
+ 
+ An invariant is a promise that Lilac makes to its users. Many pieces of code
+ keep it together, so a change can break it without failing any one test.
+@@ -262,12 +262,25 @@ can hold anything.
+     under temporary names, and then rename them one after another
+     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:writeFilesRobustly-finish)][(f:writeFilesRobustly-finish)]]). No filesystem call renames several
+     files at once, so a crash between two renames leaves only some of them new.
+ 
+   - Objects outlive their documents: The object of a renamed or removed
+-    document stays on disk, and one from an older version of Lilac fails to
+-    decode ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFileOrDie][f:decodeFileOrDie]]). Delete it, or make it again.
++    document stays on disk, and one from an older version of Lilac can fail to
++    decode ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFile][f:decodeFile]]). Delete it, or make it again.
++
++  - The JSON instances of ~Archive~ are written by hand: Both
++    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:ToJSON Archive][instance:ToJSON Archive]] and [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:FromJSON Archive][instance:FromJSON Archive]] list
++    the fields of an archive. If you add a field, GHC fails when the second one
++    leaves it out, but says nothing about the first. ~lilac archive~ would then
++    write an archive that no other subcommand can decode.
++
++  - The parser has shortcuts for plain text: [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:startsPlainLine][f:startsPlainLine]],
++    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:plainWordsParser][f:plainWordsParser]], and [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:plainBlockTextParser][f:plainBlockTextParser]] each accept
++    text without trying the parsers for special syntax, because no such syntax
++    can start with the characters that they accept. If you add syntax that can,
++    such as a line that starts with a keyword made of letters, change them too.
++    Otherwise the parser takes it for plain text, and reports no error.
+ 
+   - ~lilac weave~ runs where ~lilac archive~ ran: The paths of objects,
+     bibliographies, and images in an archive are relative to that directory
+     ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:readExternalFiles][f:readExternalFiles]]). The image of a figure above it is not
+     copied into the site, with only a warning ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]]).
+-- 
+2.56.1
+

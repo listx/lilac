@@ -1,0 +1,92 @@
+From 58205bb39298f589e77161ff8753aadc36c94025 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Thu, 24 Dec 2026 22:35:09 +1100
+Subject: [PATCH] living: refresh the architecture for 4bbc5e7f
+
+Two flows do more of their work in parallel:
+
+  1) "lilac archive" decodes all objects in parallel, since 203c80da
+     (archive subcommand: decode objects in parallel, 2026-12-24).
+
+  2) "lilac weave" also weaves the cells of each page in parallel, since
+     b2e03756 (weaver: weave the cells of a page in parallel,
+     2026-12-24). That commit also gave "Lilac.Util" the helper for this.
+     "Lilac.Types" uses it too, since ba37a039 (types: encode and decode
+     the objects of an archive in parallel, 2026-12-24).
+
+The build gains benchmarks, since 1fdfe65d (build: add "make bench",
+2026-12-24).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ living/architecture.org | 14 ++++++++++----
+ 1 file changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/living/architecture.org b/living/architecture.org
+index 69cbc502..04b23558 100644
+--- a/living/architecture.org
++++ b/living/architecture.org
+@@ -1,11 +1,11 @@
+ :PROPERTIES:
+ :ID:       4532c542-8b57-4fe9-9616-8bad15ea0737
+ :END:
+ #+title: Architecture
+ 
+-Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
++Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+ 
+ * Words
+ :PROPERTIES:
+ :ID:       2896767c-5461-490c-bca3-17bca6f17b91
+ :END:
+@@ -127,12 +127,15 @@ These are the pieces, and what each one is responsible for:
+ 
+   - ~Lilac.Util~: Reads and writes files for the other pieces, with the
+     errors that Lilac prints for them ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Lilac.Util][module:Lilac.Util]]).
+     Every subcommand writes its output through [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]],
+     which writes all of the files that it is given, or none of them.
++    It also has [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:evaluateInParallel][f:evaluateInParallel]], with which the CLI,
++    ~Lilac.Types~, and ~Lilac.Weave~ spread pure work over all cores.
+ 
+-  - Build: The ~Makefile~, the Nix files, the linters, and CI, all in
++  - Build: The ~Makefile~, the Nix files, the linters, the benchmarks
++    ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run benchmarks][make:Run benchmarks]]), and CI, all in
+     [[id:fd28007a-3f93-4393-979b-30b0d18416ff::Makefile][build.org]]. The ~Makefile~ runs Lilac on its own
+     documents ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Tangle sources][make:Tangle sources]]). So a change that breaks Lilac
+     can stop the build from tangling the fix (see
+     [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Lilac binary][make:Lilac binary]]).
+ 
+@@ -216,11 +219,12 @@ arrow from Compile.s to Parse.n color gray
+ arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e color gray
+ #+end_src
+ 
+ ~lilac archive~ combines objects into one archive ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]]):
+ 
+-  1) The CLI reads each object. It refuses an object path that leaves the
++  1) The CLI reads each object, and then decodes all of them in parallel
++     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacArchive-parallel)][(f:lilacArchive-parallel)]]). It refuses an object path that leaves the
+      current directory ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]]), because weaving puts each
+      page at the path of its object.
+ 
+   2) [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]] builds the archive, and fails for broken links,
+      Noweb references to blocks that don't exist, duplicate OIDs, duplicate
+@@ -310,11 +314,13 @@ arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e
+ 
+   2) The CLI formats the citations of every page with
+      [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:prepareCitations][f:prepareCitations]], before it weaves any page. This is because
+      a page can show glossary terms from other pages, along with their
+      citations. Then it weaves all pages at once, in separate threads, with
+-     [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]].
++     [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]]. The cells of each page are woven in parallel
++     too ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveMain][f:weaveMain]]), because the largest page would otherwise still
++     be busy long after the others are done.
+ 
+   3) The weaver calls ~Lilac.Compile~ to name the cells that it links to
+      ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:gciToName][f:gciToName]]).
+ 
+   4) The weaver calls ~Lilac.Parse~ for helpers on prose, such as
+
+base-commit: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee
+-- 
+2.56.1
+

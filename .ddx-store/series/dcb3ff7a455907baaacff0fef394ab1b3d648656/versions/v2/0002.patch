@@ -1,0 +1,100 @@
+From 13859ee697c52414d1b82bb391b078c7efb8e06d Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Thu, 24 Dec 2026 11:35:55 +0000
+Subject: [PATCH] living: refresh the conventions for 4bbc5e7f
+
+Three conventions change:
+
+  1) Types derive "ToJSON" via "Generically" instead of with "deriving
+     anyclass", since f31f6899 (types: write JSON without building a
+     Value first, 2026-12-24). "Archive" has instances written by hand,
+     since ba37a039 (types: encode and decode the objects of an archive
+     in parallel, 2026-12-24).
+
+  2) The example of a good error message is decodeFile(), because
+     decodeFileOrDie() only prints what that returns. This is since
+     203c80da (archive subcommand: decode objects in parallel,
+     2026-12-24).
+
+  3) There is a new entry for pure work on many values at once, for the
+     helper from b2e03756 (weaver: weave the cells of a page in parallel,
+     2026-12-24).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/conventions.org | 22 +++++++++++++++++-----
+ 1 file changed, 17 insertions(+), 5 deletions(-)
+
+diff --git a/living/conventions.org b/living/conventions.org
+index b4e16bcc..bb12a01d 100644
+--- a/living/conventions.org
++++ b/living/conventions.org
+@@ -1,11 +1,11 @@
+ :PROPERTIES:
+ :ID:       423ee567-d1e3-4d40-a174-d50ffeca2898
+ :END:
+ #+title: Conventions
+ 
+-Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
++Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+ 
+ * Literate programming
+ 
+   - Every source file comes from a block: Change the Org block, never the
+     tangled file, because the next ~make tangle~ overwrites it. Create a new
+@@ -45,12 +45,16 @@ Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+     [[https://hackage.haskell.org/package/relude][Relude]] with an explicit list of names, as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::module:Lilac.Compile][module:Lilac.Compile]]
+     does. Import other modules qualified, or with explicit lists too.
+ 
+   - Types: Give each type a standalone kind signature, such as ~type Object ::
+     Type~, and name its deriving strategies, as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Object][data:Object]] does. A
+-    type that goes into an object or an archive derives ~FromJSON~ and ~ToJSON~
+-    with ~deriving anyclass~. Records use ~OverloadedRecordDot~, so write
++    type that goes into an object or an archive derives ~FromJSON~ with
++    ~deriving anyclass~, but ~ToJSON~ with ~deriving (ToJSON) via Generically~. This
++    is because ~deriving anyclass~ gives a slow ~ToJSON~, which builds a tree of
++    JSON values before it writes any text. We write the instances of
++    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]] by hand, so that they can work on its objects in
++    parallel ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:ToJSON Archive][instance:ToJSON Archive]]). Records use ~OverloadedRecordDot~, so write
+     ~obj.orgDoc.cells~, not a selector function. The full list of language
+     extensions is in [[id:fd28007a-3f93-4393-979b-30b0d18416ff::Default GHC extensions][Default GHC extensions]].
+ 
+   - Shared types: Put a type that more than one module uses in
+     [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::module:Lilac.Types][module:Lilac.Types]]. Explain it next to the code that first needs
+@@ -78,22 +82,30 @@ Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+     modification time changes, and ~make~ and ~lilac serve~ take it as changed.
+     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:changedFiles][f:changedFiles]] makes this comparison, and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] is
+     an example of its use.
+ 
+   - Error messages: Fail with ~die~ and a message that names the file, says
+-    what is wrong, and says what to do about it, as
+-    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFileOrDie][f:decodeFileOrDie]] does. A message about a place in a document
++    what is wrong, and says what to do about it, such as the one that
++    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFile][f:decodeFile]] makes. A message about a place in a document
+     starts with ~path:line:column:~, so that editors can jump to it
+     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]). Never let a Haskell exception reach the user
+     with a backtrace.
+ 
+   - Work on many files at once: Use ~mapConcurrently~ when each file is
+     independent of the others, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] does. Force the
+     result inside the thread with ~evaluate~, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]] does,
+     because Haskell is lazy, and the work would otherwise happen later, in the
+     main thread.
+ 
++  - Pure work on many values at once: Use [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:evaluateInParallel][f:evaluateInParallel]] for a list
++    of pure values that don't depend on each other, as [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveMain][f:weaveMain]]
++    does for the cells of a page. It returns a plain list, so it also works
++    outside of ~IO~, where ~mapConcurrently~ doesn't. It only evaluates the
++    outermost part of each value. So give it values where that does all of the
++    work, such as strict ~Text~, or the work would still happen later, on one
++    core.
++
+   - Command-line options: Each subcommand has a record of options and an
+     ~OptionHandler~ for it ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:OptionHandler][data:OptionHandler]]), built with
+     [[https://hackage.haskell.org/package/optparse-applicative][optparse-applicative]]. A long help text goes in a ~txt~ block of its own,
+     which the handler embeds, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangleOptsHandler][f:tangleOptsHandler]] does.
+ 
+-- 
+2.56.1
+
