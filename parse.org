@@ -752,6 +752,7 @@ module Lilac.Parse
     genHeadingOidStack,
     isLineLabel,
     isNumericText,
+    leavesDirectory,
     maskToStyles,
     normaliseTanglePath,
     normalizeInput,
@@ -1187,6 +1188,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:failIfBlockInsideListItem>>
 <<f:assertUniqueTanglePath>>
 <<f:normaliseTanglePath>>
+<<f:leavesDirectory>>
 <<f:orgmodeTanglePathError>>
 <<f:blockParser>>
 <<f:firstParentOid>>
@@ -1847,6 +1849,16 @@ failIfUnsupportedKeyword offset key =
           ("link", "Lilac doesn't expand link abbreviations; write the whole link instead"), -- (ref:f:failIfUnsupportedKeyword-link)
           ("html_head", htmlHeadReason), -- (ref:f:failIfUnsupportedKeyword-html-head)
           ("html_head_extra", htmlHeadReason),
+          ("html", exportReason), -- (ref:f:failIfUnsupportedKeyword-export)
+          ("ascii", exportReason),
+          ("beamer", exportReason),
+          ("latex", exportReason),
+          ("man", exportReason),
+          ("markdown", exportReason),
+          ("md", exportReason),
+          ("odt", exportReason),
+          ("texinfo", exportReason),
+          ("attr_html", attrHtmlReason), -- (ref:f:failIfUnsupportedKeyword-attr-html)
           ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), -- (ref:f:failIfUnsupportedKeyword-dynamic-block)
           ("call", "Lilac doesn't run blocks"), -- (ref:f:failIfUnsupportedKeyword-babel)
           ("results", resultsReason),
@@ -1860,13 +1872,17 @@ failIfUnsupportedKeyword offset key =
           ("srcname", spellingOf "name"),
           ("tblname", spellingOf "name")
         ]
-    fileReason, tagsReason, resultsReason, htmlHeadReason :: String
+    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason, attrHtmlReason :: String
     fileReason = "Lilac only reads the content of the document itself"
     tagsReason = "Lilac weaves every heading, whatever its tags"
     resultsReason =
       "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
     htmlHeadReason =
       "Lilac doesn't put it into the <head> of the page; use the \"injection\" of the \"htmlHead\" table of Lilac.toml instead, which goes into every page"
+    exportReason =
+      "Lilac has no use for text that is written for one export format, such as raw HTML; leave out the line, or write its text in Org instead"
+    attrHtmlReason =
+      "Lilac doesn't put HTML attributes onto the page; for a figure, use \"#+width:\" and \"#+height:\" for its size, and \"#+caption:\" for its alt text"
     spellingOf :: String -> String
     spellingOf newKey =
       "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
@@ -1914,6 +1930,57 @@ it "0002-doc-metadata-link" $ do
   forM_ ["#+HTML_HEAD: <style>p { color: red; }</style>", "#+html_head_extra: <meta name=\"x\">"] $ \line ->
     L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines [line, "", "text"])
       `shouldSatisfy` either (T.isInfixOf "is not supported, because Lilac doesn't put it into the <head> of the page") (const False)
+#+end_src
+
+Each exporter of Orgmode also has a keyword for text that only it should use
+[[(f:failIfUnsupportedKeyword-export)]]. For example, Orgmode puts the text of an
+~#+html:~ line onto the page as it is, and the text of a ~#+latex:~ line into the
+LaTeX file. Lilac can do neither, because it weaves the text of a document as it
+is. This is also why it fails for export snippets, such as ~@@html:<b>@@~ (see
+[[f:exportSnippetParser]]). Without a check, these lines would be missing from the
+page, without a word, if they were at the top of a document or right above a
+cell. You may think that dropping a ~#+latex:~ line does no harm, because Orgmode
+leaves it out of a web page too. But Lilac only makes web pages, so such a line
+could never do anything. See [[t:0002-meta-export-formats]].
+
+#+name: t:0002-meta-export-formats
+#+begin_src haskell
+it "0002-meta-export-formats" $ do
+  let failsFor :: Text -> Either Text a -> Bool
+      failsFor key =
+        either
+          (T.isInfixOf $ "#+" <> key <> " is not supported, because Lilac has no use for text that is written for one export format")
+          (const False)
+      doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
+  forM_ ["html", "ascii", "beamer", "latex", "man", "markdown", "md", "odt", "texinfo"] $ \key -> do
+    let line = "#+" <> T.toUpper key <> ": <b>x</b>"
+    doc [line, "", "text"] `shouldSatisfy` failsFor key
+    doc ["text", "", line, "| a |"] `shouldSatisfy` failsFor key
+    doc ["text", "", line, "", "more"] `shouldSatisfy` failsFor key
+#+end_src
+
+An ~#+attr_html:~ line [[(f:failIfUnsupportedKeyword-attr-html)]] gives HTML
+attributes to the cell below it. Most of these only change how the cell looks,
+such as ~:width 300~. But an attribute can also hold text for the reader, as in
+~:alt A map of the city~. Without a check, that text would be missing from the
+page, without a word. We don't look for the attributes that hold text, because
+Lilac doesn't use any of the others either. A figure has its own keywords for
+its size, and its caption becomes the ~alt~ text of the image (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveFigure][f:weaveFigure]]), so the error names those.
+
+We still accept the same kind of line for the other export formats, such as
+~#+attr_latex:~. It only has settings for a file that Lilac never makes. See
+[[t:0002-meta-attr-html]].
+
+#+name: t:0002-meta-attr-html
+#+begin_src haskell
+it "0002-meta-attr-html" $ do
+  let doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
+  forM_ ["#+attr_html: :alt A map of the city", "#+ATTR_HTML: :width 300"] $ \line ->
+    forM_ [[line, "", "text"], ["text", "", line, "| a |"], ["text", "", "#+type: figure", line, "[[file:x.svg]]"]] $ \ls ->
+      doc ls
+        `shouldSatisfy` either (T.isInfixOf "#+attr_html is not supported, because Lilac doesn't put HTML attributes onto the page") (const False)
+  doc ["text", "", "#+attr_latex: :align c", "| a |"] `shouldSatisfy` isRight
 #+end_src
 
 Orgmode also reads a few old spellings of keywords
@@ -12390,7 +12457,7 @@ even drop them from the metadata. So once a parser knows which kind of cell it h
 reads the keywords with [[f:cellMetaParser]], which fails for those that the cell
 doesn't use, as Lilac does for block headers that it doesn't understand (see
 [[id:6d2cc73c-c051-4013-b0fb-91b070f297ad][Block headers]] in the User Manual). We still take any other keyword, such as
-Orgmode's ~#+attr_html:~, as for the metadata of the document (see
+Orgmode's ~#+attr_latex:~, as for the metadata of the document (see
 [[f:docMetaEntryParser]]).
 
 The error points at the first line after the keywords
@@ -12475,7 +12542,7 @@ it "0007-keywords-unused-by-cell" $ do
     `shouldSatisfy` failsWith "the \"#+width:\" line above this equation does nothing, because only a figure uses it"
   parse ["#+type: figure", "| a |"]
     `shouldSatisfy` failsWith "the \"#+type:\" line above this table does nothing, because only a figure uses it"
-  parse ["#+caption: A table.", "#+attr_html: :class x", "| a |"]
+  parse ["#+caption: A table.", "#+attr_latex: :align c", "| a |"]
     `shouldSatisfy` isRight
 #+end_src
 
@@ -12795,7 +12862,7 @@ blockMetaEntryParser = do
   when (key == "tangle" && (elem value ["", "."] || namesDirectory (T.unpack rawValue))) $ do
     MP.setOffset o -- (ref:blockMetaEntryParser-no-file)
     fail $ "tangle path " <> show rawValue <> " does not name a file"
-  when (key == "tangle" && leavesOutDir (T.unpack value)) $ do
+  when (key == "tangle" && leavesDirectory (T.unpack value)) $ do
     MP.setOffset o -- (ref:blockMetaEntryParser-leavesOutDir)
     fail
       $ "tangle path "
@@ -12812,7 +12879,6 @@ blockMetaEntryParser = do
         <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] -- (ref:blockMetaEntryParser-isKeywordLetter)
     isSpaceOrTab c = c == ' ' || c == '\t'
-    leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
     namesDirectory path =
       hasTrailingPathSeparator path || elem (takeFileName path) [".", ".."]
 #+end_src
@@ -13049,7 +13115,8 @@ normalization), and fails if it names a directory in this way. See
 A tangle path must also stay inside the directory that ~lilac tangle~ writes to,
 which is its ~--out-dir~. So [[f:blockMetaEntryParser]] fails for a path that is
 absolute, or that still has a ~..~ in it after normalization
-[[(blockMetaEntryParser-leavesOutDir)]]. Such a ~..~ can only be at its start.
+[[(blockMetaEntryParser-leavesOutDir)]], which [[f:leavesDirectory]] finds out. Such a
+~..~ can only be at its start.
 ~lilac tangle~ joins the tangle path onto ~--out-dir~ as it is, so ~../x~ would be
 written next to that directory, and an absolute path could go anywhere at all.
 If we allowed this, tangling someone else's archive could write any file that
@@ -13058,6 +13125,20 @@ that Git tracks in ~--out-dir~. If a document in a subdirectory tangles files
 into the rest of the repository, tangle it with ~--out-dir~ set to the top of
 the repository instead. See
 [[ti:0007-blocks-tangle-path-parent]] and [[ti:0007-blocks-tangle-path-absolute]].
+
+#+name: f:leavesDirectory
+#+begin_src haskell
+leavesDirectory :: FilePath -> Bool
+leavesDirectory path = isAbsolute path || elem ".." (splitDirectories path)
+#+end_src
+
+[[f:leavesDirectory]] has a name of its own because the paths of objects and of
+images decide where Lilac writes too, so [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]] and
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]] need the same check. So does
+[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]], for the paths in an archive that someone could have
+edited by hand. The check only looks at the text of the path.
+So it also says yes for ~a/../b~, which doesn't leave the directory, unless the
+path was normalized first.
 
 #+name: ti:0007-blocks-tangle-path-parent
 #+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-parent
@@ -21118,6 +21199,8 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-exclude-tags>>
 <<t:0002-meta-babel-and-spellings>>
 <<t:0002-doc-metadata-link>>
+<<t:0002-meta-export-formats>>
+<<t:0002-meta-attr-html>>
 <<t:0004-headings>>
 <<t:0004-headings-20>>
 <<t:0004-headings-extension-before-title>>

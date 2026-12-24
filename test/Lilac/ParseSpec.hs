@@ -452,6 +452,27 @@ spec = do
       L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines [line, "", "text"])
         `shouldSatisfy` either (T.isInfixOf "is not supported, because Lilac doesn't put it into the <head> of the page") (const False)
 
+  it "0002-meta-export-formats" $ do
+    let failsFor :: Text -> Either Text a -> Bool
+        failsFor key =
+          either
+            (T.isInfixOf $ "#+" <> key <> " is not supported, because Lilac has no use for text that is written for one export format")
+            (const False)
+        doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
+    forM_ ["html", "ascii", "beamer", "latex", "man", "markdown", "md", "odt", "texinfo"] $ \key -> do
+      let line = "#+" <> T.toUpper key <> ": <b>x</b>"
+      doc [line, "", "text"] `shouldSatisfy` failsFor key
+      doc ["text", "", line, "| a |"] `shouldSatisfy` failsFor key
+      doc ["text", "", line, "", "more"] `shouldSatisfy` failsFor key
+
+  it "0002-meta-attr-html" $ do
+    let doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
+    forM_ ["#+attr_html: :alt A map of the city", "#+ATTR_HTML: :width 300"] $ \line ->
+      forM_ [[line, "", "text"], ["text", "", line, "| a |"], ["text", "", "#+type: figure", line, "[[file:x.svg]]"]] $ \ls ->
+        doc ls
+          `shouldSatisfy` either (T.isInfixOf "#+attr_html is not supported, because Lilac doesn't put HTML attributes onto the page") (const False)
+    doc ["text", "", "#+attr_latex: :align c", "| a |"] `shouldSatisfy` isRight
+
   shouldFailWithMessage
     "0004-headings"
     "found 4 asterisks for this heading, but lilac_maxHeadingLevel = 3"
@@ -2601,7 +2622,7 @@ spec = do
       `shouldSatisfy` failsWith "the \"#+width:\" line above this equation does nothing, because only a figure uses it"
     parse ["#+type: figure", "| a |"]
       `shouldSatisfy` failsWith "the \"#+type:\" line above this table does nothing, because only a figure uses it"
-    parse ["#+caption: A table.", "#+attr_html: :class x", "| a |"]
+    parse ["#+caption: A table.", "#+attr_latex: :align c", "| a |"]
       `shouldSatisfy` isRight
 
   shouldFailWithMessage

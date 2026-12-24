@@ -9,6 +9,7 @@ module Lilac.Parse
     genHeadingOidStack,
     isLineLabel,
     isNumericText,
+    leavesDirectory,
     maskToStyles,
     normaliseTanglePath,
     normalizeInput,
@@ -614,6 +615,16 @@ failIfUnsupportedKeyword offset key =
           ("link", "Lilac doesn't expand link abbreviations; write the whole link instead"), --
           ("html_head", htmlHeadReason), --
           ("html_head_extra", htmlHeadReason),
+          ("html", exportReason), --
+          ("ascii", exportReason),
+          ("beamer", exportReason),
+          ("latex", exportReason),
+          ("man", exportReason),
+          ("markdown", exportReason),
+          ("md", exportReason),
+          ("odt", exportReason),
+          ("texinfo", exportReason),
+          ("attr_html", attrHtmlReason), --
           ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), --
           ("call", "Lilac doesn't run blocks"), --
           ("results", resultsReason),
@@ -627,13 +638,17 @@ failIfUnsupportedKeyword offset key =
           ("srcname", spellingOf "name"),
           ("tblname", spellingOf "name")
         ]
-    fileReason, tagsReason, resultsReason, htmlHeadReason :: String
+    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason, attrHtmlReason :: String
     fileReason = "Lilac only reads the content of the document itself"
     tagsReason = "Lilac weaves every heading, whatever its tags"
     resultsReason =
       "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
     htmlHeadReason =
       "Lilac doesn't put it into the <head> of the page; use the \"injection\" of the \"htmlHead\" table of Lilac.toml instead, which goes into every page"
+    exportReason =
+      "Lilac has no use for text that is written for one export format, such as raw HTML; leave out the line, or write its text in Org instead"
+    attrHtmlReason =
+      "Lilac doesn't put HTML attributes onto the page; for a figure, use \"#+width:\" and \"#+height:\" for its size, and \"#+caption:\" for its alt text"
     spellingOf :: String -> String
     spellingOf newKey =
       "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
@@ -2200,7 +2215,7 @@ blockMetaEntryParser = do
   when (key == "tangle" && (elem value ["", "."] || namesDirectory (T.unpack rawValue))) $ do
     MP.setOffset o --
     fail $ "tangle path " <> show rawValue <> " does not name a file"
-  when (key == "tangle" && leavesOutDir (T.unpack value)) $ do
+  when (key == "tangle" && leavesDirectory (T.unpack value)) $ do
     MP.setOffset o --
     fail
       $ "tangle path "
@@ -2217,7 +2232,6 @@ blockMetaEntryParser = do
         <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] --
     isSpaceOrTab c = c == ' ' || c == '\t'
-    leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
     namesDirectory path =
       hasTrailingPathSeparator path || elem (takeFileName path) [".", ".."]
 
@@ -2316,6 +2330,9 @@ normaliseTanglePath =
     collapse (dir : dirs) ".."
       | dir /= "..", not (isAbsolute dir) = dirs --
     collapse dirs part = part : dirs
+
+leavesDirectory :: FilePath -> Bool
+leavesDirectory path = isAbsolute path || elem ".." (splitDirectories path)
 
 orgmodeTanglePathError :: Text -> Maybe String
 orgmodeTanglePathError path

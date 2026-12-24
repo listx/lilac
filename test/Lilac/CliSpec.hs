@@ -48,6 +48,7 @@ import System.Directory
     createFileLink,
     doesDirectoryExist,
     doesFileExist,
+    doesPathExist,
     executable,
     findExecutable,
     getModificationTime,
@@ -350,6 +351,28 @@ spec = around withProject $ do
       buildFoo dir
       runInOk dir "lilac" ["tangle", "project.larc"]
       readFileBS (dir </> "hello.txt") `shouldReturn` "hello\n"
+    it "refuses an archive with a path outside of --out-dir, as weave does" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      archive <- decodeUtf8 <$> readFileBS (dir </> "project.larc")
+      let absolute = T.pack dir <> "/abs/"
+      for_
+        [ ("hello.txt", "../hello.txt", " (tangle path in foo.lobj)"), --
+          ("hello.txt", absolute <> "hello.txt", " (tangle path in foo.lobj)"),
+          ("foo.lobj", "../foo.lobj", " (object)"),
+          ("foo.lobj", "sub/../../foo.lobj", " (object)"),
+          ("foo.lobj", absolute <> "foo.lobj", " (object)")
+        ]
+        $ \(old, new, kind) -> do
+          writeFileText (dir </> "edited.larc")
+            $ T.replace ("\"" <> old <> "\"") ("\"" <> new <> "\"") archive
+          for_ [["tangle"], ["weave", "--write-css"]] $ \args -> do
+            (exitCode, output) <- runIn dir "lilac" $ args <> ["edited.larc", "--out-dir", "out"]
+            exitCode `shouldBe` ExitFailure 1
+            toString output
+              `shouldContain` ("Found paths in \"edited.larc\" that lead outside of --out-dir:\n  " <> toString (new <> kind))
+            for_ ["out", "abs", "hello.txt", "foo.html"] $ \path ->
+              doesPathExist (dir </> path) `shouldReturn` False
     it "takes only one archive, as weave and lint do" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
