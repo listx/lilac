@@ -121,6 +121,15 @@ spec = around withProject $ do
       readFileBS (fresh </> "site" </> "index.html") `shouldReturn` "mine"
       doesDirectoryExist (fresh </> "site" </> "vendor") `shouldReturn` True
       doesFileExist (fresh </> "index.org") `shouldReturn` False
+    it "refuses to overwrite a .objects file that is already there" $ \dir -> do
+      let fresh = dir </> "fresh"
+      createDirectory fresh
+      writeFileText (fresh </> ".objects") "mine"
+      (exitCode, output) <- runIn fresh "lilac" ["init"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "\n  .objects"
+      listDirectory fresh `shouldReturn` [".objects"]
+      readFileBS (fresh </> ".objects") `shouldReturn` "mine"
     it "says that make failed, without a backtrace" $ \dir -> do
       let fresh = dir </> "fresh"
       createDirectory fresh
