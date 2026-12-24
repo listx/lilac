@@ -10,6 +10,8 @@ Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
 :ID:       2896767c-5461-490c-bca3-17bca6f17b91
 :END:
 
+Audited: 604b303a4042961ef01ef788698d94275c070346
+
 The rest of this document uses these words. The [[id:a84a785d-5910-473a-8995-1fbfa5ea05d0][global glossary]] has the others.
 
   - document: An Org file that Lilac reads. It must start with a properties
@@ -21,8 +23,8 @@ The rest of this document uses these words. The [[id:a84a785d-5910-473a-8995-1fb
     a flat list of cells, not a tree.
 
   - block: A cell that holds source code, between ~#+begin_src~ and
-    ~#+end_src~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Block][data:Block]]). A block has a name if it has a
-    ~#+name:~ line.
+    ~#+end_src~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:Block][data:Block]]). Example, export, quote, and
+    verse blocks are blocks too. A block has a name if it has a ~#+name:~ line.
 
   - Noweb reference: The name of a block in ~<<~ and ~>>~ inside another
     block. Tangling replaces it with the contents of the named block.
@@ -50,6 +52,8 @@ The rest of this document uses these words. The [[id:a84a785d-5910-473a-8995-1fb
 :PROPERTIES:
 :ID:       266d34fa-cf62-42b4-b332-87fce9507feb
 :END:
+
+Audited: 604b303a4042961ef01ef788698d94275c070346
 
 Lilac is one Haskell program, a library and an executable. Each Haskell module
 below is tangled from one Org file. The figure shows how the main modules call
@@ -96,7 +100,9 @@ These are the pieces, and what each one is responsible for:
     are explained where they are first needed, mainly in the parser, and only
     gathered here. The separate ~lilac-internal~ library holds the constructor of
     ~GPath~ ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::module:Lilac.Types.Internal][module:Lilac.Types.Internal]]). This way only ~Lilac.Types~
-    and the tests can make a ~GPath~ without checking that it is a valid path.
+    and the tests can use it. The other pieces make a ~GPath~ with
+    [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::f:encodeGPath][f:encodeGPath]], which checks that it is a valid path. A
+    ~GPath~ decoded from JSON is not checked.
 
   - ~Lilac.Compile~: Makes an object out of an ~OrgDoc~ ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkObject][f:mkObject]]),
     and an archive out of objects ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]]). Making the archive
@@ -121,9 +127,11 @@ These are the pieces, and what each one is responsible for:
     CLI embeds that file at compile time ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacJs][f:lilacJs]]), so ~lilac weave
     --write-js~ needs no JavaScript tools.
 
-  - ~Lilac.Serve~: Serves a directory over HTTP, watches it for changed HTML
-    files, and tells the browser to reload over a WebSocket
-    ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::module:Lilac.Serve][module:Lilac.Serve]]). It depends on none of the other pieces.
+  - ~Lilac.Serve~: Watches a directory for changed files, and tells the browser
+    to reload over a WebSocket ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::module:Lilac.Serve][module:Lilac.Serve]]). The CLI runs
+    the web server itself, and wraps it in the middleware of this module
+    ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:liveReloadMiddleware][f:liveReloadMiddleware]]). It depends on none of the other
+    pieces.
 
   - ~Lilac.Util~: Reads and writes files for the other pieces, with the
     errors that Lilac prints for them ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Lilac.Util][module:Lilac.Util]]).
@@ -143,6 +151,8 @@ These are the pieces, and what each one is responsible for:
 :PROPERTIES:
 :ID:       97d182c9-5e73-436f-bd66-fd357bc1f256
 :END:
+
+Audited: 604b303a4042961ef01ef788698d94275c070346
 
 Each subcommand is one flow. A project runs ~compile~, ~archive~, and then
 ~tangle~, ~weave~, or ~lint~, in that order, as the ~Makefile~ of ~lilac init~ does.
@@ -171,7 +181,7 @@ arrow from CLI.e to Weave.w color gray
 arrow from CLI.e to Compile.w thick color red "2" bold above aligned
 arrow from CLI.e to Parse.w thick color red "1" bold above aligned
 arrow from Weave.s to Compile.n color gray
-arrow from Compile.s to Parse.n color gray
+arrow from Compile.s to Parse.n thick color red " 2" bold ljust
 arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e color gray
 #+end_src
 
@@ -184,14 +194,18 @@ arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e
      [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:orgDocParser][f:orgDocParser]].
 
   2) The same thread makes an object out of the ~OrgDoc~ with [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkObject][f:mkObject]],
-     and turns it into JSON. It evaluates that JSON before it returns
+     which uses ~Lilac.Parse~ to read the OIDs of headings
+     ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:validateOidText][f:validateOidText]]). It turns the object
+     into JSON, and evaluates that JSON before it returns
      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(lilacCompile-evaluate)][(lilacCompile-evaluate)]]). Haskell is lazy, so the parsing would
      otherwise happen in the main thread, one document after another.
 
   3) The CLI writes each object next to its document, as ~<name>.lobj~, but
      only those whose contents changed. It writes none of them if any document
      failed to parse, and reports the errors of all of them, so that a ~make~
-     that compiles many documents at once shows every mistake.
+     that compiles many documents at once shows every mistake. But it stops at
+     the first document that it can't read, or that isn't UTF-8
+     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readFileOrDie][f:readFileOrDie]]).
 
 ** ~lilac archive~
 
@@ -255,7 +269,7 @@ Weave: box "Lilac.Weave" mono fit at CLI + (2.8in, 0.4in)
 Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
 Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
 
-arrow from CLI.e to Tangle.w thick color red "1" bold above aligned
+arrow from CLI.e to Tangle.w thick color red "1, 3" bold above aligned
 arrow from CLI.e to Weave.w color gray
 arrow from CLI.e to Compile.w color gray
 arrow from CLI.e to Parse.w color gray
@@ -297,11 +311,11 @@ Compile: box "Lilac.Compile" mono fit at CLI + (2.8in, -0.4in)
 Parse: box "Lilac.Parse" mono fit at CLI + (2.8in, -1.2in)
 
 arrow from CLI.e to Tangle.w color gray
-arrow from CLI.e to Weave.w thick color red "2" bold above aligned
+arrow from CLI.e to Weave.w thick color red "2, 5" bold above aligned
 arrow from CLI.e to Compile.w thick color red "1" bold above aligned
 arrow from CLI.e to Parse.w color gray
 arrow from Weave.s to Compile.n thick color red " 3" bold ljust
-arrow from Compile.s to Parse.n color gray
+arrow from Compile.s to Parse.n thick color red " 3" bold ljust
 arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e thick color red " 4" bold ljust
 #+end_src
 
@@ -321,9 +335,10 @@ arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e
      be busy long after the others are done.
 
   3) The weaver calls ~Lilac.Compile~ to name the cells that it links to
-     ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:gciToName][f:gciToName]]).
+     ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:gciToName][f:gciToName]]). For a heading, that calls the helpers on
+     prose of ~Lilac.Parse~.
 
-  4) The weaver calls ~Lilac.Parse~ for helpers on prose, such as
+  4) The weaver also calls these helpers itself, such as
      [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:compressProse][f:compressProse]].
 
   5) The CLI checks every page for an HTML ~id~ that appears twice
@@ -353,5 +368,8 @@ figure of their own.
   - ~lilac init~: Writes a starter ~index.org~ and ~Lilac.toml~. It refuses to
     overwrite any file that is already there ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]]). Then it
     runs its own binary to compile, archive, and tangle the new ~index.org~,
-    which tangles the ~Makefile~ and the other starter files. Last, it runs
+    which tangles the ~Makefile~ and the other starter files. With
+    ~--only-local-imports~, it runs the two tangled scripts that download
+    MathJax and the fonts ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:vendor-mathjax][text:vendor-mathjax]],
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:vendor-source-fonts][text:vendor-source-fonts]]). Last, it runs
     ~make tangle weave~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]]).
