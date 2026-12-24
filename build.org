@@ -1063,9 +1063,13 @@ test: tangle
 We build with ~-Weverything~ (see [[ghc:Warn everything]]), but a warning doesn't stop
 the build, so that we can try things out while we work. ~CABAL_FLAGS~ lets CI ask
 for more. CI runs the tests with ~--ghc-options=-Werror~ (see [[(GHA-Werror)]]), so
-that a warning fails the build there. The changed options make Cabal build all
-of our components again, which also covers the library and the executable that
-~make tangle~ built before without ~-Werror~.
+that a warning fails the build there.
+
+That option isn't enough by itself, because ~make tangle~ has already built the
+library and the executable without it. GHC doesn't compile a module again just
+because the options about warnings are different, so their warnings would go by.
+Only the modules of the tests, which are not built yet, would be checked. So CI
+also passes ~-fforce-recomp~, which makes GHC compile every module again.
 
 ** Run benchmarks
 :PROPERTIES:
@@ -2676,8 +2680,8 @@ To update an action, pick a release, and look up its commit with ~git ls-remote
 the tag that ends with ~^{}~, use the hash of that line, because the other one is
 the hash of the tag object.
 
-The tests run with ~-Werror~ [[(GHA-Werror)]], so that a change that makes GHC warn
-fails CI (see [[make:Run tests]]).
+The tests run with ~-Werror~ and ~-fforce-recomp~ [[(GHA-Werror)]], so that a change
+that makes GHC warn fails CI (see [[make:Run tests]]).
 
 #+name: GHA-publish
 #+header: :tangle .github/workflows/build-and-publish-site.yml
@@ -2724,7 +2728,7 @@ jobs:
         run: nix-shell --run "make build-release"
 
       - name: Test
-        run: nix-shell --run "make test CABAL_FLAGS=--ghc-options=-Werror" # (ref:GHA-Werror)
+        run: nix-shell --run "make test CABAL_FLAGS='--ghc-options=-Werror --ghc-options=-fforce-recomp'" # (ref:GHA-Werror)
 
       - name: Print lilac version
         run: result/bin/lilac --version
