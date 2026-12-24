@@ -3,7 +3,7 @@
 :END:
 #+title: Architecture
 
-Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
 
 * Words
 :PROPERTIES:
@@ -129,8 +129,11 @@ These are the pieces, and what each one is responsible for:
     errors that Lilac prints for them ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Lilac.Util][module:Lilac.Util]]).
     Every subcommand writes its output through [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]],
     which writes all of the files that it is given, or none of them.
+    It also has [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:evaluateInParallel][f:evaluateInParallel]], with which the CLI,
+    ~Lilac.Types~, and ~Lilac.Weave~ spread pure work over all cores.
 
-  - Build: The ~Makefile~, the Nix files, the linters, and CI, all in
+  - Build: The ~Makefile~, the Nix files, the linters, the benchmarks
+    ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run benchmarks][make:Run benchmarks]]), and CI, all in
     [[id:fd28007a-3f93-4393-979b-30b0d18416ff::Makefile][build.org]]. The ~Makefile~ runs Lilac on its own
     documents ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Tangle sources][make:Tangle sources]]). So a change that breaks Lilac
     can stop the build from tangling the fix (see
@@ -218,7 +221,8 @@ arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e
 
 ~lilac archive~ combines objects into one archive ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacArchive][f:lilacArchive]]):
 
-  1) The CLI reads each object. It refuses an object path that leaves the
+  1) The CLI reads each object, and then decodes all of them in parallel
+     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacArchive-parallel)][(f:lilacArchive-parallel)]]). It refuses an object path that leaves the
      current directory ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]]), because weaving puts each
      page at the path of its object.
 
@@ -312,7 +316,9 @@ arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e
      [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:prepareCitations][f:prepareCitations]], before it weaves any page. This is because
      a page can show glossary terms from other pages, along with their
      citations. Then it weaves all pages at once, in separate threads, with
-     [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]].
+     [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]]. The cells of each page are woven in parallel
+     too ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveMain][f:weaveMain]]), because the largest page would otherwise still
+     be busy long after the others are done.
 
   3) The weaver calls ~Lilac.Compile~ to name the cells that it links to
      ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:gciToName][f:gciToName]]).

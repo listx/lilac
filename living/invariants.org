@@ -3,7 +3,7 @@
 :END:
 #+title: Invariants and Sharp Edges
 
-Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
 
 * Invariants
 
@@ -264,8 +264,21 @@ can hold anything.
     files at once, so a crash between two renames leaves only some of them new.
 
   - Objects outlive their documents: The object of a renamed or removed
-    document stays on disk, and one from an older version of Lilac fails to
-    decode ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFileOrDie][f:decodeFileOrDie]]). Delete it, or make it again.
+    document stays on disk, and one from an older version of Lilac can fail to
+    decode ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFile][f:decodeFile]]). Delete it, or make it again.
+
+  - The JSON instances of ~Archive~ are written by hand: Both
+    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:ToJSON Archive][instance:ToJSON Archive]] and [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:FromJSON Archive][instance:FromJSON Archive]] list
+    the fields of an archive. If you add a field, GHC fails when the second one
+    leaves it out, but says nothing about the first. ~lilac archive~ would then
+    write an archive that no other subcommand can decode.
+
+  - The parser has shortcuts for plain text: [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:startsPlainLine][f:startsPlainLine]],
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:plainWordsParser][f:plainWordsParser]], and [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:plainBlockTextParser][f:plainBlockTextParser]] each accept
+    text without trying the parsers for special syntax, because no such syntax
+    can start with the characters that they accept. If you add syntax that can,
+    such as a line that starts with a keyword made of letters, change them too.
+    Otherwise the parser takes it for plain text, and reports no error.
 
   - ~lilac weave~ runs where ~lilac archive~ ran: The paths of objects,
     bibliographies, and images in an archive are relative to that directory
