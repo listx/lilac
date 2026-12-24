@@ -1190,9 +1190,11 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:firstParentOid>>
 <<f:blockStartParser>>
 <<f:failIfNeverClosed>>
+<<f:skipLinesTill>>
 <<f:spacesToEndOfLine>>
 <<f:endLineParser>>
 <<f:bTokenParser>>
+<<f:plainBlockTextParser>>
 <<f:zeroBTokensParser>>
 <<f:someBTokensParser>>
 <<f:nowebEscapeParser>>
@@ -13495,7 +13497,7 @@ blockStartParser = do
     ("no line after it is \"#+end_" <> blockType <> "\"")
     ( let endLine = endLineParser $ "#+end_" <> blockType -- (ref:f:blockStartParser-endLineParser)
        in endLine
-            <|> MP.try (MP.skipManyTill MP.anySingle (MP.try $ char '\n' >> endLine))
+            <|> MP.try (skipLinesTill endLine)
     )
   pure (blockName, finalKVs, blockType, srcLang)
   where
@@ -13587,6 +13589,17 @@ failIfNeverClosed beginOffset what missing endParser = do
       $ what
       <> " that starts here is never closed: "
       <> missing
+#+end_src
+
+[[f:skipLinesTill]] does the search for a block. Only a whole line can end a block,
+so it skips one line at a time, and not one character at a time.
+
+#+name: f:skipLinesTill
+#+begin_src haskell
+skipLinesTill :: OrgParser a -> OrgParser a
+skipLinesTill endLine = do
+  _ <- MP.takeWhileP Nothing (/= '\n')
+  MP.try (char '\n' >> endLine) <|> (char '\n' >> skipLinesTill endLine)
 #+end_src
 
 The search ends at the first end line, which is also where the block ends. So
@@ -14101,7 +14114,8 @@ references in a robust way.
 #+name: f:bTokenParser
 #+begin_src haskell
 bTokenParser :: Bool -> Bool -> Bool -> OrgParser BToken
-bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
+bTokenParser isSrcBlock nowebOn lineLabelOn =
+  MP.choice $ (BTokenString <$> plainBlockTextParser) : parsers -- (ref:f:bTokenParser-plain)
   where
     baseParsers :: [OrgParser BToken]
     baseParsers =
@@ -14132,6 +14146,33 @@ bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
         (lineLabelOn, BTokenLinkTarget <$> lineLabelParser)
       ]
 #+end_src
+
+Most of the text in a block can't start a Noweb reference or a line label,
+though, and trying each of these parsers for every single word is slow. So before
+all of them we try [[f:plainBlockTextParser]] [[(f:bTokenParser-plain)]], which takes as
+much of the line as it can at once.
+
+#+name: f:plainBlockTextParser
+#+begin_src haskell
+plainBlockTextParser :: OrgParser Text
+plainBlockTextParser = do
+  input <- MP.getInput
+  let line = T.takeWhile (`notElem` ['\n', '<', '@']) input
+      (text, rest) = T.breakOn " (" line
+      len = T.length text + (if T.null rest then 0 else 1) -- (ref:f:plainBlockTextParser-label)
+  if T.null line || T.isPrefixOf "(" line
+    then MP.empty
+    else MP.takeP Nothing len
+#+end_src
+
+It stops where one of the other parsers could have something to do. Noweb
+references start with a ~<~, and an escaped one with a ~@~. A line label starts with
+a ~(~, but only at the start of the text or after a space, because the other
+parsers take a word such as ~f(ref:x)~ as a whole. So if there is a space before a
+~(~, we take the text up to and including that space
+[[(f:plainBlockTextParser-label)]]. The next token then starts with the ~(~, which we
+leave to the other parsers. The newline is for the ending condition of
+[[f:someBTokensParser]].
 
 The need to detect Noweb references is why ~baseParsers~
 [[(f:bTokenParser-baseParsers)]] has individual (separate) parsers; having these
@@ -14298,14 +14339,22 @@ tokens).
 #+name: f:compressBTokens
 #+begin_src haskell
 compressBTokens :: [BToken] -> [BToken]
-compressBTokens = reverse . foldl' f []
+compressBTokens bTokens = case splitLeadingTexts bTokens of
+  ([], []) -> []
+  ([], token : rest) -> token : compressBTokens rest
+  (texts, rest) -> BTokenString (T.concat texts) : compressBTokens rest
   where
-    f :: [BToken] -> BToken -> [BToken]
-    f [] token = token : []
-    f ((BTokenString text1) : rest) (BTokenString text2) =
-      (BTokenString $ T.append text1 text2) : rest
-    f acc token = token : acc
+    splitLeadingTexts :: [BToken] -> ([Text], [BToken])
+    splitLeadingTexts = \case
+      BTokenString text : rest ->
+        let (texts, rest') = splitLeadingTexts rest
+         in (text : texts, rest')
+      rest -> ([], rest)
 #+end_src
+
+We collect all neighboring texts first, and then join them with a single
+~T.concat~. If we appended them one by one, each step would copy all of the text
+that we already have.
 
 *** Noweb references
 :PROPERTIES:

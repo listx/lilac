@@ -2459,7 +2459,7 @@ blockStartParser = do
     ("no line after it is \"#+end_" <> blockType <> "\"")
     ( let endLine = endLineParser $ "#+end_" <> blockType --
        in endLine
-            <|> MP.try (MP.skipManyTill MP.anySingle (MP.try $ char '\n' >> endLine))
+            <|> MP.try (skipLinesTill endLine)
     )
   pure (blockName, finalKVs, blockType, srcLang)
   where
@@ -2482,6 +2482,11 @@ failIfNeverClosed beginOffset what missing endParser = do
       <> " that starts here is never closed: "
       <> missing
 
+skipLinesTill :: OrgParser a -> OrgParser a
+skipLinesTill endLine = do
+  _ <- MP.takeWhileP Nothing (/= '\n')
+  MP.try (char '\n' >> endLine) <|> (char '\n' >> skipLinesTill endLine)
+
 spacesToEndOfLine :: OrgParser ()
 spacesToEndOfLine = void $ MP.takeWhileP (Just "space") (\c -> c == ' ' || c == '\t')
 
@@ -2492,7 +2497,8 @@ endLineParser line = MP.try $ do
   void $ char '\n'
 
 bTokenParser :: Bool -> Bool -> Bool -> OrgParser BToken
-bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
+bTokenParser isSrcBlock nowebOn lineLabelOn =
+  MP.choice $ (BTokenString <$> plainBlockTextParser) : parsers --
   where
     baseParsers :: [OrgParser BToken]
     baseParsers =
@@ -2522,6 +2528,16 @@ bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
         ),
         (lineLabelOn, BTokenLinkTarget <$> lineLabelParser)
       ]
+
+plainBlockTextParser :: OrgParser Text
+plainBlockTextParser = do
+  input <- MP.getInput
+  let line = T.takeWhile (`notElem` ['\n', '<', '@']) input
+      (text, rest) = T.breakOn " (" line
+      len = T.length text + (if T.null rest then 0 else 1) --
+  if T.null line || T.isPrefixOf "(" line
+    then MP.empty
+    else MP.takeP Nothing len
 
 zeroBTokensParser :: Text -> OrgParser [BToken]
 zeroBTokensParser blockType = do
@@ -2765,13 +2781,17 @@ ignoreSpecialCommas = reverse . fst . foldl' f ([], True)
       | otherwise = line
 
 compressBTokens :: [BToken] -> [BToken]
-compressBTokens = reverse . foldl' f []
+compressBTokens bTokens = case splitLeadingTexts bTokens of
+  ([], []) -> []
+  ([], token : rest) -> token : compressBTokens rest
+  (texts, rest) -> BTokenString (T.concat texts) : compressBTokens rest
   where
-    f :: [BToken] -> BToken -> [BToken]
-    f [] token = token : []
-    f ((BTokenString text1) : rest) (BTokenString text2) =
-      (BTokenString $ T.append text1 text2) : rest
-    f acc token = token : acc
+    splitLeadingTexts :: [BToken] -> ([Text], [BToken])
+    splitLeadingTexts = \case
+      BTokenString text : rest ->
+        let (texts, rest') = splitLeadingTexts rest
+         in (text : texts, rest')
+      rest -> ([], rest)
 
 padConsecutiveNowebLinks :: [BToken] -> [BToken]
 padConsecutiveNowebLinks blockBody =
