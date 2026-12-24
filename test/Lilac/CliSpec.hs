@@ -54,6 +54,7 @@ import System.Directory
     getModificationTime,
     getPermissions,
     listDirectory,
+    makeAbsolute,
     pathIsSymbolicLink,
     removeDirectoryRecursive,
     removeFile,
@@ -802,7 +803,7 @@ runIn dir program args = do
 
 runWithoutPath :: FilePath -> [String] -> IO (ExitCode, Text)
 runWithoutPath dir args = do
-  lilac <- fromMaybe "lilac" <$> findExecutable "lilac"
+  lilac <- makeAbsolute . fromMaybe "lilac" =<< findExecutable "lilac" --
   createDirectoryIfMissing True $ dir </> "empty"
   runIn dir "env" $ ["PATH=" <> dir </> "empty", lilac] <> args
 
