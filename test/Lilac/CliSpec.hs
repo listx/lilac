@@ -49,6 +49,8 @@ import System.Directory
     doesDirectoryExist,
     doesFileExist,
     executable,
+    findExecutable,
+    getModificationTime,
     getPermissions,
     listDirectory,
     pathIsSymbolicLink,
@@ -120,6 +122,15 @@ spec = around withProject $ do
       readFileBS (fresh </> "site" </> "index.html") `shouldReturn` "mine"
       doesDirectoryExist (fresh </> "site" </> "vendor") `shouldReturn` True
       doesFileExist (fresh </> "index.org") `shouldReturn` False
+    it "refuses to overwrite a .objects file that is already there" $ \dir -> do
+      let fresh = dir </> "fresh"
+      createDirectory fresh
+      writeFileText (fresh </> ".objects") "mine"
+      (exitCode, output) <- runIn fresh "lilac" ["init"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "\n  .objects"
+      listDirectory fresh `shouldReturn` [".objects"]
+      readFileBS (fresh </> ".objects") `shouldReturn` "mine"
     it "says that make failed, without a backtrace" $ \dir -> do
       let fresh = dir </> "fresh"
       createDirectory fresh
@@ -130,6 +141,15 @@ spec = around withProject $ do
       toString output
         `shouldContain` "lilac init: \"make tangle weave\" failed, after the new files were written"
       toString output `shouldNotContain` "HasCallStack"
+    it "says that make is missing, without a backtrace" $ \dir -> do
+      let fresh = dir </> "fresh"
+      createDirectory fresh
+      (exitCode, output) <- runWithoutPath fresh ["init"] --
+      exitCode `shouldBe` ExitFailure 1
+      toString output
+        `shouldContain` "lilac init: could not start make, after the new files were written; once it is installed, run \"make tangle weave\": "
+      toString output `shouldNotContain` "HasCallStack"
+      doesFileExist (fresh </> "Makefile") `shouldReturn` True
     it "builds a change to Lilac.toml, with what needs it, in one make" $ \dir -> do
       writeFileBS (dir </> "ieee.csl") =<< readFileBS "csl-styles/ieee.csl" --
       writeFileText (dir </> "bib.json") "[{\"id\": \"a\", \"type\": \"book\", \"title\": \"A Book\"}]"
@@ -381,6 +401,28 @@ spec = around withProject $ do
       toString output `shouldContain` "out/z.txt\": "
       readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
       (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "z.txt"] --
+    it "puts the files that it replaced back when it can't replace one of them" $ \dir -> do
+      let build text names = do
+            writeFooOrg dir
+              $ T.concat
+                [ "#+header: :tangle out/" <> name <> "\n#+begin_src txt\n" <> text <> "\n#+end_src\n\n"
+                | name <- names
+                ]
+            buildFoo dir
+      build "old" ["a.txt"]
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      oldTime <- getModificationTime (dir </> "out" </> "a.txt")
+      build "new" ["a.txt", "b.txt", T.replicate 256 "z"] --
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "could not write "
+      readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
+      getModificationTime (dir </> "out" </> "a.txt") `shouldReturn` oldTime
+      listDirectory (dir </> "out") `shouldReturn` ["a.txt"]
+      build "new" ["a.txt"]
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "new\n"
+      listDirectory (dir </> "out") `shouldReturn` ["a.txt"] --
     it "keeps the symbolic link and the mode of a file that it rewrites" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
@@ -402,8 +444,10 @@ spec = around withProject $ do
       isExecutable (dir </> "hello.txt") `shouldReturn` False
       permissions <- getPermissions (dir </> "hello.sh")
       setPermissions (dir </> "hello.sh") $ setOwnerExecutable False permissions
+      oldTime <- getModificationTime (dir </> "hello.sh") --
       runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
       isExecutable (dir </> "hello.sh") `shouldReturn` True
+      getModificationTime (dir </> "hello.sh") `shouldReturn` oldTime
 
   describe "lilac weave" $ do
     it "works with any locale" $ \dir -> do
@@ -646,6 +690,11 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "run it inside a Git working tree"
       toString output `shouldNotContain` "HasCallStack"
+    it "says that Git is missing, without a backtrace" $ \dir -> do
+      (exitCode, output) <- runWithoutPath dir ["lint", "hello-world.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "lilac lint: could not start git, to list the files that it tracks: "
+      toString output `shouldNotContain` "HasCallStack"
     it "names the pathspecs when Git can't read one of them" $ \dir -> do
       runInOk dir "git" ["init", "--quiet"]
       writeFileText
@@ -727,6 +776,12 @@ runIn :: FilePath -> FilePath -> [String] -> IO (ExitCode, Text)
 runIn dir program args = do
   (exitCode, out, err) <- readProcess . setWorkingDir dir $ proc program args
   pure (exitCode, decodeUtf8 out <> decodeUtf8 err)
+
+runWithoutPath :: FilePath -> [String] -> IO (ExitCode, Text)
+runWithoutPath dir args = do
+  lilac <- fromMaybe "lilac" <$> findExecutable "lilac"
+  createDirectoryIfMissing True $ dir </> "empty"
+  runIn dir "env" $ ["PATH=" <> dir </> "empty", lilac] <> args
 
 runInOk :: FilePath -> FilePath -> [String] -> IO ()
 runInOk dir program args = do

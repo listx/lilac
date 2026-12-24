@@ -65,19 +65,19 @@ scriptPaths archive outDir =
 
 expandRootBlock :: Archive -> (Text, OsPath, GPath, Block) -> Either String (OsPath, Text)
 expandRootBlock archive (tPath, tanglePath, gpath, rootBlock) = do
-  expanded <-
+  (expanded, trimEnd) <-
     first (\errMsg -> T.unpack tPath <> ": " <> errMsg) --
       $ expandBlock archive gpath rootBlock ""
   Right
     ( tanglePath,
       maybeAddShebang rootBlock --
         . withFinalNewline
-        $ expanded
+        $ trimIf trimEnd expanded --
     )
   where
     withFinalNewline :: Text -> Text
     withFinalNewline text
-      | T.null text || T.isSuffixOf "\n" text = text
+      | T.null text = text --
       | otherwise = text <> "\n"
     maybeAddShebang :: Block -> Text -> Text
     maybeAddShebang block text
@@ -85,13 +85,13 @@ expandRootBlock archive (tPath, tanglePath, gpath, rootBlock) = do
           shebang <> "\n" <> text
       | otherwise = text
 
-expandBlock :: Archive -> GPath -> Block -> Text -> Either String Text
+expandBlock :: Archive -> GPath -> Block -> Text -> Either String (Text, Bool)
 expandBlock archive gpath block existingPrefix =
   let acc = "" :: Text
       prefix = "" :: Text
       linkOnLine = False
       trimEnd = False
-   in fmap (\(text, _, _, trim) -> trimIf trim text)
+   in fmap (\(text, _, _, trim) -> (text, trim)) --
         $ foldlM expand (acc, prefix, linkOnLine, trimEnd) block.body
   where
     expand (acc, _, _, trimEnd) BTokenPadding =
@@ -120,7 +120,7 @@ expandBlock archive gpath block existingPrefix =
       | Just gci <- lookup linkOid archive.symbols,
         Just (_, (CBlock targetBlock)) <- gciToObjCell archive gci,
         Just targetGPath <- gciToObjPath archive gci = do
-          expanded <-
+          (expanded, trimEnd) <-
             expandBlock archive targetGPath targetBlock $ existingPrefix <> prefix
           let endsLine = T.any (== '\n') expanded
           when (linkOnLine && endsLine) --
@@ -138,7 +138,7 @@ expandBlock archive gpath block existingPrefix =
                 <> expanded,
               prefix,
               True,
-              T.null $ getPrefix expanded --
+              trimEnd || (T.null $ getPrefix expanded) --
             )
       | otherwise = Right (acc, prefix, linkOnLine, False) --
     expand (acc, prefix, linkOnLine, _) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))

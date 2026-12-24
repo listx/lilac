@@ -2796,10 +2796,9 @@ whitespace).
 
 #+end_src
 
-We have to put in two newlines above because during parsing we will lose one
-newline (it is used to parse the ~"\n#+end_src"~ string; see [[f:someBTokensParser]]).
-This leaves us with just one newline in
-[[file:test/Lilac/ParseSpec/0001-blankline]].
+We have to put in two empty lines above, because a block with only one is the same
+as an empty block (see [[f:zeroBTokensParser]]), and
+[[file:test/Lilac/ParseSpec/0001-blankline]] would then be an empty file.
 
 #+name: t:0001-blankline
 #+begin_src haskell
@@ -2807,10 +2806,6 @@ shouldParseWith
   "0001-blankline"
   (L.defaultOrgDoc nilOid [])
 #+end_src
-
-Aside: [[ti:0001-blankline]] in HTML looks like there is no content (this is
-intentional), because [[f:zeroBTokensParser]] parses it the same way it parses a
-block with zero bytes in it (see [[ti:0007-blocks-empty]]).
 
 Parsing comments should also result in a blank document.
 
@@ -14119,7 +14114,8 @@ just before we start parsing for ~bTokens~.
 
 In other words, there is no easy way to tell Megaparsec to ensure that we are at
 the beginning of a line. To work around this, we check whether the block is
-empty with [[f:zeroBTokensParser]].
+empty with [[f:zeroBTokensParser]]. A block with only one empty line in it counts as
+empty too (see [[ti:0007-blocks-empty]]).
 
 #+name: f:zeroBTokensParser
 #+begin_src haskell

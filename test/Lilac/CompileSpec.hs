@@ -113,6 +113,19 @@ spec = do
     )
 
   expectArchiveError
+    ["0401-broken-links-citations"]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found broken links:",
+            "  id:00000000-0000-0000-0000-00000000d017::citation-prefix (test/Lilac/CompileSpec/0401-broken-links-citations)",
+            "  id:00000000-0000-0000-0000-00000000d017::citation-suffix (test/Lilac/CompileSpec/0401-broken-links-citations)",
+            "  id:00000000-0000-0000-0000-00000000d017::cite-prefix (test/Lilac/CompileSpec/0401-broken-links-citations)",
+            "  id:00000000-0000-0000-0000-00000000d017::cite-suffix (test/Lilac/CompileSpec/0401-broken-links-citations)"
+          ]
+    )
+
+  expectArchiveError
     ["0401-broken-links-paragraph"]
     ( toString
         $ T.intercalate
@@ -194,6 +207,16 @@ spec = do
     )
 
   expectArchiveError
+    ["0405-noweb-links-to-line-labels"]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found Noweb references to something other than a source block:",
+            "  id:00000000-0000-0000-0000-00000000d051::(x) in block \"a\" (test/Lilac/CompileSpec/0405-noweb-links-to-line-labels)"
+          ]
+    )
+
+  expectArchiveError
     [ "0408-links-to-hidden-index-blocks-a",
       "0408-links-to-hidden-index-blocks-b"
     ]
@@ -212,6 +235,16 @@ spec = do
           "\n"
           [ "Found \"[[file:...]]\" links to Lilac documents, which can only be linked to by their ID:",
             "  0409-file-links-to-documents-b.org (test/Lilac/CompileSpec/0409-file-links-to-documents-a): link to it as [[id:00000000-0000-0000-0000-00000000d091]]"
+          ]
+    )
+
+  expectArchiveError
+    ["0409-file-links-to-documents-citation", "0409-file-links-to-documents-b.org"]
+    ( toString
+        $ T.intercalate
+          "\n"
+          [ "Found \"[[file:...]]\" links to Lilac documents, which can only be linked to by their ID:",
+            "  0409-file-links-to-documents-b.org (test/Lilac/CompileSpec/0409-file-links-to-documents-citation): link to it as [[id:00000000-0000-0000-0000-00000000d091]]"
           ]
     )
 

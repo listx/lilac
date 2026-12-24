@@ -178,6 +178,7 @@ spec = do
                         }
               ]
             bAnchor = "test_2FLilac_2FWeaveSpec_2F0300-weave-block-children-elsewhere-b~b-shared" :: String
+        mapM_ hasUniqueHtmlIds $ weave "-a" <> weave "-b"
         it "gives each link in the block an ID of its own" $ do
           let wovenA = T.unpack . T.concat $ weave "-a"
           wovenA `shouldContain` "id=\"lb-b-x~b-shared\""
@@ -414,9 +415,11 @@ spec = do
 
   describe "0305-gtoc-no-root-index" $ do
     result <- runIO $ getWovenFromPath "0300-weave-styled-text"
-    it "weaves no site contents" $ case result of
-      Right woven -> T.isInfixOf "Site contents" woven `shouldBe` False
-      Left errMsg -> expectationFailure errMsg
+    case result of
+      Right woven -> do
+        it "weaves no site contents" $ T.isInfixOf "Site contents" woven `shouldBe` False
+        hasUniqueHtmlIds woven
+      Left errMsg -> it "programmer error" $ expectationFailure errMsg
 
   describe "0306-root-relative-prefix" $ do
     pathObjs <-
@@ -446,6 +449,7 @@ spec = do
             woven = LW.renderAsText weaveConf $ LW.weaveObject obj
             bPath :: String
             bPath = "/docs/test/Lilac/WeaveSpec/0306-root-relative-prefix-b.html"
+        hasUniqueHtmlIds woven
         it "prefixes all links to the other document" $ do
           T.unpack woven `shouldContain` ("href=\"" <> bPath <> "\"")
           T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#ll--lbl-\"")
@@ -479,6 +483,7 @@ spec = do
                   hasFavicon = False
                 }
             woven = LW.renderAsText weaveConf $ LW.weaveObject obj
+        hasUniqueHtmlIds woven
         it "percent-encodes the paths of documents and files" $ do
           T.unpack woven
             `shouldContain` "href=\"/test/Lilac/WeaveSpec/0307-path-encoding%20b%23.html\""
@@ -514,6 +519,7 @@ spec = do
             woven = LW.renderAsText weaveConf $ LW.weaveObject obj
             bPath :: String
             bPath = "/test/Lilac/WeaveSpec/0308-global-glossary-b.html"
+        hasUniqueHtmlIds woven
         it "links the footnotes of a term from another document to that document" $ do
           T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#footnote-x\"")
           T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#footnote-y\"")
@@ -1207,9 +1213,12 @@ weaveExpect path needles = do
       Right haystack -> do
         let (name, expectations) = searchOrderedNeedles haystack needles
         it name $ sequence_ expectations
-        it "has unique HTML ids" $ do
-          LW.findDuplicateHtmlIds haystack `shouldBe` [] --
+        hasUniqueHtmlIds haystack --
       Left errMsg -> it "programmer error" $ expectationFailure errMsg
+
+hasUniqueHtmlIds :: Text -> Spec
+hasUniqueHtmlIds woven =
+  it "has unique HTML ids" $ LW.findDuplicateHtmlIds woven `shouldBe` []
 
 getCiteprocResultFromPath :: FilePath -> IO (Either String (CP.Result Prose))
 getCiteprocResultFromPath path = do

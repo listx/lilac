@@ -55,8 +55,8 @@ import Lilac.Types
         CRichBlock,
         CTable
       ),
-    Citation (cites),
-    Cite (id),
+    Citation (cites, prefix, suffix),
+    Cite (id, prefix, suffix),
     Command (PrintBibliography),
     Figure (caption, link, meta, parentOid),
     Footnote (body, name),
@@ -611,9 +611,11 @@ findNowebLinksToNonBlocks pathObjs symbols =
         CBlock block <- obj.orgDoc.cells,
         BTokenLinkTarget (LinkTargetOid linkOid) <- block.body,
         Just gci <- [lookup linkOid symbols],
-        not $ member gci blockGCIs
+        isLineLabel linkOid || (not $ member gci blockGCIs)
       ]
   where
+    isLineLabel :: LinkOid -> Bool
+    isLineLabel linkOid = T.isPrefixOf "(" linkOid.name --
     blockGCIs :: Set GCI
     blockGCIs =
       fromList --
@@ -754,7 +756,9 @@ fileLinks :: [(GPath, Object)] -> [(GPath, FilePath)]
 fileLinks pathObjs =
   [ (gPath, filePath)
   | (gPath, obj) <- pathObjs,
-    filePath <- concatMap extractFilesFromCell obj.orgDoc.cells
+    filePath <-
+      concatMap extractFilesFromCell obj.orgDoc.cells
+        <> concatMap (concatMap extractFilesFromProse . citationProse) obj.orgDoc.citations
   ]
   where
     extractFilesFromCell :: Cell -> [FilePath]
@@ -1071,6 +1075,7 @@ findLinkOids orgDoc =
     . Set.toList
     . fromList
     $ concatMap searchInsideProse orgDoc.cells
+    <> concatMap (foldl' getLinksFromProse [] . citationProse) orgDoc.citations --
   where
     searchInsideProse cell = case cell of --
       CBlock block -> foldl' getLinkFromBToken [] block.body
@@ -1102,6 +1107,12 @@ findLinkOids orgDoc =
       LinkTargetOid linkOid -> linkOid : acc
       LinkTargetLineLabel linkOid -> linkOid : acc
       _ -> acc
+
+citationProse :: Citation -> [Prose]
+citationProse citation =
+  citation.prefix
+    : citation.suffix
+    : concatMap (\cite -> [cite.prefix, cite.suffix]) citation.cites
 
 type PathState :: Type
 data PathState = PathState

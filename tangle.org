@@ -142,19 +142,19 @@ would expand (and write) most root blocks several times. For Lilac itself,
 #+begin_src haskell
 expandRootBlock :: Archive -> (Text, OsPath, GPath, Block) -> Either String (OsPath, Text)
 expandRootBlock archive (tPath, tanglePath, gpath, rootBlock) = do
-  expanded <-
+  (expanded, trimEnd) <-
     first (\errMsg -> T.unpack tPath <> ": " <> errMsg) -- (ref:f:expandRootBlock-error)
       $ expandBlock archive gpath rootBlock ""
   Right
     ( tanglePath,
       maybeAddShebang rootBlock -- (ref:f:expandRootBlock-maybeAddShebang)
         . withFinalNewline
-        $ expanded
+        $ trimIf trimEnd expanded -- (ref:f:expandRootBlock-trimIf)
     )
   where
     withFinalNewline :: Text -> Text
     withFinalNewline text
-      | T.null text || T.isSuffixOf "\n" text = text
+      | T.null text = text -- (ref:f:expandRootBlock-empty)
       | otherwise = text <> "\n"
     maybeAddShebang :: Block -> Text -> Text
     maybeAddShebang block text
@@ -185,7 +185,11 @@ scriptPaths archive outDir =
 #+end_src
 
 Every line of the file ends with a newline, including the last one, so a file
-ends with a newline even though the body of a block doesn't.
+ends with a newline even though the body of a block doesn't. If the body itself
+ends with a newline, then the last line of the block is empty, and we add a
+newline for that line too. Otherwise the file would have one line less than the
+block. The exception is a block that expands to nothing
+[[(f:expandRootBlock-empty)]]. It has no lines, so its file is empty.
 
 We don't trim the whitespace at the end of each line here. You may think that we
 should trim the spaces of every line, because a prefix given to an empty line
@@ -204,13 +208,13 @@ archive from ~lilac archive~, which fails for links that lead nowhere
 
 #+name: f:expandBlock
 #+begin_src haskell
-expandBlock :: Archive -> GPath -> Block -> Text -> Either String Text
+expandBlock :: Archive -> GPath -> Block -> Text -> Either String (Text, Bool)
 expandBlock archive gpath block existingPrefix =
   let acc = "" :: Text
       prefix = "" :: Text
       linkOnLine = False
       trimEnd = False
-   in fmap (\(text, _, _, trim) -> trimIf trim text)
+   in fmap (\(text, _, _, trim) -> (text, trim)) -- (ref:f:expandBlock-trimEnd-result)
         $ foldlM expand (acc, prefix, linkOnLine, trimEnd) block.body
   where
     expand (acc, _, _, trimEnd) BTokenPadding =
@@ -239,7 +243,7 @@ expandBlock archive gpath block existingPrefix =
       | Just gci <- lookup linkOid archive.symbols,
         Just (_, (CBlock targetBlock)) <- gciToObjCell archive gci,
         Just targetGPath <- gciToObjPath archive gci = do
-          expanded <-
+          (expanded, trimEnd) <-
             expandBlock archive targetGPath targetBlock $ existingPrefix <> prefix
           let endsLine = T.any (== '\n') expanded
           when (linkOnLine && endsLine) -- (ref:f:expandBlock-multi-line-error)
@@ -257,7 +261,7 @@ expandBlock archive gpath block existingPrefix =
                 <> expanded,
               prefix,
               True,
-              T.null $ getPrefix expanded -- (ref:f:expandBlock-trimEnd-last-line)
+              trimEnd || (T.null $ getPrefix expanded) -- (ref:f:expandBlock-trimEnd-last-line)
             )
       | otherwise = Right (acc, prefix, linkOnLine, False) -- (ref:f:expandBlock-no-block)
     expand (acc, prefix, linkOnLine, _) (BTokenLinkTarget (LinkTargetLineLabel lineLabel))
@@ -399,7 +403,8 @@ it after a prefix. If the line then ends, it trims the whitespace at its end wit
 
   - the text ends with an empty line, after the prefix
     [[(f:expandBlock-trimEnd-prefix)]], or with a Noweb reference that expands to
-    an empty line [[(f:expandBlock-trimEnd-last-line)]];
+    nothing, or to text whose last line is like this
+    [[(f:expandBlock-trimEnd-last-line)]];
 
   - a Noweb reference expands to text whose first line is empty
     [[(f:expandBlock-trimEnd-first-line)]], in which case the text before the
@@ -409,9 +414,24 @@ it after a prefix. If the line then ends, it trims the whitespace at its end wit
     ~x = 1 -- (ref:x)~, which would otherwise leave a space after the ~--~.
 
 The line ends if the next text starts with a newline [[(f:expandBlock-trimEnd)]],
-with padding, or with the end of the block. Text on the same line (such as the
-~, ~ in ~foo(<<a>>, <<b>>)~) means that the line didn't end, so we keep the
+with padding, or with the end of the root block. Text on the same line (such as
+the ~, ~ in ~foo(<<a>>, <<b>>)~) means that the line didn't end, so we keep the
 whitespace before it.
+
+The end of any other block doesn't end the line, because more text can come
+after the reference to it. If ~a~ ends with an empty line in
+
+#+header: :noweb off
+#+begin_src txt
+    <<a>><<b>>
+#+end_src
+
+then the text of ~b~ goes on that line, and it needs the prefix before it. So
+[[f:expandBlock]] doesn't trim the end of its own text. It returns ~trimEnd~ along
+with the text [[(f:expandBlock-trimEnd-result)]], and leaves it to the block with
+the reference to trim it. At the end of the root block, [[f:expandRootBlock]] does
+[[(f:expandRootBlock-trimIf)]]. See
+[[t:0101-block-expansion-text-after-empty-last-line]].
 
 #+name: f:trimIf
 #+begin_src haskell
@@ -787,6 +807,93 @@ checkExpansionOfText
           "mid",
           "",
           "  c1  "
+        ]
+    )
+  ]
+#+end_src
+
+Empty lines at the end of a block stay in the file.
+
+#+name: t:0101-block-expansion-empty-lines-at-end
+#+begin_src haskell
+checkExpansionOfText
+  ( T.unlines
+      [ ":PROPERTIES:",
+        ":ID:       00000000-0000-0000-0000-00000000e015",
+        ":END:",
+        "",
+        "#+header: :tangle one.txt",
+        "#+begin_src text",
+        "a",
+        "",
+        "#+end_src",
+        "",
+        "#+header: :tangle two.txt",
+        "#+begin_src text",
+        "a",
+        "",
+        "",
+        "#+end_src",
+        "",
+        "#+header: :tangle empty.txt",
+        "#+begin_src text",
+        "#+end_src"
+      ]
+  )
+  [("one.txt", "a\n\n"), ("two.txt", "a\n\n\n"), ("empty.txt", "")]
+#+end_src
+
+A reference to a block that ends with an empty line can have text after it. That
+text gets the prefix, like every other line. Without any text there, the line
+stays empty. The first empty line of the output is only padding
+[[(t:0101-block-expansion-text-after-empty-last-line-padding)]], because the first
+two lines both end with a reference.
+
+#+name: t:0101-block-expansion-text-after-empty-last-line
+#+header: :noweb off
+#+begin_src haskell
+checkExpansionOfText
+  ( T.unlines
+      [ ":PROPERTIES:",
+        ":ID:       00000000-0000-0000-0000-00000000e016",
+        ":END:",
+        "",
+        "#+header: :tangle a.txt",
+        "#+begin_src text",
+        "    <<c>><<d>>",
+        "    <<c>>",
+        "    <<nested>>e",
+        "    <<c>>",
+        "#+end_src",
+        "",
+        "#+name: c",
+        "#+begin_src text",
+        "c",
+        "",
+        "#+end_src",
+        "",
+        "#+name: nested",
+        "#+begin_src text",
+        "<<c>>",
+        "#+end_src",
+        "",
+        "#+name: d",
+        "#+begin_src text",
+        "d",
+        "#+end_src"
+      ]
+  )
+  [ ( "a.txt",
+      T.unlines
+        [ "    c",
+          "    d",
+          "", -- (ref:t:0101-block-expansion-text-after-empty-last-line-padding)
+          "    c",
+          "",
+          "    c",
+          "    e",
+          "    c",
+          ""
         ]
     )
   ]
@@ -1609,6 +1716,8 @@ Below are all of the individual test cases.
 <<t:0101-block-expansion-prefix-nonspace>>
 <<t:0101-block-expansion-prefix-nonspace-nested>>
 <<t:0101-block-expansion-trailing-whitespace>>
+<<t:0101-block-expansion-empty-lines-at-end>>
+<<t:0101-block-expansion-text-after-empty-last-line>>
 <<t:0101-block-expansion-special-commas>>
 <<t:0101-block-expansion-prefix-line-label>>
 <<t:0101-block-expansion-prefix-padding>>

@@ -920,7 +920,9 @@ lilacWeave globalOpts weaveOpts = do
         M.fromList
           <$> mapConcurrently
             ( \(objPath, obj) ->
-                (objPath,) <$> LW.prepareCitations projectConf objPath obj externalFiles
+                fmap (objPath,)
+                  . evaluate --
+                  =<< LW.prepareCitations projectConf objPath obj externalFiles
             )
             (M.toList archive.objects)
       pages <-
@@ -1125,7 +1127,7 @@ lilacInit globalOpts initOpts = do
             then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
             else []
       generatedPaths :: [FilePath]
-      generatedPaths = ["index.lobj", "hello-world.larc", "site"] --
+      generatedPaths = ["index.lobj", "hello-world.larc", ".objects", "site"] --
   existingFiles <-
     filterM (D.doesPathExist . P.unsafeEncodeUtf) $ filesToWrite <> generatedPaths
   unless (null existingFiles) --
@@ -1205,7 +1207,15 @@ bootstrapLilac initOpts = do
   self <- getExecutablePath --
   let run :: String -> FilePath -> [String] -> IO ()
       run description program args = do
-        (exitCode, outputLBS) <- readProcessStdout $ proc program args
+        (exitCode, outputLBS) <-
+          startOrDie --
+            ( "lilac init: could not start "
+                <> program
+                <> ", after the new files were written; once it is installed, run "
+                <> show description
+            )
+            . readProcessStdout
+            $ proc program args
         putLBS outputLBS
         unless (exitCode == ExitSuccess) --
           . die
@@ -1330,13 +1340,19 @@ gitLsFiles projectConfPath outDir pathspecs = do
   let config
         | null dir = proc "git" args
         | otherwise = setWorkingDir dir $ proc "git" args --
-  (exitCode, out) <- readProcessStdout config
+  (exitCode, out) <-
+    startOrDie "lilac lint: could not start git, to list the files that it tracks" --
+      $ readProcessStdout config
   confPath <- P.decodeUtf projectConfPath
   unless (exitCode == ExitSuccess)
     . die --
     $ "lilac lint: could not list the files that Git tracks; run it inside a Git working tree, and check that Git can read the nonTangledPathspecs of "
     <> show confPath
   pure out
+
+startOrDie :: String -> IO a -> IO a
+startOrDie errMsg start =
+  either (\e -> die $ errMsg <> ": " <> show e) pure =<< try @IOException start
 
 diffSorted :: [Text] -> [Text] -> [(Bool, Text)]
 diffSorted [] [] = []
