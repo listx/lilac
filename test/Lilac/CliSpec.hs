@@ -444,8 +444,10 @@ spec = around withProject $ do
       isExecutable (dir </> "hello.txt") `shouldReturn` False
       permissions <- getPermissions (dir </> "hello.sh")
       setPermissions (dir </> "hello.sh") $ setOwnerExecutable False permissions
+      oldTime <- getModificationTime (dir </> "hello.sh") --
       runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
       isExecutable (dir </> "hello.sh") `shouldReturn` True
+      getModificationTime (dir </> "hello.sh") `shouldReturn` oldTime
 
   describe "lilac weave" $ do
     it "works with any locale" $ \dir -> do

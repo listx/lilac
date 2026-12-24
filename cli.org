@@ -4319,6 +4319,10 @@ name is too long for the filesystem [[(t:cli-tangle-long-name)]], so that a rena
 fails after another one went well. That test also checks that the old files are
 gone after a run that succeeds [[(t:cli-tangle-no-old-files)]].
 
+If a script lost its executable bit, ~lilac tangle~ gives it back, but doesn't
+write the file again. So its modification time stays the same
+[[(t:cli-tangle-executable-time)]], and ~make~ doesn't take it for a new file.
+
 #+name: t:cli-tangle
 #+begin_src haskell
 describe "lilac tangle" $ do
@@ -4466,8 +4470,10 @@ describe "lilac tangle" $ do
     isExecutable (dir </> "hello.txt") `shouldReturn` False
     permissions <- getPermissions (dir </> "hello.sh")
     setPermissions (dir </> "hello.sh") $ setOwnerExecutable False permissions
+    oldTime <- getModificationTime (dir </> "hello.sh") -- (ref:t:cli-tangle-executable-time)
     runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
     isExecutable (dir </> "hello.sh") `shouldReturn` True
+    getModificationTime (dir </> "hello.sh") `shouldReturn` oldTime
 #+end_src
 
 ** ~lilac weave~
