@@ -92,20 +92,35 @@ import Data.Aeson
     FromJSONKeyFunction (FromJSONKeyTextParser),
     ToJSON,
     ToJSONKey,
+    defaultOptions,
+    encode,
     fromJSONKey,
+    genericToJSON,
+    pairs,
     parseJSON,
     toEncoding,
     toJSON,
     toJSONKey,
+    withObject,
+    (.=),
   )
+import Data.Aeson.Encoding (pair, unsafeToEncoding)
+import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types
-  ( Parser,
+  ( JSONPath,
+    JSONPathElement (Key),
+    Parser,
     Value (String),
+    explicitParseField,
+    iparseEither,
+    parserThrowError,
     toJSONKeyText,
     withText,
+    (<?>),
   )
 import Data.Bits (setBit)
 import Data.Bits.Bitwise (toListLE)
+import Data.ByteString.Builder (byteString)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Map.Strict qualified as M
@@ -115,10 +130,12 @@ import Data.Tree (Tree)
 import Data.UUID (UUID, fromText, fromWords64)
 import GHC.Generics (Generic, Generically (Generically))
 import Lilac.Types.Internal (GPath (GPath))
+import Lilac.Util qualified as LU
 import Network.URI qualified as N
 import Relude
   ( Bool (False, True),
     Char,
+    Either,
     Enum,
     Eq,
     FilePath,
@@ -134,6 +151,7 @@ import Relude
     Set,
     Show,
     StateT,
+    String,
     Text,
     Type,
     Void,
@@ -142,13 +160,17 @@ import Relude
     abs,
     catMaybes,
     concatMap,
+    either,
     fail,
     filter,
     foldl',
     fromEnum,
+    fromList,
     map,
+    mapM,
     mapMaybe,
     maybe,
+    mconcat,
     mempty,
     not,
     otherwise,
@@ -157,7 +179,10 @@ import Relude
     show,
     sort,
     toEnum,
+    toStrict,
+    uncurry,
     zip,
+    zipWith,
     (!!?),
     ($),
     (&&),
@@ -165,10 +190,12 @@ import Relude
     (.),
     (/=),
     (<),
+    (<$>),
+    (<*>),
     (<>),
     (>),
   )
-import Relude.Extra.Map (keys, lookup)
+import Relude.Extra.Map (elems, keys, lookup)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
 import Text.Megaparsec qualified as MP
@@ -843,8 +870,55 @@ data Archive = Archive
     gtoc :: GTOC --
   }
   deriving stock (Eq, Generic, Show)
-  deriving anyclass (FromJSON)
-  deriving (ToJSON) via Generically Archive
+
+instance ToJSON Archive where
+  toJSON = genericToJSON defaultOptions
+  toEncoding archive =
+    pairs
+      $ mconcat
+        [ pair "objects" . pairs . mconcat $ zipWith pair paths objects,
+          "symbols" .= archive.symbols,
+          "ancestry" .= archive.ancestry,
+          "glossary" .= archive.glossary,
+          "backlinks" .= archive.backlinks,
+          "preciseBacklinks" .= archive.preciseBacklinks,
+          "oidAliases" .= archive.oidAliases,
+          "offsets" .= archive.offsets,
+          "gtoc" .= archive.gtoc
+        ]
+    where
+      paths = map (Key.fromString . decodeGPath) $ keys archive.objects
+      objects =
+        map (unsafeToEncoding . byteString) --
+          . LU.evaluateInParallel
+          . map (toStrict . encode)
+          $ elems archive.objects
+
+instance FromJSON Archive where
+  parseJSON = withObject "Archive" $ \o ->
+    Archive
+      <$> explicitParseField parseObjects o "objects"
+      <*> explicitParseField parseJSON o "symbols"
+      <*> explicitParseField parseJSON o "ancestry"
+      <*> explicitParseField parseJSON o "glossary"
+      <*> explicitParseField parseJSON o "backlinks"
+      <*> explicitParseField parseJSON o "preciseBacklinks"
+      <*> explicitParseField parseJSON o "oidAliases"
+      <*> explicitParseField parseJSON o "offsets"
+      <*> explicitParseField parseJSON o "gtoc"
+    where
+      parseObjects :: Value -> Parser (Map GPath Object)
+      parseObjects value = do
+        values <- parseJSON value
+        fromList
+          <$> mapM
+            (either (uncurry parserThrowError) pure) --
+            (LU.evaluateInParallel . map parseObject $ M.toList values)
+      parseObject :: (GPath, Value) -> Either (JSONPath, String) (GPath, Object)
+      parseObject (path, value) =
+        iparseEither
+          (\v -> (path,) <$> parseJSON v <?> Key (Key.fromString $ decodeGPath path))
+          value
 
 type GCI :: Type
 newtype GCI = GCI

@@ -113,20 +113,35 @@ import Data.Aeson
     FromJSONKeyFunction (FromJSONKeyTextParser),
     ToJSON,
     ToJSONKey,
+    defaultOptions,
+    encode,
     fromJSONKey,
+    genericToJSON,
+    pairs,
     parseJSON,
     toEncoding,
     toJSON,
     toJSONKey,
+    withObject,
+    (.=),
   )
+import Data.Aeson.Encoding (pair, unsafeToEncoding)
+import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types
-  ( Parser,
+  ( JSONPath,
+    JSONPathElement (Key),
+    Parser,
     Value (String),
+    explicitParseField,
+    iparseEither,
+    parserThrowError,
     toJSONKeyText,
     withText,
+    (<?>),
   )
 import Data.Bits (setBit)
 import Data.Bits.Bitwise (toListLE)
+import Data.ByteString.Builder (byteString)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Map.Strict qualified as M
@@ -136,10 +151,12 @@ import Data.Tree (Tree)
 import Data.UUID (UUID, fromText, fromWords64)
 import GHC.Generics (Generic, Generically (Generically))
 import Lilac.Types.Internal (GPath (GPath))
+import Lilac.Util qualified as LU
 import Network.URI qualified as N
 import Relude
   ( Bool (False, True),
     Char,
+    Either,
     Enum,
     Eq,
     FilePath,
@@ -155,6 +172,7 @@ import Relude
     Set,
     Show,
     StateT,
+    String,
     Text,
     Type,
     Void,
@@ -163,13 +181,17 @@ import Relude
     abs,
     catMaybes,
     concatMap,
+    either,
     fail,
     filter,
     foldl',
     fromEnum,
+    fromList,
     map,
+    mapM,
     mapMaybe,
     maybe,
+    mconcat,
     mempty,
     not,
     otherwise,
@@ -178,7 +200,10 @@ import Relude
     show,
     sort,
     toEnum,
+    toStrict,
+    uncurry,
     zip,
+    zipWith,
     (!!?),
     ($),
     (&&),
@@ -186,10 +211,12 @@ import Relude
     (.),
     (/=),
     (<),
+    (<$>),
+    (<*>),
     (<>),
     (>),
   )
-import Relude.Extra.Map (keys, lookup)
+import Relude.Extra.Map (elems, keys, lookup)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
 import Text.Megaparsec qualified as MP
@@ -278,6 +305,8 @@ import Prelude qualified (show)
 
 <<id:01da95fe-ba23-4481-9833-428423392f5f::data:Object>>
 <<id:25827c17-2015-434b-b686-db3d72b2ee4d::data:Archive>>
+<<id:25827c17-2015-434b-b686-db3d72b2ee4d::instance:ToJSON Archive>>
+<<id:25827c17-2015-434b-b686-db3d72b2ee4d::instance:FromJSON Archive>>
 <<id:25827c17-2015-434b-b686-db3d72b2ee4d::newtype:GCI>>
 <<id:730ad104-52c9-49df-bbb9-66d92363bfc1::f:gciToObjCell>>
 <<id:730ad104-52c9-49df-bbb9-66d92363bfc1::f:gciToObjPath>>
