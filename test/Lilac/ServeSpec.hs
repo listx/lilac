@@ -27,3 +27,12 @@ spec = do
     it "rejects encoded parent directory parts" $ do
       LS.staysInRoot (toString $ LS.urlPathToHtmlPath "/%2e%2e/outside.html")
         `shouldBe` False
+
+  describe "addTrailingSlash" $ do
+    it "adds a slash at the end" $ do
+      LS.addTrailingSlash "/design" `shouldBe` "/design/"
+      LS.addTrailingSlash "/a/b%20c" `shouldBe` "/a/b%20c/"
+    it "never gives a path that names a host" $ do
+      LS.addTrailingSlash "//design" `shouldBe` "/design/"
+      LS.addTrailingSlash "///design" `shouldBe` "/design/"
+      LS.addTrailingSlash "" `shouldBe` "/"

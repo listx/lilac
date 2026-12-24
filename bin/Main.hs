@@ -19,6 +19,7 @@ import Data.Text.IO qualified as T
 import Data.Tree (Tree)
 import Data.UUID (UUID)
 import Data.UUID.V4 (nextRandom)
+import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding)
 import GHC.IO.Exception (IOException (ioe_description))
 import Lilac.Compile qualified as LC
 import Lilac.Parse qualified as LP
@@ -204,6 +205,7 @@ import Relude
     show,
     sort,
     stderr,
+    stdin,
     stdout,
     take,
     takeMVar,
@@ -214,6 +216,7 @@ import Relude
     unless,
     when,
     writeIORef,
+    zip,
     ($),
     (&&),
     (-),
@@ -235,6 +238,7 @@ import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
 import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
+import System.IO (hSetEncoding, mkTextEncoding, utf8)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
@@ -545,6 +549,7 @@ boldWhite =
 
 main :: IO ()
 main = do
+  useUtf8 --
   opts <- customExecParser (prefs $ showHelpOnEmpty <> subparserInline) mainOptions --
   isTerminal <- C.hSupportsANSI stdout
   noColorEnv <- lookupEnv "NO_COLOR"
@@ -565,6 +570,12 @@ main = do
       infoOption
         $(lilacVersion)
         (long "version" <> short 'v' <> help "Show version.")
+
+useUtf8 :: IO ()
+useUtf8 = do
+  setLocaleEncoding utf8
+  setFileSystemEncoding =<< mkTextEncoding "UTF-8//ROUNDTRIP" --
+  mapM_ (`hSetEncoding` utf8) [stdin, stdout, stderr] --
 
 lilac :: GlobalOpts -> IO ()
 lilac globalOpts = case globalOpts.subcommand of
@@ -633,8 +644,11 @@ parseRawProjectConf input =
 
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
 lilacCompile _globalOpts compileOpts = do
-  results <-
-    mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs --
+  let inputs = ordNub $ map P.normalise compileOpts.inputs
+  dieForSharedPaths --
+    "Found input files that have the same object:"
+    [(toObjectPath path, path) | path <- inputs]
+  results <- mapConcurrently genObject inputs --
   case [err | Left err <- results] of
     [] -> LU.writeFilesRobustly =<< LU.changedFiles [output | Right output <- results] --
     errs -> die $ intercalate "\n" errs --
@@ -665,7 +679,29 @@ lilacCompile _globalOpts compileOpts = do
                 . toStrict
                 . encode
                 $ LC.mkObject orgDoc --
-            pure $ Right (P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj", json)
+            pure $ Right (toObjectPath inputPath, json)
+
+toObjectPath :: OsPath -> OsPath
+toObjectPath path = P.replaceExtension path $ P.unsafeEncodeUtf "lobj"
+
+dieForSharedPaths :: String -> [(OsPath, OsPath)] -> IO ()
+dieForSharedPaths explanation outputsWithNames = do
+  problems <-
+    mapM describe [group | group@(_, _ : _ : _) <- M.toList namesByOutput]
+  unless (null problems)
+    . die
+    . intercalate "\n"
+    $ explanation
+    : problems
+  where
+    namesByOutput :: Map OsPath [OsPath]
+    namesByOutput =
+      M.fromListWith (\new old -> old <> new) $ map (second pure) outputsWithNames
+    describe :: (OsPath, [OsPath]) -> IO String
+    describe (output, names) = do
+      outputFp <- P.decodeUtf output
+      fps <- mapM P.decodeUtf names
+      pure $ "  " <> outputFp <> ": " <> intercalate ", " fps
 
 lilacArchive :: ArchiveOpts -> IO ()
 lilacArchive archiveOpts = do
@@ -756,7 +792,11 @@ lilacTangle globalOpts tangleOpts = do
   blocks <-
     either die (pure . sort) --
       $ LT.expandRootBlocks archive tangleOpts.outDir --
-  dieForOutputPathsInTheWay [path | (path, _) <- blocks] --
+  let paths = map fst blocks
+  dieForOutputPathsInTheWay paths --
+  resolvedPaths <- mapM D.canonicalizePath paths
+  dieForSharedPaths "Found tangle paths that lead to the same file:" --
+    $ zip resolvedPaths paths
   when (globalOpts.verbose) $ do
     putStrLn' $ "Tangling " <> fp
   tangle globalOpts tangleOpts archive blocks
@@ -1006,7 +1046,7 @@ lilacServe globalOpts serveOpts = do
       `catch` \(e :: SomeException) -> throwTo mainThread e --
   serving <- newIORef False
 
-  let address = serveOpts.host <> ":" <> show serveOpts.port
+  let address = showAddress serveOpts.host serveOpts.port
       settings =
         setBeforeMainLoop announce --
           . setHost (fromString $ toString serveOpts.host) --
@@ -1065,6 +1105,11 @@ lilacServe globalOpts serveOpts = do
       `finally` teardown --
     )
     `catch` cannotServe --
+
+showAddress :: Text -> Int -> Text
+showAddress host port
+  | T.any (== ':') host = "[" <> host <> "]:" <> show port
+  | otherwise = host <> ":" <> show port
 
 lilacInit :: GlobalOpts -> InitOpts -> IO ()
 lilacInit globalOpts initOpts = do

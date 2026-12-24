@@ -27,7 +27,8 @@ for the same effect. See [[id:b0033603-7251-449b-ba7d-be4a1a118fd0::f:lilacServe
 #+header: :tangle src/Lilac/Serve.hs
 #+begin_src haskell
 module Lilac.Serve
-  ( fsWatcher,
+  ( addTrailingSlash,
+    fsWatcher,
     liveReloadMiddleware,
     resolvesInRoot,
     staysInRoot,
@@ -64,6 +65,7 @@ import Network.Wai.Handler.WebSockets (websocketsOr)
 import Network.WebSockets qualified as WS
 import Relude
   ( Bool (False, True),
+    ByteString,
     Either (Left, Right),
     FilePath,
     IO,
@@ -127,6 +129,7 @@ import System.IO (stderr)
 
 <<type:GenMap>>
 <<f:liveReloadMiddleware>>
+<<f:addTrailingSlash>>
 <<f:staysInRoot>>
 <<f:resolvesInRoot>>
 <<f:urlPathToHtmlPath>>
@@ -268,7 +271,7 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
             resp'
               $ responseLBS
                 status301
-                [("Location", rawPath <> "/" <> rawQueryString req')]
+                [("Location", addTrailingSlash rawPath <> rawQueryString req')]
                 ""
         | isHtmlFile -> do
             content <- readStableHtmlFile fullPath logLock verbose -- (ref:f:liveReloadMiddleware-readStableHtmlFile)
@@ -368,6 +371,34 @@ them against ~/~ instead of ~/design/~. So we redirect such a request to the sam
 path with a slash at the end [[(f:liveReloadMiddleware-redirect)]], and keep its
 query string. The browser then asks for ~/design/~, which we serve as described
 above.
+
+#+name: f:addTrailingSlash
+#+begin_src haskell
+addTrailingSlash :: ByteString -> ByteString
+addTrailingSlash rawPath
+  | BS.null path = "/"
+  | otherwise = "/" <> path <> "/"
+  where
+    path = BS.dropWhile (== 47) rawPath -- (ref:f:addTrailingSlash-slashes)
+#+end_src
+
+[[f:addTrailingSlash]] also turns several slashes at the start of the path into one
+[[(f:addTrailingSlash-slashes)]], where 47 is the ASCII code of a slash. A request
+for ~//design~ finds the same directory, but a browser reads ~//design/~ in a
+~Location~ header as the root of a /host/ named ~design~. So we would send the
+browser to some other site.
+
+#+name: t:addTrailingSlash
+#+begin_src haskell
+describe "addTrailingSlash" $ do
+  it "adds a slash at the end" $ do
+    LS.addTrailingSlash "/design" `shouldBe` "/design/"
+    LS.addTrailingSlash "/a/b%20c" `shouldBe` "/a/b%20c/"
+  it "never gives a path that names a host" $ do
+    LS.addTrailingSlash "//design" `shouldBe` "/design/"
+    LS.addTrailingSlash "///design" `shouldBe` "/design/"
+    LS.addTrailingSlash "" `shouldBe` "/"
+#+end_src
 
 A page says ~Cache-Control: no-cache~ [[(f:liveReloadMiddleware-no-cache)]], as every
 other file of the site does (see [[id:b0033603-7251-449b-ba7d-be4a1a118fd0::(f:lilacServe-no-cache)]]), so that the
@@ -1047,9 +1078,10 @@ getTimestamp = do
 :ID:       e2e4e12d-8a06-4647-81f0-d24a59af80e4
 :END:
 
-Most of the server is hard to test without running it, but [[f:urlPathToHtmlPath]]
-and [[f:staysInRoot]] are pure functions. Between them they decide which file a
-request is for, and whether we may read it, so they get tests of their own.
+Most of the server is hard to test without running it, but [[f:urlPathToHtmlPath]],
+[[f:staysInRoot]], and [[f:addTrailingSlash]] are pure functions. The first two decide
+which file a request is for, and whether we may read it, and the last one decides
+where a redirect leads. So they get tests of their own.
 
 #+name: module:Lilac.ServeSpec
 #+header: :tangle test/Lilac/ServeSpec.hs
@@ -1064,6 +1096,7 @@ spec :: Spec
 spec = do
   <<t:urlPathToHtmlPath>>
   <<t:staysInRoot>>
+  <<t:addTrailingSlash>>
 #+end_src
 
 #+name: t:urlPathToHtmlPath

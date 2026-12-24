@@ -39,6 +39,7 @@ import Data.Text.IO qualified as T
 import Data.Tree (Tree)
 import Data.UUID (UUID)
 import Data.UUID.V4 (nextRandom)
+import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding)
 import GHC.IO.Exception (IOException (ioe_description))
 import Lilac.Compile qualified as LC
 import Lilac.Parse qualified as LP
@@ -224,6 +225,7 @@ import Relude
     show,
     sort,
     stderr,
+    stdin,
     stdout,
     take,
     takeMVar,
@@ -234,6 +236,7 @@ import Relude
     unless,
     when,
     writeIORef,
+    zip,
     ($),
     (&&),
     (-),
@@ -255,6 +258,7 @@ import System.Directory.OsPath qualified as D
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
 import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
+import System.IO (hSetEncoding, mkTextEncoding, utf8)
 import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
 import System.OsPath (OsPath)
 import System.OsPath qualified as P
@@ -275,11 +279,14 @@ import WaiAppStatic.Types
 <<Basic colors>>
 
 <<f:lilac-main>>
+<<f:useUtf8>>
 <<f:lilac>>
 <<f:readProjectConf>>
 <<f:parseProjectConf>>
 <<f:parseRawProjectConf>>
 <<f:lilacCompile>>
+<<f:toObjectPath>>
+<<f:dieForSharedPaths>>
 <<f:lilacArchive>>
 <<f:decodeFileOrDie>>
 <<f:decodeArchiveOrDie>>
@@ -297,6 +304,7 @@ import WaiAppStatic.Types
 <<f:weavePage>>
 <<f:lilacJs>>
 <<f:lilacServe>>
+<<f:showAddress>>
 <<f:lilacInit>>
 <<f:mkIndexOrg>>
 <<f:bootstrapLilac>>
@@ -321,6 +329,7 @@ In Haskell, like C, execution starts with the =main= function.
 #+begin_src haskell
 main :: IO ()
 main = do
+  useUtf8 -- (ref:f:lilac-main-useUtf8)
   opts <- customExecParser (prefs $ showHelpOnEmpty <> subparserInline) mainOptions -- (ref:f:lilac-main-prefs)
   isTerminal <- C.hSupportsANSI stdout
   noColorEnv <- lookupEnv "NO_COLOR"
@@ -350,6 +359,35 @@ variable is unset or empty, as described at https://no-color.org. Otherwise the
 escape codes would end up in files, in
 the logs of CI, and in the output that [[f:bootstrapLilac]] passes on from the
 subcommands that it runs.
+
+Before all of that, [[f:useUtf8]] makes us use UTF-8 for all text, whatever the
+locale is [[(f:lilac-main-useUtf8)]]. It has to come first, because the encoding
+also decides how we read the command line arguments.
+
+#+name: f:useUtf8
+#+begin_src haskell
+useUtf8 :: IO ()
+useUtf8 = do
+  setLocaleEncoding utf8
+  setFileSystemEncoding =<< mkTextEncoding "UTF-8//ROUNDTRIP" -- (ref:f:useUtf8-roundtrip)
+  mapM_ (`hSetEncoding` utf8) [stdin, stdout, stderr] -- (ref:f:useUtf8-handles)
+#+end_src
+
+By default, Haskell takes these encodings from the locale. In containers and cron
+jobs, that is often the ~C~ locale, which only knows ASCII. Then we would refuse a
+file named ~café.org~ on the command line, and die with ~cannot encode character~ as
+soon as we print such a name, or a broken link with such a character in it. Org
+files are always UTF-8 for us (see [[f:readFileOrDie]]), so there is no reason to
+write anything else.
+
+The three standard handles already have an encoding when the program starts, so we
+have to change them one by one [[(f:useUtf8-handles)]]. A file name on Linux can be
+any sequence of bytes, even one that isn't valid UTF-8. The ~//ROUNDTRIP~
+[[(f:useUtf8-roundtrip)]] is what GHC itself adds to the encoding of the locale for
+file names. It makes such a name survive when we read it and use it again.
+
+The CLI test "works with any locale" checks this, by running ~lilac~ with
+~LC_ALL=C~ [[(t:cli-weave-locale)]].
 
 Once the CLI arguments and options are handled, we call [[f:lilac]], which branches
 out into various subcommands.
@@ -945,8 +983,11 @@ quotes.
 #+begin_src haskell
 lilacCompile :: GlobalOpts -> CompileOpts -> IO ()
 lilacCompile _globalOpts compileOpts = do
-  results <-
-    mapConcurrently genObject . ordNub $ map P.normalise compileOpts.inputs -- (ref:lilacCompile-mapConcurrently)
+  let inputs = ordNub $ map P.normalise compileOpts.inputs
+  dieForSharedPaths -- (ref:lilacCompile-shared-objects)
+    "Found input files that have the same object:"
+    [(toObjectPath path, path) | path <- inputs]
+  results <- mapConcurrently genObject inputs -- (ref:lilacCompile-mapConcurrently)
   case [err | Left err <- results] of
     [] -> LU.writeFilesRobustly =<< LU.changedFiles [output | Right output <- results] -- (ref:lilacCompile-writeFilesRobustly)
     errs -> die $ intercalate "\n" errs -- (ref:lilacCompile-all-errors)
@@ -977,8 +1018,49 @@ lilacCompile _globalOpts compileOpts = do
                 . toStrict
                 . encode
                 $ LC.mkObject orgDoc -- (ref:run-mkObject)
-            pure $ Right (P.replaceExtension inputPath $ P.unsafeEncodeUtf "lobj", json)
+            pure $ Right (toObjectPath inputPath, json)
 #+end_src
+
+[[f:toObjectPath]] gives the path of the object of an Org file.
+
+#+name: f:toObjectPath
+#+begin_src haskell
+toObjectPath :: OsPath -> OsPath
+toObjectPath path = P.replaceExtension path $ P.unsafeEncodeUtf "lobj"
+#+end_src
+
+An Org file can have any extension, or none at all, but the object always ends
+with ~.lobj~. So two different files can have the same object, as ~a.org~ and
+~a.txt~ do. The object of one would overwrite that of the other, and that document
+would be missing from the archive without a word. So [[f:lilacCompile]] fails for
+such files before it does anything else [[(lilacCompile-shared-objects)]], with
+[[f:dieForSharedPaths]].
+
+#+name: f:dieForSharedPaths
+#+begin_src haskell
+dieForSharedPaths :: String -> [(OsPath, OsPath)] -> IO ()
+dieForSharedPaths explanation outputsWithNames = do
+  problems <-
+    mapM describe [group | group@(_, _ : _ : _) <- M.toList namesByOutput]
+  unless (null problems)
+    . die
+    . intercalate "\n"
+    $ explanation
+    : problems
+  where
+    namesByOutput :: Map OsPath [OsPath]
+    namesByOutput =
+      M.fromListWith (\new old -> old <> new) $ map (second pure) outputsWithNames
+    describe :: (OsPath, [OsPath]) -> IO String
+    describe (output, names) = do
+      outputFp <- P.decodeUtf output
+      fps <- mapM P.decodeUtf names
+      pure $ "  " <> outputFp <> ": " <> intercalate ", " fps
+#+end_src
+
+[[f:dieForSharedPaths]] takes the path of each output file, along with the name that
+the user knows it by. If several names have the same output file, it fails, and
+lists all of the names next to that file.
 
 * Archiving
 :PROPERTIES:
@@ -1284,7 +1366,11 @@ lilacTangle globalOpts tangleOpts = do
   blocks <-
     either die (pure . sort) -- (ref:f:lilacTangle-expansion-error)
       $ LT.expandRootBlocks archive tangleOpts.outDir -- (ref:f:lilacTangle-expand-all)
-  dieForOutputPathsInTheWay [path | (path, _) <- blocks] -- (ref:f:lilacTangle-in-the-way)
+  let paths = map fst blocks
+  dieForOutputPathsInTheWay paths -- (ref:f:lilacTangle-in-the-way)
+  resolvedPaths <- mapM D.canonicalizePath paths
+  dieForSharedPaths "Found tangle paths that lead to the same file:" -- (ref:f:lilacTangle-shared)
+    $ zip resolvedPaths paths
   when (globalOpts.verbose) $ do
     putStrLn' $ "Tangling " <> fp
   tangle globalOpts tangleOpts archive blocks
@@ -1315,6 +1401,15 @@ dieUnlessDirectory subcommand dir = do
     fp <- P.decodeUtf dir
     die $ "lilac " <> subcommand <> ": cannot write into " <> show fp <> ": not a directory"
 #+end_src
+
+Two root blocks can't have the same tangle path. ~lilac archive~ already checks that
+(see [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findDuplicateTanglePaths][f:findDuplicateTanglePaths]]). But it only compares the paths as they are
+written, because it doesn't look at the disk. Two different paths can still lead to
+the same file through a symbolic link, such as ~real/f~ and ~alias/f~, where ~alias~
+links to ~real~. We write through such links, so the file of one block would
+overwrite that of the other, in every run. So once we know the paths,
+[[f:lilacTangle]] resolves the links in them, and fails if any two of them are the
+same after that [[(f:lilacTangle-shared)]], with [[f:dieForSharedPaths]].
 
 Something can also be in the way of a file under the ~--out-dir~. It can be a
 directory at its path, or a file where it needs a directory, as ~sub~ is for
@@ -2236,7 +2331,7 @@ lilacServe globalOpts serveOpts = do
       `catch` \(e :: SomeException) -> throwTo mainThread e -- (ref:f:lilacServe-fsWatcher-died)
   serving <- newIORef False
 
-  let address = serveOpts.host <> ":" <> show serveOpts.port
+  let address = showAddress serveOpts.host serveOpts.port
       settings =
         setBeforeMainLoop announce -- (ref:f:lilacServe-announce)
           . setHost (fromString $ toString serveOpts.host) -- (ref:f:lilacServe-setHost)
@@ -2295,6 +2390,21 @@ lilacServe globalOpts serveOpts = do
       `finally` teardown -- (ref:f:lilacServe-teardown)
     )
     `catch` cannotServe -- (ref:f:lilacServe-cannotServe)
+#+end_src
+
+[[f:showAddress]] gives the address as it appears in a URL. An IPv6 address, such as
+~::1~, has colons in it, so a URL has to have brackets around it, as in
+~http://[::1]:8080~ (see [[https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2][section 3.2.2 of RFC 3986]]). Otherwise there would be no way
+to tell where the address ends and the port starts. No other kind of host can have
+a colon in it. Warp itself takes the address without the brackets, so we only add
+them for the messages.
+
+#+name: f:showAddress
+#+begin_src haskell
+showAddress :: Text -> Int -> Text
+showAddress host port
+  | T.any (== ':') host = "[" <> host <> "]:" <> show port
+  | otherwise = host <> ":" <> show port
 #+end_src
 
 * Initialization
@@ -2701,6 +2811,8 @@ obj_files = $(org_files:%.org=%.lobj)
 
 image_files := $(shell $(project_files) $(image_names) -print)
 
+obj_list = .objects
+
 archive_file = hello-world.larc
 
 all: tangle weave lint
@@ -2710,8 +2822,14 @@ $(obj_files) &: $(org_files)
 	$(LILAC) compile $?
 	touch $(obj_files)
 
-$(archive_file): $(obj_files)
-	$(LILAC) archive $^ --out-file $@
+ifneq ($(file <$(obj_list)),$(sort $(obj_files)))
+.PHONY: $(obj_list)
+endif
+$(obj_list):
+	@echo '$(sort $(obj_files))' > $@
+
+$(archive_file): $(obj_files) $(obj_list)
+	$(LILAC) archive $(obj_files) --out-file $@
 	touch $@
 
 tangle: $(archive_file)
@@ -2731,7 +2849,8 @@ lint: $(archive_file) tangle
 clean:
 	rm -rf \
 		$(archive_file) \
-		$(obj_files)
+		$(obj_files) \
+		$(obj_list)
 .PHONY: clean
 
 <<git-orderfile-gitconfig>>
@@ -2755,8 +2874,13 @@ Lilac doesn't write an object or an archive again if it would stay the same. So 
 rules for them ~touch~ their files at the end. Otherwise these would stay older than
 the files that they are made from, and ~make~ would run the rules again every time.
 
-The archive depends only on the objects, because ~lilac archive~ reads nothing
-else. The ~weave~ and ~lint~ rules read ~Lilac.toml~, so they depend on ~tangle~,
+The ~obj_list~ file holds the names of all objects, and the archive depends on it.
+We only write it when the names change. So if you delete an Org file, ~make~ builds
+the archive again without it. The page of the deleted document stays in ~site~,
+because ~lilac weave~ never deletes a page, so remove that page yourself.
+
+Other than that, the archive depends only on the objects, because ~lilac archive~
+reads nothing else. The ~weave~ and ~lint~ rules read ~Lilac.toml~, so they depend on ~tangle~,
 which writes it. If you set ~bibliography~ or ~citationStyle~ in ~Lilac.toml~, add
 those files to the prerequisites of ~weave~ too, because ~lilac weave~ reads them.
 
@@ -3002,8 +3126,11 @@ download()
 	check_sha256 "$(basename "${1}")" "${2}"
 }
 
-mkdir -p vendor/source-fonts
-pushd vendor/source-fonts
+partial="${PWD}/vendor/source-fonts.partial" # (ref:vendor-source-fonts-partial)
+trap 'rm -rf -- "${partial}"' EXIT
+rm -rf -- "${partial}"
+mkdir -p "${partial}"
+pushd "${partial}"
 
 download "${url_sans}/WOFF2/VF/SourceSans3VF-Italic.otf.woff2" \
 	2cac627e742dec5b6fa73a0ad243a97e189c362ea11ae85c22b2e52b214d00a3
@@ -3023,7 +3150,20 @@ download "${url_code}/WOFF2/VF/SourceCodeVF-Upright.otf.woff2" \
 cat <<EOF >source-fonts.css
 <<text:source-fonts.css>>
 EOF
+
+popd
+rm -rf vendor/source-fonts
+mv "${partial}" vendor/source-fonts # (ref:vendor-source-fonts-mv)
 #+end_src
+
+We put everything into a directory with another name first
+[[(vendor-source-fonts-partial)]], and only rename it once all of the fonts are
+there [[(vendor-source-fonts-mv)]]. Our ~Makefile~ takes the ~vendor/source-fonts~
+directory as a sign that there is nothing left to download (see
+[[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Vendor assets][make:Vendor assets]]). So if a download failed halfway through that directory, the
+next ~make~ would skip this script, and the site would be missing some of its
+fonts. The ~trap~ deletes the unfinished directory when the script stops early,
+because ~make weave~ copies all of ~vendor~ into the site.
 
 As with MathJax, we check each font against its SHA-256 hash after downloading
 it, with [[sh:check_sha256]]. These are the hashes of the fonts at the release tags
@@ -3599,6 +3739,7 @@ import System.Directory
     listDirectory,
     pathIsSymbolicLink,
     removeDirectoryRecursive,
+    removeFile,
     setOwnerExecutable,
     setOwnerWritable,
     setPermissions,
@@ -3774,6 +3915,10 @@ so Lilac doesn't write them again. ~make~ must still see that it is done, instea
 building them again every time [[(t:cli-init-up-to-date)]]. ~make --question~ only
 succeeds if there is nothing left to do.
 
+If an Org file is deleted, ~make~ has to build the archive again without it
+[[(t:cli-init-deleted)]], and then has nothing left to do. Our own ~Makefile~ does
+the same thing (see [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:List of objects][make:List of objects]]).
+
 A file name that ~make~ can't handle makes it stop before anything else, and name
 the file [[(t:cli-init-unsafe-names)]].
 
@@ -3851,6 +3996,15 @@ describe "lilac init" $ do
     writeFileBS (dir </> "index.org") indexOrg
     runInOk dir "make" ["tangle", "weave"]
     runInOk dir "make" ["--question", "tangle", "weave"] -- (ref:t:cli-init-up-to-date)
+  it "leaves a deleted document out of the archive" $ \dir -> do
+    let mentionsFoo = T.isInfixOf "foo.lobj" . decodeUtf8 <$> readFileBS (dir </> "hello-world.larc")
+    writeFooOrg dir helloBlock
+    runInOk dir "make" ["tangle", "weave"]
+    mentionsFoo `shouldReturn` True
+    removeFile (dir </> "foo.org")
+    runInOk dir "make" ["tangle", "weave"] -- (ref:t:cli-init-deleted)
+    mentionsFoo `shouldReturn` False
+    runInOk dir "make" ["--question", "tangle", "weave"]
   it "names the files whose names make can't handle" $ \dir -> do
     for_ ["a b.org", "-x.org", "it's.png"] $ \name -> writeFileText (dir </> name) "x" -- (ref:t:cli-init-unsafe-names)
     (exitCode, output) <- runIn dir "make" ["tangle"]
@@ -3905,6 +4059,13 @@ describe "lilac compile" $ do
     runInOk dir "lilac" ["compile", "foo.org"]
     makeReadOnly (dir </> "foo.lobj")
     runInOk dir "lilac" ["compile", "foo.org"]
+  it "refuses two files that have the same object" $ \dir -> do
+    writeFooOrg dir helloBlock
+    writeFileText (dir </> "foo.txt") "x"
+    (exitCode, output) <- runIn dir "lilac" ["compile", "index.org", "foo.org", "foo.txt"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "same object:\n  foo.lobj: foo.org, foo.txt"
+    doesFileExist (dir </> "foo.lobj") `shouldReturn` False
   it "compiles a file that is given twice only once" $ \dir -> do
     writeFooOrg dir helloBlock
     runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
@@ -4002,6 +4163,17 @@ describe "lilac tangle" $ do
     buildFoo dir
     runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
     readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
+    doesFileExist (dir </> "hello.txt") `shouldReturn` False
+  it "fails for two tangle paths that lead to the same file" $ \dir -> do
+    let block :: Text -> Text
+        block path = "\n#+header: :tangle " <> path <> "\n#+begin_src txt\nx\n#+end_src\n"
+    writeFooOrg dir $ helloBlock <> block "real/f" <> block "alias/f"
+    createDirectory (dir </> "real")
+    createDirectoryLink "real" (dir </> "alias")
+    buildFoo dir
+    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "real/f: ./alias/f, ./real/f"
     doesFileExist (dir </> "hello.txt") `shouldReturn` False
   it "fails for a directory at a tangle path before writing anything" $ \dir -> do
     writeFooOrg dir $ helloBlock <> "\n#+header: :tangle sub/x.txt\n#+begin_src txt\nx\n#+end_src\n"
@@ -4122,6 +4294,21 @@ write.
 #+name: t:cli-weave
 #+begin_src haskell
 describe "lilac weave" $ do
+  it "works with any locale" $ \dir -> do
+    let inC args = runIn dir "sh" ["-c", "LC_ALL=C lilac " <> args] -- (ref:t:cli-weave-locale)
+    writeFooOrg dir "#+header: :tangle caf\233.txt\n#+begin_src txt\nx\n#+end_src\n"
+    runInOk dir "sh" ["-c", "mv foo.org \"$(printf 'caf\\303\\251.org')\""]
+    for_
+      [ ("compile index.org caf*.org", ""),
+        ("archive index.lobj caf*.lobj --out-file project.larc", ""),
+        ("tangle project.larc --out-dir .", "caf\233.txt"),
+        ("weave project.larc --out-dir out", "")
+      ]
+      $ \(args, message) -> do
+        (exitCode, output) <- inC args
+        exitCode `shouldBe` ExitSuccess
+        toString output `shouldContain` message
+    runInOk dir "sh" ["-c", "test -f out/caf*.html"]
   it "writes a page for each document" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir
@@ -4278,9 +4465,13 @@ describe "lilac weave" $ do
   it "says what is wrong with a bibliography or a style" $ \dir -> do
     writeFileText (dir </> "bad.json") "[{\"id\": \"a\""
     writeFileText (dir </> "bad.csl") "<style><info>"
+    writeFileText
+      (dir </> "dependent.csl")
+      "<style><info><link href=\"https://example.org/parent\" rel=\"independent-parent\"/></info></style>"
     for_
       [ ("#+bibliography: bad.json", "could not parse the bibliography \"bad.json\": "),
-        ("#+cite_export: csl bad.csl", "could not parse the CSL style \"bad.csl\": CiteprocXMLError: ")
+        ("#+cite_export: csl bad.csl", "could not parse the CSL style \"bad.csl\": CiteprocXMLError: "),
+        ("#+cite_export: csl dependent.csl", "only names another style to use: https://example.org/parent;")
       ]
       $ \(metaLine, message) -> do
         writeFileText (dir </> "foo.org")
@@ -4438,10 +4629,19 @@ directory, whether we read it ourselves, as for HTML files, or leave it to the s
 file server [[(t:cli-serve-links-outside)]]. Links that stay inside still work, and so
 does a served directory that is itself a link [[(t:cli-serve-linked-root)]].
 
+No redirect may lead to another host. A location that starts with two slashes does,
+because the part after them is the name of a host. Our own middleware redirects a
+directory without a slash at the end, and the static file server redirects a path with
+an empty part in it. So we try paths of both kinds [[(t:cli-serve-redirects)]].
+
 To check that the server listens only on ~127.0.0.1~ by default, we also try to
 reach it at ~127.0.0.2~ [[(t:cli-serve-other-address)]]. On Linux, all addresses that
 start with ~127~ belong to the machine itself. So a server that listened on every
 address would answer there too.
+
+The test for the brackets around an IPv6 address uses one that is not valid
+[[(t:cli-serve-ipv6)]]. This way it doesn't need a machine that has IPv6, and the
+server exits on its own.
 
 #+name: t:cli-serve
 #+begin_src haskell
@@ -4463,11 +4663,23 @@ describe "lilac serve" $ do
     exitCode `shouldBe` ExitFailure 1
     toString output `shouldContain` "lilac serve: cannot serve at nosuchhost.invalid:8080: "
     toString output `shouldNotContain` "backtrace"
+  it "puts brackets around an IPv6 address" $ \dir -> do
+    (exitCode, output) <- runIn dir "lilac" ["serve", "site", "--host", "::nope"] -- (ref:t:cli-serve-ipv6)
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "lilac serve: cannot serve at [::nope]:8080: "
   it "listens only on the loopback address by default" $ \dir -> do
     withServer dir "site" $ \port -> do
       response <- httpGet (127, 0, 0, 1) port "/index.html"
       toString (decodeUtf8 @Text $ fromMaybe "" response) `shouldContain` "200 OK"
       httpGet (127, 0, 0, 2) port "/index.html" `shouldReturn` Nothing -- (ref:t:cli-serve-other-address)
+  it "never redirects to another host" $ \dir -> do
+    createDirectory (dir </> "site" </> "design")
+    withServer dir "site" $ \port ->
+      for_ ["//design", "///design", "//design/", "//design//"] $ \path -> do
+        response <- toString . decodeUtf8 @Text . fromMaybe "" <$> httpGet (127, 0, 0, 1) port path -- (ref:t:cli-serve-redirects)
+        response `shouldContain` "Location: "
+        response `shouldNotContain` "Location: //"
+        response `shouldNotContain` "Location: http"
   it "serves no file that a symbolic link leads to outside of the directory" $ \dir -> do
     let page = "<html><body>secret</body></html>" :: Text
     createDirectory (dir </> "private")

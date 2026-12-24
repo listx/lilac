@@ -363,6 +363,13 @@ spec = do
     ]
 
   weaveExpect
+    "0300-weave-glossary-nested-lists"
+    [ "<dl class=\"global-glossary\">",
+      "<dt>one</dt>",
+      "y</span></p></li></ol></li></ul></dd></div><div class=\"glossary-term\"><dt>two</dt>"
+    ]
+
+  weaveExpect
     "0300-weave-footnotes-in-names"
     [ "<div id=\"glossary-c-1-term\"",
       "alt=\"A caption\"",

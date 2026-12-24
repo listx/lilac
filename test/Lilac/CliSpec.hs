@@ -53,6 +53,7 @@ import System.Directory
     listDirectory,
     pathIsSymbolicLink,
     removeDirectoryRecursive,
+    removeFile,
     setOwnerExecutable,
     setOwnerWritable,
     setPermissions,
@@ -149,6 +150,15 @@ spec = around withProject $ do
       writeFileBS (dir </> "index.org") indexOrg
       runInOk dir "make" ["tangle", "weave"]
       runInOk dir "make" ["--question", "tangle", "weave"] --
+    it "leaves a deleted document out of the archive" $ \dir -> do
+      let mentionsFoo = T.isInfixOf "foo.lobj" . decodeUtf8 <$> readFileBS (dir </> "hello-world.larc")
+      writeFooOrg dir helloBlock
+      runInOk dir "make" ["tangle", "weave"]
+      mentionsFoo `shouldReturn` True
+      removeFile (dir </> "foo.org")
+      runInOk dir "make" ["tangle", "weave"] --
+      mentionsFoo `shouldReturn` False
+      runInOk dir "make" ["--question", "tangle", "weave"]
     it "names the files whose names make can't handle" $ \dir -> do
       for_ ["a b.org", "-x.org", "it's.png"] $ \name -> writeFileText (dir </> name) "x" --
       (exitCode, output) <- runIn dir "make" ["tangle"]
@@ -198,6 +208,13 @@ spec = around withProject $ do
       runInOk dir "lilac" ["compile", "foo.org"]
       makeReadOnly (dir </> "foo.lobj")
       runInOk dir "lilac" ["compile", "foo.org"]
+    it "refuses two files that have the same object" $ \dir -> do
+      writeFooOrg dir helloBlock
+      writeFileText (dir </> "foo.txt") "x"
+      (exitCode, output) <- runIn dir "lilac" ["compile", "index.org", "foo.org", "foo.txt"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "same object:\n  foo.lobj: foo.org, foo.txt"
+      doesFileExist (dir </> "foo.lobj") `shouldReturn` False
     it "compiles a file that is given twice only once" $ \dir -> do
       writeFooOrg dir helloBlock
       runInOk dir "lilac" ["compile", "foo.org", "./foo.org", "foo.org"]
@@ -273,6 +290,17 @@ spec = around withProject $ do
       buildFoo dir
       runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "out"]
       readFileBS (dir </> "out" </> "hello.txt") `shouldReturn` "hello\n"
+      doesFileExist (dir </> "hello.txt") `shouldReturn` False
+    it "fails for two tangle paths that lead to the same file" $ \dir -> do
+      let block :: Text -> Text
+          block path = "\n#+header: :tangle " <> path <> "\n#+begin_src txt\nx\n#+end_src\n"
+      writeFooOrg dir $ helloBlock <> block "real/f" <> block "alias/f"
+      createDirectory (dir </> "real")
+      createDirectoryLink "real" (dir </> "alias")
+      buildFoo dir
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "real/f: ./alias/f, ./real/f"
       doesFileExist (dir </> "hello.txt") `shouldReturn` False
     it "fails for a directory at a tangle path before writing anything" $ \dir -> do
       writeFooOrg dir $ helloBlock <> "\n#+header: :tangle sub/x.txt\n#+begin_src txt\nx\n#+end_src\n"
@@ -378,6 +406,21 @@ spec = around withProject $ do
       isExecutable (dir </> "hello.sh") `shouldReturn` True
 
   describe "lilac weave" $ do
+    it "works with any locale" $ \dir -> do
+      let inC args = runIn dir "sh" ["-c", "LC_ALL=C lilac " <> args] --
+      writeFooOrg dir "#+header: :tangle caf\233.txt\n#+begin_src txt\nx\n#+end_src\n"
+      runInOk dir "sh" ["-c", "mv foo.org \"$(printf 'caf\\303\\251.org')\""]
+      for_
+        [ ("compile index.org caf*.org", ""),
+          ("archive index.lobj caf*.lobj --out-file project.larc", ""),
+          ("tangle project.larc --out-dir .", "caf\233.txt"),
+          ("weave project.larc --out-dir out", "")
+        ]
+        $ \(args, message) -> do
+          (exitCode, output) <- inC args
+          exitCode `shouldBe` ExitSuccess
+          toString output `shouldContain` message
+      runInOk dir "sh" ["-c", "test -f out/caf*.html"]
     it "writes a page for each document" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir
@@ -534,9 +577,13 @@ spec = around withProject $ do
     it "says what is wrong with a bibliography or a style" $ \dir -> do
       writeFileText (dir </> "bad.json") "[{\"id\": \"a\""
       writeFileText (dir </> "bad.csl") "<style><info>"
+      writeFileText
+        (dir </> "dependent.csl")
+        "<style><info><link href=\"https://example.org/parent\" rel=\"independent-parent\"/></info></style>"
       for_
         [ ("#+bibliography: bad.json", "could not parse the bibliography \"bad.json\": "),
-          ("#+cite_export: csl bad.csl", "could not parse the CSL style \"bad.csl\": CiteprocXMLError: ")
+          ("#+cite_export: csl bad.csl", "could not parse the CSL style \"bad.csl\": CiteprocXMLError: "),
+          ("#+cite_export: csl dependent.csl", "only names another style to use: https://example.org/parent;")
         ]
         $ \(metaLine, message) -> do
           writeFileText (dir </> "foo.org")
@@ -626,11 +673,23 @@ spec = around withProject $ do
       exitCode `shouldBe` ExitFailure 1
       toString output `shouldContain` "lilac serve: cannot serve at nosuchhost.invalid:8080: "
       toString output `shouldNotContain` "backtrace"
+    it "puts brackets around an IPv6 address" $ \dir -> do
+      (exitCode, output) <- runIn dir "lilac" ["serve", "site", "--host", "::nope"] --
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "lilac serve: cannot serve at [::nope]:8080: "
     it "listens only on the loopback address by default" $ \dir -> do
       withServer dir "site" $ \port -> do
         response <- httpGet (127, 0, 0, 1) port "/index.html"
         toString (decodeUtf8 @Text $ fromMaybe "" response) `shouldContain` "200 OK"
         httpGet (127, 0, 0, 2) port "/index.html" `shouldReturn` Nothing --
+    it "never redirects to another host" $ \dir -> do
+      createDirectory (dir </> "site" </> "design")
+      withServer dir "site" $ \port ->
+        for_ ["//design", "///design", "//design/", "//design//"] $ \path -> do
+          response <- toString . decodeUtf8 @Text . fromMaybe "" <$> httpGet (127, 0, 0, 1) port path --
+          response `shouldContain` "Location: "
+          response `shouldNotContain` "Location: //"
+          response `shouldNotContain` "Location: http"
     it "serves no file that a symbolic link leads to outside of the directory" $ \dir -> do
       let page = "<html><body>secret</body></html>" :: Text
       createDirectory (dir </> "private")

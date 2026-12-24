@@ -1102,6 +1102,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:parseOrgDoc>>
 <<f:normalizeInput>>
 <<f:orgDocParser>>
+<<f:failIfNul>>
 <<f:defaultOrgDoc>>
 <<f:docMetaEntryParser>>
 <<f:keywordSeparatorParser>>
@@ -1170,6 +1171,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:paragraphParser>>
 <<f:failIfUnexpectedNonGlossaryTerm>>
 <<f:newlineAndIndentParser>>
+<<f:plainWordParser>>
 <<f:cellBoundary>>
 <<f:blockMetaEntryParser>>
 <<blockHeaderKeys>>
@@ -1303,6 +1305,7 @@ case no list items end)).
 #+begin_src haskell
 orgDocParser :: OrgParser OrgDoc
 orgDocParser = do
+  failIfNul -- (ref:f:orgDocParser-failIfNul)
   _ <- optional skipNewlinesAndComments -- (ref:first-newlines-comments-skip)
   (docOid, cslPath, bibPaths, meta) <- docMetaParser -- (ref:doc-metadata-parsing)
   cells <- many cellParser
@@ -1338,6 +1341,32 @@ orgDocParser = do
         citations = citations,
         meta = deleteRedundantKeys meta ["cite_export"] -- (ref:deleteRedundantKeys)
       }
+#+end_src
+
+A document can't have a NUL character in it, and [[f:failIfNul]] checks this before
+anything else [[(f:orgDocParser-failIfNul)]]. The weaver uses that character to mark
+places in a text where something else goes, such as the links in a source block (see
+[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getBlockContentsWithoutLinks][f:getBlockContentsWithoutLinks]]). If the document had one of its own, those
+links would end up in the wrong places. No text file should have a NUL in it, so
+we refuse it here, instead of escaping it everywhere.
+
+#+name: f:failIfNul
+#+begin_src haskell
+failIfNul :: OrgParser ()
+failIfNul = do
+  input <- MP.getInput
+  forM_ (T.findIndex (== '\NUL') input) $ \i -> do
+    MP.setOffset i
+    fail "a document cannot have a NUL character in it"
+#+end_src
+
+#+name: t:failIfNul
+#+begin_src haskell
+it "fails for a NUL character" $ do
+  L.parseOrgDoc (nilOidOrgDocPrefix <> "a\nb\NULc\n")
+    `shouldSatisfy` either
+      (T.isInfixOf "a document cannot have a NUL character in it")
+      (const False)
 #+end_src
 
 We now look at some of the less obvious parts (other than [[f:cellParser]] for
@@ -9277,13 +9306,15 @@ proseParser spaceConsumer = do
           StyledText {body = s, style = st.styleMask}
     baseParsers avoidCitations
       | avoidCitations =
-          [ parseLink,
+          [ PTokenStyledText <$> plainWordParser, -- (ref:f:proseParser-plainWordParser)
+            parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
             PTokenStyledText <$> styledTextParser
           ]
       | otherwise =
-          [ PTokenCitation <$> citationParser,
+          [ PTokenStyledText <$> plainWordParser,
+            PTokenCitation <$> citationParser,
             parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
@@ -9336,6 +9367,41 @@ as their own ~PTokenStyledText~ objects. We call it a "compressor" because no
 matter how many spaces the ~spaceConsumer~ [[(whitespaceCompressor-spaceConsumer)]]
 consumes, we construct only 0 or 1 space characters in the [[data:StyledText]]
 object.
+
+Most of the tokens in prose are plain words, with a space after them. None of the
+special syntax can start in a word like that. But without
+[[f:plainWordParser]] [[(f:proseParser-plainWordParser)]], each of them would still go
+through every other parser in ~baseParsers~, and through all of those in
+[[f:textParser]], before we could read it as text. Compiling a document would then
+take about twice as long. So we try this parser first.
+
+#+name: f:plainWordParser
+#+begin_src haskell
+plainWordParser :: OrgParser StyledText
+plainWordParser = do
+  input <- MP.getInput
+  pState <- get
+  let word = T.takeWhile isPlain input
+      next = T.take 1 $ T.drop (T.length word) input
+      endsHere = T.null next || next == " " || next == "\n"
+  if T.null word || not endsHere || isVerbatim pState.styleMask || isCode pState.styleMask
+    then MP.empty
+    else do
+      _ <- MP.takeP Nothing $ T.length word
+      pure StyledText {body = word, style = pState.styleMask}
+  where
+    isPlain :: Char -> Bool
+    isPlain c = isAlphaNumChar c || c == ',' || c == '.' || c == '\''
+#+end_src
+
+[[f:plainWordParser]] only takes a word made of letters, digits, and a few
+punctuation characters that never mean anything special, and only if a space, a
+newline, or the end of the input comes right after it. For anything else, it fails
+without reading any input, and without a word about what it expected, so that the
+other parsers and their error messages work as if it weren't there. A word
+such as ~https~ in ~https://example.org~ doesn't have a space after it, so it is
+still up to [[f:rawLinkParser]]. Inside verbatim or code text, we leave everything
+to [[f:verbatimCodeParser]], because spaces are part of the text there.
 
 #+name: f:whitespaceCompressor
 #+begin_src haskell
@@ -10300,8 +10366,8 @@ proseSpaceConsumer expectedIndentLen = do
     spaceConsumer :: OrgParser Text
     spaceConsumer =
       MP.choice
-        [ newlineAndIndentParser expectedIndentLen,
-          onlySpaces
+        [ onlySpaces, -- (ref:f:proseSpaceConsumer-onlySpaces)
+          newlineAndIndentParser expectedIndentLen
         ]
     beLessGreedy :: OrgParser ()
     beLessGreedy = do
@@ -10325,7 +10391,10 @@ to abort the parser if it detects a cite key like ~@foo~ just after the whitespa
 The second tricky part is with ~spaceConsumer~. It chooses either a newline
 followed by an indent of length ~expectedIndentLen~ (in [[f:newlineAndIndentParser]]),
 or just spaces. The [[f:newlineAndIndentParser]] is what ensures we have consistent
-indentation for lines of a paragraph.
+indentation for lines of a paragraph. It makes many checks before it even looks for
+the newline, so we try [[f:onlySpaces]] first
+[[(f:proseSpaceConsumer-onlySpaces)]]. The order doesn't change the result, because
+one starts with a space, and the other with a newline.
 
 #+name: f:newlineAndIndentParser
 #+begin_src haskell
@@ -20935,6 +21004,7 @@ Below are all of the individual test cases.
 <<t:docMetaParser-id-not-uuid>>
 <<t:Generate headings>>
 <<t:normalizeInput>>
+<<t:failIfNul>>
 <<t:Keywords are case-insensitive>>
 <<t:Generate Org ID stack>>
 <<t:0004-properties-drawer-empty>>

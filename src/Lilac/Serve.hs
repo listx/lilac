@@ -1,5 +1,6 @@
 module Lilac.Serve
-  ( fsWatcher,
+  ( addTrailingSlash,
+    fsWatcher,
     liveReloadMiddleware,
     resolvesInRoot,
     staysInRoot,
@@ -36,6 +37,7 @@ import Network.Wai.Handler.WebSockets (websocketsOr)
 import Network.WebSockets qualified as WS
 import Relude
   ( Bool (False, True),
+    ByteString,
     Either (Left, Right),
     FilePath,
     IO,
@@ -131,7 +133,7 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
             resp'
               $ responseLBS
                 status301
-                [("Location", rawPath <> "/" <> rawQueryString req')]
+                [("Location", addTrailingSlash rawPath <> rawQueryString req')]
                 ""
         | isHtmlFile -> do
             content <- readStableHtmlFile fullPath logLock verbose --
@@ -151,6 +153,13 @@ liveReloadMiddleware root fsChan logLock verbose baseApp req respond =
        in if BS.null after
             then body
             else LBS.fromStrict before <> script <> LBS.fromStrict after
+
+addTrailingSlash :: ByteString -> ByteString
+addTrailingSlash rawPath
+  | BS.null path = "/"
+  | otherwise = "/" <> path <> "/"
+  where
+    path = BS.dropWhile (== 47) rawPath --
 
 staysInRoot :: FilePath -> Bool
 staysInRoot = notElem ".." . splitDirectories

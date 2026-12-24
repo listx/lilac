@@ -80,22 +80,27 @@ run_all_checks()
 	fi
 }
 
+get_timestamps()
+{
+	local org_files
+	readarray -t org_files < <(find . -maxdepth 1 -type f -name "*.org" && find ./design ./living -type f -name "*.org")
+	stat -c "%Y %n" "${org_files[@]}" 2>/dev/null
+}
+
 watch()
 {
 	local s1
 	local s2
-	local files=("$@")
 
-	s1="$(stat -c %Y "${files[@]}")"
+	s1="$(get_timestamps)" || s1=""
 
 	run_all_checks #
-	while true; do
-		s2="$(stat -c %Y "${files[@]}")"
+	while sleep 1; do
+		s2="$(get_timestamps)" || continue #
 		if [[ ! "${s1}" == "${s2}" ]]; then
 			s1="${s2}"
 			run_all_checks
 		fi
-		sleep 1
 	done
 }
 
@@ -113,8 +118,7 @@ main()
 	fi
 	__ok_to_lint=1
 
-	readarray -t org_files < <(find . -maxdepth 1 -type f -name "*.org" && find ./design ./living -type f -name "*.org")
-	watch "${org_files[@]}"
+	watch
 }
 
 main "$@"

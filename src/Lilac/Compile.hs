@@ -1257,10 +1257,16 @@ getCitationStyle filePath = do
 
 parseCitationStyle :: Text -> Either String (CP.Style (CslJson Text))
 parseCitationStyle input = do
-  result <- CP.parseStyle (\_ -> pure mempty) input
+  result <- CP.parseStyle (Left . dependentStyle) input --
   case result of
     Left citeprocError -> Left . T.unpack $ CP.prettyCiteprocError citeprocError --
     Right style -> Right style
+  where
+    dependentStyle :: Text -> String
+    dependentStyle parent =
+      "this is a dependent style, which only names another style to use: "
+        <> T.unpack parent
+        <> "; download that one, and use it instead"
 
 getBibliographies ::
   ProjectConf ->

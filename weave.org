@@ -491,9 +491,8 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:weaveTableColumnGroups>>
 <<f:getTableCellsFromRow>>
 <<f:hasMarkingColumn>>
-<<f:getFirstColumnCells>>
+<<f:getGridRows>>
 <<f:tableCellLacks>>
-<<f:getMaxRow>>
 <<f:getMaxCol>>
 <<f:tableCellText>>
 <<f:weaveTableRows>>
@@ -527,6 +526,7 @@ import Text.Blaze.Html.Renderer.Text (renderHtml)
 <<f:weaveCollectedGlossaryTerm>>
 <<f:pointPageAnchorsTo>>
 <<f:weaveRemainingGlossaryDefinition>>
+<<f:closeOpenLists>>
 <<f:getRootRelativeOrgDocCellLink>>
 <<f:getRootRelativeOrgDocLink>>
 <<f:toNormalizedText>>
@@ -4248,7 +4248,7 @@ So instead we do some preprocessing of the body text before we feed it to the
 colorization function. First we put the links aside, and replace each place we
 found the link with the NULL byte in [[f:getBlockContentsWithoutLinks]]. Because the
 NULL bytes are invisible to the syntax highlighting process, this works well
-enough. And then when we get back the colorized string from [[f:colorizeText]], we
+enough. The body has no NULL bytes of its own, because [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfNul][f:failIfNul]] refuses them. And then when we get back the colorized string from [[f:colorizeText]], we
 go to each NULL byte and splice in the corresponding link (weaving it as
 needed). See [[f:spliceLinks]] for this last bit.
 
@@ -5374,7 +5374,7 @@ weaveTableColumnGroups table = do
         ( colgroupSizes -- (ref:f:weaveTableColumnGroups-colgroups-helper)
             . padMarkers -- (ref:f:weaveTableColumnGroups-padMarkers)
             . map tableCellText
-            . getTableCellsFromRow table
+            . getTableCellsFromRow (hasMarkingColumn table)
         )
         getColgroupsRow
     wovenCols :: Int -- (ref:f:weaveTableColumnGroups-wovenCols)
@@ -5385,7 +5385,7 @@ weaveTableColumnGroups table = do
     getColgroupsRow =
       listToMaybe -- (ref:f:weaveTableColumnGroups-getColgroupsRow)
         [ row
-        | ((row, _col), prose) <- getFirstColumnCells table,
+        | row@((_, prose) : _) <- getGridRows table,
           tableCellText prose == "/"
         ]
     colgroupSizes :: [Text] -> [Int] -- (ref:f:weaveTableColumnGroups-sizes)
@@ -5458,19 +5458,27 @@ tableCellText prose = case prose.unProse of
 #+end_src
 
 We get the row with the slash in it via ~getColgroupsRow~
-[[(f:weaveTableColumnGroups-getColgroupsRow)]], which looks at all the cells in the
-very first column with [[f:getFirstColumnCells]]. The first cell has to be just the
+[[(f:weaveTableColumnGroups-getColgroupsRow)]], which looks at the first cell of
+every row that [[f:getGridRows]] gives. That cell has to be just the
 ~/~, as in Orgmode. Otherwise we would take any first cell that starts with a
 ~/~, such as ~\/etc~, as the start of such a row. We would also take a ~<~ at the
 start of any cell of that row, such as ~<ip>~, as a marker.
 
-#+name: f:getFirstColumnCells
+#+name: f:getGridRows
 #+begin_src haskell
-getFirstColumnCells :: Table -> [((Int, Int), Prose)]
-getFirstColumnCells table =
-  M.toList
-    $ M.filterWithKey (\(_row, col) _ -> col == 1) table.grid
+getGridRows :: Table -> [[((Int, Int), Prose)]]
+getGridRows table = groupBy ((==) `on` rowOf) $ M.toList table.grid
+  where
+    rowOf :: ((Int, Int), Prose) -> Int
+    rowOf ((row, _col), _prose) = row
 #+end_src
+
+The keys of the grid are pairs of a row and a column, so ~M.toList~ gives the cells
+row by row, each row from left to right. So we only have to go through the grid
+once to split it into rows, whatever the size of the table. Everything below works
+on these rows. If we looked up the cells of each row in the grid instead, by going
+through all of it for each one, the time for a table would grow with the square of
+its rows.
 
 This row is then fed into the helper function
 [[(f:weaveTableColumnGroups-colgroups-helper)]] which uses [[f:getTableCellsFromRow]] to
@@ -5479,20 +5487,18 @@ the first column if it has a marking character in it).
 
 #+name: f:getTableCellsFromRow
 #+begin_src haskell
-getTableCellsFromRow :: Table -> Int -> [Prose]
-getTableCellsFromRow table n =
-  hideMarkingCharInFirstColumn
-    . M.toList
-    $ M.filterWithKey (\(row, _col) _ -> row == n) table.grid
-  where
-    hideMarkingCharInFirstColumn :: [((Int, Int), Prose)] -> [Prose]
-    hideMarkingCharInFirstColumn = \case
-      [] -> []
-      (((_row, _col), prose) : cells)
-        | prose == tableHorizontalLine -> [prose] -- (ref:f:getTableCellsFromRow-hline)
-        | hasMarkingColumn table -> map snd cells
-        | otherwise -> prose : map snd cells
+getTableCellsFromRow :: Bool -> [((Int, Int), Prose)] -> [Prose]
+getTableCellsFromRow markingColumn = \case
+  [] -> []
+  ((_, prose) : cells)
+    | prose == tableHorizontalLine -> [prose] -- (ref:f:getTableCellsFromRow-hline)
+    | markingColumn -> map snd cells
+    | otherwise -> prose : map snd cells
 #+end_src
+
+Whether the first column holds marking characters is a question about the whole
+table, which [[f:hasMarkingColumn]] answers. So the caller asks it once, and passes
+the answer in for every row.
 
 A horizontal line is a row of its own, with [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:tableHorizontalLine][f:tableHorizontalLine]] as its only
 cell, which we keep as it is [[(f:getTableCellsFromRow-hline)]], so that
@@ -5535,7 +5541,7 @@ hasMarkingColumn table =
     && all (\cell -> isMarkingCell cell || isBlank cell) cells -- (ref:f:hasMarkingColumn-all)
   where
     cells :: [((Int, Int), Prose)]
-    cells = getFirstColumnCells table
+    cells = mapMaybe listToMaybe $ getGridRows table
     isMarkingCell :: ((Int, Int), Prose) -> Bool
     isMarkingCell = not . tableCellLacks markingChars
     isBlank :: ((Int, Int), Prose) -> Bool
@@ -5637,14 +5643,14 @@ than one row, if there are several rows above the first horizontal line.
 #+begin_src haskell
 weaveTableRows :: Table -> HtmlWeaver ()
 weaveTableRows table = do
-  let (headRows, bodyRows) = splitTableHead table $ getWovenRows table
+  let (headRows, bodyRows) = splitTableHead $ getWovenRows table
   unless (null headRows) $ weaveTableHead table headRows
   weaveTableBody table bodyRows
 #+end_src
 
-[[f:getWovenRows]] gets the numbers of all of the rows that are woven, from the
-top row (with 1-based indexing) down to the bottommost one, which we find with
-[[f:getMaxRow]]. It leaves out the rows that are never shown to the reader: rows
+[[f:getWovenRows]] gets the visible cells of all of the rows that are woven, from the
+top row down to the bottommost one. It leaves out the rows that are never shown to
+the reader: rows
 of column groups, whose first cell is a ~/~ [[(f:getWovenRows-slash)]], rows with
 one of the other marking characters of [[id:3b072b1b-c63e-4fca-ab56-9388d11aa3c0::f:markingCharsInvisible][f:markingCharsInvisible]] in a column of
 marking characters (see [[f:hasMarkingColumn]]), and rows of cookies (such as
@@ -5655,22 +5661,21 @@ where these are just text.
 
 #+name: f:getWovenRows
 #+begin_src haskell
-getWovenRows :: Table -> [Int]
+getWovenRows :: Table -> [[Prose]]
 getWovenRows table =
-  filter isWoven [1 .. getMaxRow table]
+  [ cells
+  | row@(firstCell : _) <- getGridRows table,
+    not $ isInvisible firstCell,
+    let cells = getTableCellsFromRow markingColumn row,
+    not $ any isTableCookie cells
+  ]
   where
-    isWoven row =
-      notElem row invisibleRows && not (rowHasCookies row)
-    invisibleRows =
-      [ row
-      | tableCell@((row, _col), _) <- getFirstColumnCells table,
-        not (tableCellLacks "/" tableCell) -- (ref:f:getWovenRows-slash)
-          || ( hasMarkingColumn table
-                 && not (tableCellLacks markingCharsInvisible tableCell)
-             )
-      ]
-    rowHasCookies row =
-      any isTableCookie $ getTableCellsFromRow table row
+    markingColumn :: Bool
+    markingColumn = hasMarkingColumn table
+    isInvisible :: ((Int, Int), Prose) -> Bool
+    isInvisible cell =
+      not (tableCellLacks "/" cell) -- (ref:f:getWovenRows-slash)
+        || (markingColumn && not (tableCellLacks markingCharsInvisible cell))
 #+end_src
 
 [[t:0300-weave-table-width-cookies]] checks that a row of cookies without an
@@ -5700,14 +5705,14 @@ as a thick line under the head.
 
 #+name: f:splitTableHead
 #+begin_src haskell
-splitTableHead :: Table -> [Int] -> ([Int], [Int])
-splitTableHead table rows
+splitTableHead :: [[Prose]] -> ([[Prose]], [[Prose]])
+splitTableHead rows
   | any (not . isLine) afterHead = (headRows, afterHead)
   | otherwise = ([], rowsAfterLeadingLines)
   where
     rowsAfterLeadingLines = dropWhile isLine rows
     (headRows, afterHead) = break isLine rowsAfterLeadingLines
-    isLine row = getTableCellsFromRow table row == [tableHorizontalLine]
+    isLine row = row == [tableHorizontalLine]
 #+end_src
 
 Each row of the head holds the names of the columns. These follow the alignment
@@ -5715,13 +5720,15 @@ of their columns too.
 
 #+name: f:weaveTableHead
 #+begin_src haskell
-weaveTableHead :: Table -> [Int] -> HtmlWeaver ()
+weaveTableHead :: Table -> [[Prose]] -> HtmlWeaver ()
 weaveTableHead table rows = do
   thead_ [] $ do
     forM_ rows $ \row -> do
       tr_ [] $ do
-        forM_ (zip [1 ..] $ getTableCellsFromRow table row) $ \(colNum, prose) -> do
-          th_ (getTextAlignAttrs table colNum) $ weaveProse prose
+        forM_ (zip textAlignAttrs row) $ \(alignAttrs, prose) -> do
+          th_ alignAttrs $ weaveProse prose
+  where
+    textAlignAttrs = getTextAlignAttrs table
 #+end_src
 
 The table body is more complicated, because of a few things:
@@ -5741,10 +5748,10 @@ The table body is more complicated, because of a few things:
 
 #+name: f:weaveTableBody
 #+begin_src haskell
-weaveTableBody :: Table -> [Int] -> HtmlWeaver ()
+weaveTableBody :: Table -> [[Prose]] -> HtmlWeaver ()
 weaveTableBody table rows = do
   tbody_ [] $ do
-    forM_ (map (getTableCellsFromRow table) rows) $ \row -> do
+    forM_ rows $ \row -> do
       case row of
         -- (ref:f:weaveTableBody-hline)
         [cell] | cell == tableHorizontalLine -> do
@@ -5753,10 +5760,10 @@ weaveTableBody table rows = do
               td_ [] $ toHtml @Text ""
         _ -> do
           tr_ [class_ "table-body-row"] $ do
-            forM_ (zip [1 ..] row) $ \(colNum, prose) -> do
+            forM_ (zip textAlignAttrs row) $ \(alignAttrs, prose) -> do
               let tdAttrs
                     -- (ref:f:weaveTableBody-textAlignMarkers)
-                    | attrs@(_ : _) <- getTextAlignAttrs table colNum = attrs
+                    | not $ null alignAttrs = alignAttrs
                     -- (ref:f:weaveTableBody-numeric)
                     | mostlyNumeric prose = [class_ "table-cell-numeric"]
                     | otherwise = []
@@ -5764,6 +5771,7 @@ weaveTableBody table rows = do
   where
     numCols :: Int -- (ref:f:weaveTableBody-numCols)
     numCols = getMaxCol table - getGridColOffset table
+    textAlignAttrs = getTextAlignAttrs table
     mostlyNumeric :: Prose -> Bool
     mostlyNumeric prose =
       let rawText = T.concat $ map extractText prose.unProse
@@ -5773,29 +5781,27 @@ weaveTableBody table rows = do
        in isNumericText rawText
 #+end_src
 
-#+name: f:getMaxRow
-#+begin_src haskell
-getMaxRow :: Table -> Int
-getMaxRow table = foldl' max 0 . map fst $ keys table.grid
-#+end_src
-
-[[f:getTextAlignAttrs]] gives the class for the alignment of a column, if a marker
-such as ~<r>~ set its alignment. We key the text alignment of a column by its
+[[f:getTextAlignAttrs]] gives the class for the alignment of each column, if a marker
+such as ~<r>~ set its alignment. The list has an entry for every column that we
+weave, from left to right, and goes on without end, so we can ~zip~ it with the
+cells of any row. We key the text alignment of a column by its
 column number in the raw grid (see [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:getTextAlign][f:getTextAlign]]). In that grid, a
 column of marking characters counts as the first column. But
 [[f:getTableCellsFromRow]] removes that column from the cells that we weave. So
-for a table that has a marking column, we add one to the column number, with
+for a table that has a marking column, we start one column later, with
 [[f:getGridColOffset]].
 
 #+name: f:getTextAlignAttrs
 #+begin_src haskell
-getTextAlignAttrs :: Table -> Int -> [Attributes]
-getTextAlignAttrs table colNum =
-  case lookup (colNum + getGridColOffset table) table.textAlign of
-    Just TextAlignLeft -> [class_ "table-cell-text-align-left"]
-    Just TextAlignCenter -> [class_ "table-cell-text-align-center"]
-    Just TextAlignRight -> [class_ "table-cell-text-align-right"]
-    Nothing -> []
+getTextAlignAttrs :: Table -> [[Attributes]]
+getTextAlignAttrs table = map attrsOf [1 + getGridColOffset table ..]
+  where
+    attrsOf :: Int -> [Attributes]
+    attrsOf gridCol = case lookup gridCol table.textAlign of
+      Just TextAlignLeft -> [class_ "table-cell-text-align-left"]
+      Just TextAlignCenter -> [class_ "table-cell-text-align-center"]
+      Just TextAlignRight -> [class_ "table-cell-text-align-right"]
+      Nothing -> []
 #+end_src
 
 #+name: f:getGridColOffset
@@ -6614,6 +6620,66 @@ weaveRemainingGlossaryDefinition (lciStart, lciEnd) cells = do
       selected = take (end - start + 1) $ drop start cells
       remaining = drop 1 $ zip (map LCI [start .. end]) selected
   forM_ remaining weaveCell
+  forM_ (closeOpenLists selected) weaveListMarker -- (ref:f:weaveRemainingGlossaryDefinition-close)
+#+end_src
+
+A definition can hold lists of its own. If it ends with one, the markers that
+close that list are not among the cells of the definition. That's because the
+parser puts all of the markers between two list items into a single cell. The
+cell that closes the nested list also ends the glossary term, and maybe the whole
+glossary, so [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:markEndOfActiveGlossaryTerm][f:markEndOfActiveGlossaryTerm]] ends the definition just before it.
+If we did nothing about this, the ~<ul>~ and ~<li>~ of the nested list would stay
+open in the collection, and every term after it would end up inside that list.
+So we close the lists ourselves
+[[(f:weaveRemainingGlossaryDefinition-close)]], with [[f:closeOpenLists]].
+
+#+name: f:closeOpenLists
+#+begin_src haskell
+closeOpenLists :: [Cell] -> [ListMarker]
+closeOpenLists cells =
+  foldl' update [] [marker | CListItem markers <- cells, marker <- markers]
+  where
+    update :: [ListMarker] -> ListMarker -> [ListMarker]
+    update open = \case
+      LOrderedStart -> LOrderedEnd : open
+      LUnorderedStart -> LUnorderedEnd : open
+      LItemStart -> LItemEnd : open
+      LGlossaryGroupStart -> LGlossaryGroupEnd : open
+      LGlossaryItemStart -> LGlossaryItemEnd : open
+      _ -> drop 1 open -- (ref:f:closeOpenLists-end)
+#+end_src
+
+[[f:closeOpenLists]] goes through the markers in order, and keeps a stack of the end
+markers that are still missing, with the innermost one first. Every other
+marker ends the innermost list or item, so it takes one off the stack
+[[(f:closeOpenLists-end)]]. What is left are the markers that we have to add.
+
+[[t:0300-weave-glossary-nested-lists]] checks a definition that ends with two
+nested lists, followed by another term. In the collection, every tag of the first
+term is closed before the second term starts.
+
+#+name: ti:0300-weave-glossary-nested-lists
+#+header: :tangle test/Lilac/WeaveSpec/0300-weave-glossary-nested-lists
+#+begin_src org
+  - one :: First.
+
+      - x
+
+          1) y
+
+  - two :: Second.
+
+,#+print_glossary: local
+#+end_src
+
+#+name: t:0300-weave-glossary-nested-lists
+#+begin_src haskell
+weaveExpect
+  "0300-weave-glossary-nested-lists"
+  [ "<dl class=\"global-glossary\">",
+    "<dt>one</dt>",
+    "y</span></p></li></ol></li></ul></dd></div><div class=\"glossary-term\"><dt>two</dt>"
+  ]
 #+end_src
 
 ** CSS
@@ -9799,6 +9865,7 @@ expectCiteprocResult path expected = do
 <<t:0300-weave-named-cells-order>>
 <<t:0300-weave-glossary-equations>>
 <<t:0300-weave-glossary-term-markup>>
+<<t:0300-weave-glossary-nested-lists>>
 <<t:0300-weave-footnotes-in-names>>
 <<t:0300-weave-toc-ids>>
 <<t:0300-weave-heading-links>>

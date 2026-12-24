@@ -3944,11 +3944,24 @@ style produces its output as ~CslJson Text~.
 #+begin_src haskell
 parseCitationStyle :: Text -> Either String (CP.Style (CslJson Text))
 parseCitationStyle input = do
-  result <- CP.parseStyle (\_ -> pure mempty) input
+  result <- CP.parseStyle (Left . dependentStyle) input -- (ref:f:parseCitationStyle-dependent)
   case result of
     Left citeprocError -> Left . T.unpack $ CP.prettyCiteprocError citeprocError -- (ref:f:parseCitationStyle-pretty)
     Right style -> Right style
+  where
+    dependentStyle :: Text -> String
+    dependentStyle parent =
+      "this is a dependent style, which only names another style to use: "
+        <> T.unpack parent
+        <> "; download that one, and use it instead"
 #+end_src
+
+Many of the styles in the [[https://github.com/citation-style-language/styles][repository of CSL styles]] are /dependent/ styles. Such a
+style has no formatting rules of its own. It only links to its parent, the style
+that it wants us to use, as many journals of one publisher do. ~parseStyle~ gives
+the URL of the parent to its first argument, which should return the text of that
+style. We don't want ~lilac weave~ to need the network, so we fail there instead,
+and name the parent [[(f:parseCitationStyle-dependent)]].
 
 We print the error with ~prettyCiteprocError~ [[(f:parseCitationStyle-pretty)]],
 and not with ~show~. That would give the Haskell syntax of the error, with quotes

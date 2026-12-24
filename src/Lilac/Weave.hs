@@ -1439,7 +1439,7 @@ weaveTableColumnGroups table = do
         ( colgroupSizes --
             . padMarkers --
             . map tableCellText
-            . getTableCellsFromRow table
+            . getTableCellsFromRow (hasMarkingColumn table)
         )
         getColgroupsRow
     wovenCols :: Int --
@@ -1450,7 +1450,7 @@ weaveTableColumnGroups table = do
     getColgroupsRow =
       listToMaybe --
         [ row
-        | ((row, _col), prose) <- getFirstColumnCells table,
+        | row@((_, prose) : _) <- getGridRows table,
           tableCellText prose == "/"
         ]
     colgroupSizes :: [Text] -> [Int] --
@@ -1466,19 +1466,13 @@ weaveTableColumnGroups table = do
         startsGroup markerBefore marker =
           elem marker ["<", "<>"] || elem markerBefore [">", "<>"] --
 
-getTableCellsFromRow :: Table -> Int -> [Prose]
-getTableCellsFromRow table n =
-  hideMarkingCharInFirstColumn
-    . M.toList
-    $ M.filterWithKey (\(row, _col) _ -> row == n) table.grid
-  where
-    hideMarkingCharInFirstColumn :: [((Int, Int), Prose)] -> [Prose]
-    hideMarkingCharInFirstColumn = \case
-      [] -> []
-      (((_row, _col), prose) : cells)
-        | prose == tableHorizontalLine -> [prose] --
-        | hasMarkingColumn table -> map snd cells
-        | otherwise -> prose : map snd cells
+getTableCellsFromRow :: Bool -> [((Int, Int), Prose)] -> [Prose]
+getTableCellsFromRow markingColumn = \case
+  [] -> []
+  ((_, prose) : cells)
+    | prose == tableHorizontalLine -> [prose] --
+    | markingColumn -> map snd cells
+    | otherwise -> prose : map snd cells
 
 hasMarkingColumn :: Table -> Bool
 hasMarkingColumn table =
@@ -1486,16 +1480,17 @@ hasMarkingColumn table =
     && all (\cell -> isMarkingCell cell || isBlank cell) cells --
   where
     cells :: [((Int, Int), Prose)]
-    cells = getFirstColumnCells table
+    cells = mapMaybe listToMaybe $ getGridRows table
     isMarkingCell :: ((Int, Int), Prose) -> Bool
     isMarkingCell = not . tableCellLacks markingChars
     isBlank :: ((Int, Int), Prose) -> Bool
     isBlank (_, prose) = null prose.unProse || prose == tableHorizontalLine
 
-getFirstColumnCells :: Table -> [((Int, Int), Prose)]
-getFirstColumnCells table =
-  M.toList
-    $ M.filterWithKey (\(_row, col) _ -> col == 1) table.grid
+getGridRows :: Table -> [[((Int, Int), Prose)]]
+getGridRows table = groupBy ((==) `on` rowOf) $ M.toList table.grid
+  where
+    rowOf :: ((Int, Int), Prose) -> Int
+    rowOf ((row, _col), _prose) = row
 
 tableCellLacks :: [Char] -> ((Int, Int), Prose) -> Bool
 tableCellLacks chars (_, prose) = case prose.unProse of
@@ -1503,9 +1498,6 @@ tableCellLacks chars (_, prose) = case prose.unProse of
   [PTokenStyledText styledText] ->
     notElem styledText.body $ map T.singleton chars
   _ -> True
-
-getMaxRow :: Table -> Int
-getMaxRow table = foldl' max 0 . map fst $ keys table.grid
 
 getMaxCol :: Table -> Int
 getMaxCol table = foldl' max 0 . map snd $ keys table.grid
@@ -1518,48 +1510,49 @@ tableCellText prose = case prose.unProse of
 
 weaveTableRows :: Table -> HtmlWeaver ()
 weaveTableRows table = do
-  let (headRows, bodyRows) = splitTableHead table $ getWovenRows table
+  let (headRows, bodyRows) = splitTableHead $ getWovenRows table
   unless (null headRows) $ weaveTableHead table headRows
   weaveTableBody table bodyRows
 
-getWovenRows :: Table -> [Int]
+getWovenRows :: Table -> [[Prose]]
 getWovenRows table =
-  filter isWoven [1 .. getMaxRow table]
+  [ cells
+  | row@(firstCell : _) <- getGridRows table,
+    not $ isInvisible firstCell,
+    let cells = getTableCellsFromRow markingColumn row,
+    not $ any isTableCookie cells
+  ]
   where
-    isWoven row =
-      notElem row invisibleRows && not (rowHasCookies row)
-    invisibleRows =
-      [ row
-      | tableCell@((row, _col), _) <- getFirstColumnCells table,
-        not (tableCellLacks "/" tableCell) --
-          || ( hasMarkingColumn table
-                 && not (tableCellLacks markingCharsInvisible tableCell)
-             )
-      ]
-    rowHasCookies row =
-      any isTableCookie $ getTableCellsFromRow table row
+    markingColumn :: Bool
+    markingColumn = hasMarkingColumn table
+    isInvisible :: ((Int, Int), Prose) -> Bool
+    isInvisible cell =
+      not (tableCellLacks "/" cell) --
+        || (markingColumn && not (tableCellLacks markingCharsInvisible cell))
 
-splitTableHead :: Table -> [Int] -> ([Int], [Int])
-splitTableHead table rows
+splitTableHead :: [[Prose]] -> ([[Prose]], [[Prose]])
+splitTableHead rows
   | any (not . isLine) afterHead = (headRows, afterHead)
   | otherwise = ([], rowsAfterLeadingLines)
   where
     rowsAfterLeadingLines = dropWhile isLine rows
     (headRows, afterHead) = break isLine rowsAfterLeadingLines
-    isLine row = getTableCellsFromRow table row == [tableHorizontalLine]
+    isLine row = row == [tableHorizontalLine]
 
-weaveTableHead :: Table -> [Int] -> HtmlWeaver ()
+weaveTableHead :: Table -> [[Prose]] -> HtmlWeaver ()
 weaveTableHead table rows = do
   thead_ [] $ do
     forM_ rows $ \row -> do
       tr_ [] $ do
-        forM_ (zip [1 ..] $ getTableCellsFromRow table row) $ \(colNum, prose) -> do
-          th_ (getTextAlignAttrs table colNum) $ weaveProse prose
+        forM_ (zip textAlignAttrs row) $ \(alignAttrs, prose) -> do
+          th_ alignAttrs $ weaveProse prose
+  where
+    textAlignAttrs = getTextAlignAttrs table
 
-weaveTableBody :: Table -> [Int] -> HtmlWeaver ()
+weaveTableBody :: Table -> [[Prose]] -> HtmlWeaver ()
 weaveTableBody table rows = do
   tbody_ [] $ do
-    forM_ (map (getTableCellsFromRow table) rows) $ \row -> do
+    forM_ rows $ \row -> do
       case row of
         --
         [cell] | cell == tableHorizontalLine -> do
@@ -1568,10 +1561,10 @@ weaveTableBody table rows = do
               td_ [] $ toHtml @Text ""
         _ -> do
           tr_ [class_ "table-body-row"] $ do
-            forM_ (zip [1 ..] row) $ \(colNum, prose) -> do
+            forM_ (zip textAlignAttrs row) $ \(alignAttrs, prose) -> do
               let tdAttrs
                     --
-                    | attrs@(_ : _) <- getTextAlignAttrs table colNum = attrs
+                    | not $ null alignAttrs = alignAttrs
                     --
                     | mostlyNumeric prose = [class_ "table-cell-numeric"]
                     | otherwise = []
@@ -1579,6 +1572,7 @@ weaveTableBody table rows = do
   where
     numCols :: Int --
     numCols = getMaxCol table - getGridColOffset table
+    textAlignAttrs = getTextAlignAttrs table
     mostlyNumeric :: Prose -> Bool
     mostlyNumeric prose =
       let rawText = T.concat $ map extractText prose.unProse
@@ -1587,13 +1581,15 @@ weaveTableBody table rows = do
             _ -> ""
        in isNumericText rawText
 
-getTextAlignAttrs :: Table -> Int -> [Attributes]
-getTextAlignAttrs table colNum =
-  case lookup (colNum + getGridColOffset table) table.textAlign of
-    Just TextAlignLeft -> [class_ "table-cell-text-align-left"]
-    Just TextAlignCenter -> [class_ "table-cell-text-align-center"]
-    Just TextAlignRight -> [class_ "table-cell-text-align-right"]
-    Nothing -> []
+getTextAlignAttrs :: Table -> [[Attributes]]
+getTextAlignAttrs table = map attrsOf [1 + getGridColOffset table ..]
+  where
+    attrsOf :: Int -> [Attributes]
+    attrsOf gridCol = case lookup gridCol table.textAlign of
+      Just TextAlignLeft -> [class_ "table-cell-text-align-left"]
+      Just TextAlignCenter -> [class_ "table-cell-text-align-center"]
+      Just TextAlignRight -> [class_ "table-cell-text-align-right"]
+      Nothing -> []
 
 getGridColOffset :: Table -> Int
 getGridColOffset table = if hasMarkingColumn table then 1 else 0
@@ -2062,6 +2058,20 @@ weaveRemainingGlossaryDefinition (lciStart, lciEnd) cells = do
       selected = take (end - start + 1) $ drop start cells
       remaining = drop 1 $ zip (map LCI [start .. end]) selected
   forM_ remaining weaveCell
+  forM_ (closeOpenLists selected) weaveListMarker --
+
+closeOpenLists :: [Cell] -> [ListMarker]
+closeOpenLists cells =
+  foldl' update [] [marker | CListItem markers <- cells, marker <- markers]
+  where
+    update :: [ListMarker] -> ListMarker -> [ListMarker]
+    update open = \case
+      LOrderedStart -> LOrderedEnd : open
+      LUnorderedStart -> LUnorderedEnd : open
+      LItemStart -> LItemEnd : open
+      LGlossaryGroupStart -> LGlossaryGroupEnd : open
+      LGlossaryItemStart -> LGlossaryItemEnd : open
+      _ -> drop 1 open --
 
 getRootRelativeOrgDocCellLink ::
   WeaveConf ->

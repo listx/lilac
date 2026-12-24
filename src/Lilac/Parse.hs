@@ -433,6 +433,7 @@ normalizeInput =
 
 orgDocParser :: OrgParser OrgDoc
 orgDocParser = do
+  failIfNul --
   _ <- optional skipNewlinesAndComments --
   (docOid, cslPath, bibPaths, meta) <- docMetaParser --
   cells <- many cellParser
@@ -468,6 +469,13 @@ orgDocParser = do
         citations = citations,
         meta = deleteRedundantKeys meta ["cite_export"] --
       }
+
+failIfNul :: OrgParser ()
+failIfNul = do
+  input <- MP.getInput
+  forM_ (T.findIndex (== '\NUL') input) $ \i -> do
+    MP.setOffset i
+    fail "a document cannot have a NUL character in it"
 
 defaultOrgDoc :: OID -> [(Text, Text)] -> OrgDoc
 defaultOrgDoc oid metas =
@@ -1099,13 +1107,15 @@ proseParser spaceConsumer = do
           StyledText {body = s, style = st.styleMask}
     baseParsers avoidCitations
       | avoidCitations =
-          [ parseLink,
+          [ PTokenStyledText <$> plainWordParser, --
+            parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
             PTokenStyledText <$> styledTextParser
           ]
       | otherwise =
-          [ PTokenCitation <$> citationParser,
+          [ PTokenStyledText <$> plainWordParser,
+            PTokenCitation <$> citationParser,
             parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
@@ -1129,8 +1139,8 @@ proseSpaceConsumer expectedIndentLen = do
     spaceConsumer :: OrgParser Text
     spaceConsumer =
       MP.choice
-        [ newlineAndIndentParser expectedIndentLen,
-          onlySpaces
+        [ onlySpaces, --
+          newlineAndIndentParser expectedIndentLen
         ]
     beLessGreedy :: OrgParser ()
     beLessGreedy = do
@@ -2102,6 +2112,22 @@ newlineAndIndentParser expectedIndentLen = do
       MP.notFollowedBy (char ' ')
       MP.notFollowedBy (char '\n')
       pure ()
+
+plainWordParser :: OrgParser StyledText
+plainWordParser = do
+  input <- MP.getInput
+  pState <- get
+  let word = T.takeWhile isPlain input
+      next = T.take 1 $ T.drop (T.length word) input
+      endsHere = T.null next || next == " " || next == "\n"
+  if T.null word || not endsHere || isVerbatim pState.styleMask || isCode pState.styleMask
+    then MP.empty
+    else do
+      _ <- MP.takeP Nothing $ T.length word
+      pure StyledText {body = word, style = pState.styleMask}
+  where
+    isPlain :: Char -> Bool
+    isPlain c = isAlphaNumChar c || c == ',' || c == '.' || c == '\''
 
 cellBoundary :: OrgParser Text
 cellBoundary = string "\n\n"

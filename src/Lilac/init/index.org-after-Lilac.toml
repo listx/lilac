@@ -34,6 +34,8 @@ obj_files = $(org_files:%.org=%.lobj)
 
 image_files := $(shell $(project_files) $(image_names) -print)
 
+obj_list = .objects
+
 archive_file = hello-world.larc
 
 all: tangle weave lint
@@ -43,8 +45,14 @@ $(obj_files) &: $(org_files)
 	$(LILAC) compile $?
 	touch $(obj_files)
 
-$(archive_file): $(obj_files)
-	$(LILAC) archive $^ --out-file $@
+ifneq ($(file <$(obj_list)),$(sort $(obj_files)))
+.PHONY: $(obj_list)
+endif
+$(obj_list):
+	@echo '$(sort $(obj_files))' > $@
+
+$(archive_file): $(obj_files) $(obj_list)
+	$(LILAC) archive $(obj_files) --out-file $@
 	touch $@
 
 tangle: $(archive_file)
@@ -64,7 +72,8 @@ lint: $(archive_file) tangle
 clean:
 	rm -rf \
 		$(archive_file) \
-		$(obj_files)
+		$(obj_files) \
+		$(obj_list)
 .PHONY: clean
 
 <<git-orderfile-gitconfig>>
@@ -88,8 +97,13 @@ Lilac doesn't write an object or an archive again if it would stay the same. So 
 rules for them ~touch~ their files at the end. Otherwise these would stay older than
 the files that they are made from, and ~make~ would run the rules again every time.
 
-The archive depends only on the objects, because ~lilac archive~ reads nothing
-else. The ~weave~ and ~lint~ rules read ~Lilac.toml~, so they depend on ~tangle~,
+The ~obj_list~ file holds the names of all objects, and the archive depends on it.
+We only write it when the names change. So if you delete an Org file, ~make~ builds
+the archive again without it. The page of the deleted document stays in ~site~,
+because ~lilac weave~ never deletes a page, so remove that page yourself.
+
+Other than that, the archive depends only on the objects, because ~lilac archive~
+reads nothing else. The ~weave~ and ~lint~ rules read ~Lilac.toml~, so they depend on ~tangle~,
 which writes it. If you set ~bibliography~ or ~citationStyle~ in ~Lilac.toml~, add
 those files to the prerequisites of ~weave~ too, because ~lilac weave~ reads them.
 
