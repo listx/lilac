@@ -3,7 +3,7 @@
 :END:
 #+title: Conventions
 
-Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
+Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
 
 * Literate programming
 
@@ -47,8 +47,12 @@ Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
 
   - Types: Give each type a standalone kind signature, such as ~type Object ::
     Type~, and name its deriving strategies, as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Object][data:Object]] does. A
-    type that goes into an object or an archive derives ~FromJSON~ and ~ToJSON~
-    with ~deriving anyclass~. Records use ~OverloadedRecordDot~, so write
+    type that goes into an object or an archive derives ~FromJSON~ with
+    ~deriving anyclass~, but ~ToJSON~ with ~deriving (ToJSON) via Generically~. This
+    is because ~deriving anyclass~ gives a slow ~ToJSON~, which builds a tree of
+    JSON values before it writes any text. We write the instances of
+    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]] by hand, so that they can work on its objects in
+    parallel ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:ToJSON Archive][instance:ToJSON Archive]]). Records use ~OverloadedRecordDot~, so write
     ~obj.orgDoc.cells~, not a selector function. The full list of language
     extensions is in [[id:fd28007a-3f93-4393-979b-30b0d18416ff::Default GHC extensions][Default GHC extensions]].
 
@@ -80,8 +84,8 @@ Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
     an example of its use.
 
   - Error messages: Fail with ~die~ and a message that names the file, says
-    what is wrong, and says what to do about it, as
-    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFileOrDie][f:decodeFileOrDie]] does. A message about a place in a document
+    what is wrong, and says what to do about it, such as the one that
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFile][f:decodeFile]] makes. A message about a place in a document
     starts with ~path:line:column:~, so that editors can jump to it
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]). Never let a Haskell exception reach the user
     with a backtrace.
@@ -91,6 +95,14 @@ Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
     result inside the thread with ~evaluate~, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]] does,
     because Haskell is lazy, and the work would otherwise happen later, in the
     main thread.
+
+  - Pure work on many values at once: Use [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:evaluateInParallel][f:evaluateInParallel]] for a list
+    of pure values that don't depend on each other, as [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveMain][f:weaveMain]]
+    does for the cells of a page. It returns a plain list, so it also works
+    outside of ~IO~, where ~mapConcurrently~ doesn't. It only evaluates the
+    outermost part of each value. So give it values where that does all of the
+    work, such as strict ~Text~, or the work would still happen later, on one
+    core.
 
   - Command-line options: Each subcommand has a record of options and an
     ~OptionHandler~ for it ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::data:OptionHandler][data:OptionHandler]]), built with
