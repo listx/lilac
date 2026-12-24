@@ -3920,6 +3920,7 @@ import System.Directory
     getModificationTime,
     getPermissions,
     listDirectory,
+    makeAbsolute,
     pathIsSymbolicLink,
     removeDirectoryRecursive,
     removeFile,
@@ -4003,13 +4004,16 @@ runIn dir program args = do
 
 [[f:runWithoutPath]] runs ~lilac~ as if no other program were installed. An empty
 directory as the ~PATH~ makes sure of that. We look up ~lilac~ first, while we still
-have the usual ~PATH~, because ~env~ would otherwise not find it either.
+have the usual ~PATH~, because ~env~ would otherwise not find it either. The lookup
+can give us a relative path, because the ~PATH~ can have a relative directory in
+it, as in the Nix build. But ~env~ runs in ~dir~, where a relative path leads
+somewhere else. So we make the path absolute [[(f:runWithoutPath-absolute)]].
 
 #+name: f:runWithoutPath
 #+begin_src haskell
 runWithoutPath :: FilePath -> [String] -> IO (ExitCode, Text)
 runWithoutPath dir args = do
-  lilac <- fromMaybe "lilac" <$> findExecutable "lilac"
+  lilac <- makeAbsolute . fromMaybe "lilac" =<< findExecutable "lilac" -- (ref:f:runWithoutPath-absolute)
   createDirectoryIfMissing True $ dir </> "empty"
   runIn dir "env" $ ["PATH=" <> dir </> "empty", lilac] <> args
 #+end_src
