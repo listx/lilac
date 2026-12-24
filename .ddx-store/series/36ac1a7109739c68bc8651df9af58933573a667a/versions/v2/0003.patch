@@ -1,0 +1,83 @@
+From 392c5cba2ff43e565be3fe9d017ab222e99489b1 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Fri, 25 Dec 2026 08:53:50 +1100
+Subject: [PATCH] living: refresh the conventions for e3216d2e
+
+Two helpers are worth copying in new code:
+
+  1) f:leavesDirectory checks a path before we write to it. It has a
+     name of its own since 77425596 (cli, parse: share the check for
+     paths that go up, 2026-12-24).
+
+  2) f:startOrDie starts another program, and says so if that program is
+     missing. It is there since 7a365f0c (lint, init: say it when git or
+     make is missing, 2026-12-24).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/conventions.org | 20 +++++++++++++++-----
+ 1 file changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/living/conventions.org b/living/conventions.org
+index 610981e1..37d27033 100644
+--- a/living/conventions.org
++++ b/living/conventions.org
+@@ -1,11 +1,11 @@
+ :PROPERTIES:
+ :ID:       423ee567-d1e3-4d40-a174-d50ffeca2898
+ :END:
+ #+title: Conventions
+ 
+-Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
++Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+ 
+ * Literate programming
+ 
+ Audited: 604b303a4042961ef01ef788698d94275c070346
+ 
+@@ -80,15 +80,22 @@ Audited: 604b303a4042961ef01ef788698d94275c070346
+   - Check everything, then write: A subcommand finds all of its problems
+     before it writes any file, so that a failure leaves the files as they were.
+     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]] is the example to copy: it expands every root block,
+     then checks every output path with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForOutputPathsInTheWay][f:dieForOutputPathsInTheWay]],
+     and only then writes. Write all of the files with one call of
+-    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]], because it changes none of them if one
+-    of the writes fails. ~lilac init~ can't find all problems first, because it
+-    runs ~make~ on the files that it has just written
++    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]], because it changes none of them if it
++    can't write or replace one of them. ~lilac init~ can't find all problems
++    first, because it runs ~make~ on the files that it has just written
+     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]]).
+ 
++  - Paths that decide where we write: Check a path from a document, an object,
++    or an archive with [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:leavesDirectory][f:leavesDirectory]] before you write to
++    it, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]] does. Otherwise someone else's
++    document could replace any file that the user can write. The function only
++    looks at the text of the path, so it also refuses ~a/../b~ unless you
++    normalize the path first.
++
+   - Write only what changed: Compare the new contents with the file on disk,
+     and leave the file alone if they're the same. Otherwise the file's
+     modification time changes, and ~make~ and ~lilac serve~ take it as changed.
+     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:changedFiles][f:changedFiles]] makes this comparison, and [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] is
+     an example of its use.
+@@ -96,11 +103,14 @@ Audited: 604b303a4042961ef01ef788698d94275c070346
+   - Error messages: Fail with ~die~ and a message that names the file, says
+     what is wrong, and says what to do about it, such as the one that
+     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFile][f:decodeFile]] makes. A message about a place in a document
+     starts with ~path:line:column:~, so that editors can jump to it
+     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]). Never let a Haskell exception reach the user
+-    with a backtrace.
++    with a backtrace. That includes the exception from starting a program that
++    isn't installed, so start other programs with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:startOrDie][f:startOrDie]], as
++    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitLsFiles][f:gitLsFiles]] does. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:isInsideGitWorkTree][f:isInsideGitWorkTree]] catches it
++    itself, because there a missing Git is not an error.
+ 
+   - Work on many files at once: Use ~mapConcurrently~ when each file is
+     independent of the others, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] does. Force the
+     result inside the thread with ~evaluate~, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:weavePage][f:weavePage]] does,
+     because Haskell is lazy, and the work would otherwise happen later, in the
+-- 
+2.56.1
+

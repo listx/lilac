@@ -1,0 +1,35 @@
+tree 704fca884bf64a14f94c425a674cbd31d7853f1c
+parent 392c5cba2ff43e565be3fe9d017ab222e99489b1
+author Linus Arver <linus@ucla.edu> 1798149230 +1100
+committer Linus Arver <linus@ucla.edu> 1798149230 +1100
+change-id nqmpkxlkolqwnwlyozxwvstrmpkltqmm
+
+living: refresh the invariants for e3216d2e
+
+No promise changes here. But the code keeps some of them in more cases,
+so their rules gain the code and the tests for that:
+
+  1) If we can't replace a file, we put the old ones back. See a9e43d75
+     (cli: put the old files back when a rename fails, 2026-12-24). This
+     needs hard links, so the sharp edge about a mix of old and new
+     files says what happens without them.
+
+  2) "lilac init" also refuses to overwrite ".objects". See 1b1157d3
+     (init: refuse to overwrite an existing .objects, 2026-12-24).
+
+  3) A Noweb reference can't name a line label. See d3b2a63e (archive:
+     refuse a Noweb reference to a line label, 2026-12-24).
+
+  4) Empty lines at the end of a block stay in its file. See 0e3d75ab
+     (tangle: keep an empty line at the end of a file, 2026-12-24).
+
+  5) "#+attr_html:" fails to compile. See 5f0ab628 (parse: fail for
+     "#+attr_html:", 2026-12-24).
+
+Two rules also gain a test: the one about the time of a script, since
+42f3b8d3 (tests: check the time of a script made executable,
+2026-12-24), and the one about HTML ids, since c763d20c (tests: check
+the HTML ids in every weave test, 2026-12-24).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>

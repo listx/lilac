@@ -1,0 +1,79 @@
+From ce371db3b5103c3931e262e9a300aa091a02bfcf Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Fri, 25 Dec 2026 08:53:50 +1100
+Subject: [PATCH] living: refresh data and state for e3216d2e
+
+There is a second kind of temporary file, which ends in ".old". It
+keeps the file that we are about to replace, since a9e43d75 (cli: put
+the old files back when a rename fails, 2026-12-24).
+
+Also, the CLI checks the paths of the objects in an archive, since
+482c4026 (tangle, weave: refuse an archive that leads outside of
+--out-dir, 2026-12-24). Decoding them still doesn't check anything.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/data.org | 20 ++++++++++++--------
+ 1 file changed, 12 insertions(+), 8 deletions(-)
+
+diff --git a/living/data.org b/living/data.org
+index 46836b8c..f66856ef 100644
+--- a/living/data.org
++++ b/living/data.org
+@@ -1,11 +1,11 @@
+ :PROPERTIES:
+ :ID:       eaacc4f3-8094-44ab-bb94-7313c13aea09
+ :END:
+ #+title: Data and State
+ 
+-Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
++Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+ 
+ * Entities
+ 
+ Audited: 604b303a4042961ef01ef788698d94275c070346
+ 
+@@ -74,11 +74,12 @@ text "refers to 0 or more" at Block.s + (0, -0.55in)
+ Links name their targets with a ~LinkOid~: an OID, and optionally the name of a
+ cell (such as a block, a table, or a figure) or a line label within that document or heading ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]]).
+ The paths of objects are ~GPath~ values ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::newtype:GPath][newtype:GPath]]), because
+ ~OsPath~ has no ~ToJSONKey~ instance, and the archive uses these paths as keys.
+ Only [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::f:encodeGPath][f:encodeGPath]] checks that a ~GPath~ is a valid path. A ~GPath~ decoded
+-from JSON is not checked.
++from JSON is not checked. The CLI only checks that those of an archive stay
++inside ~--out-dir~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]]).
+ 
+ * Where state lives
+ 
+ Audited: 604b303a4042961ef01ef788698d94275c070346
+ 
+@@ -150,16 +151,19 @@ Anyone can make them again from the shared files.
+   - Vendored assets (~vendor/~): MathJax and the fonts, which the two scripts of
+     ~lilac init --only-local-imports~ download ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:vendor-mathjax][text:vendor-mathjax]],
+     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:vendor-source-fonts][text:vendor-source-fonts]]). The ~Makefile~ copies them into the
+     site.
+ 
+-  - Temporary files (~.lilac-<pid>-<n>.tmp~): Each output file starts as one
+-    of these, in the directory where it belongs ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:prepareWrite][f:prepareWrite]]). They
+-    are gone when a subcommand ends, even if it fails or you stop it with
+-    Ctrl-C. A run that is stopped by another signal, such as the one that ~kill~
+-    sends, leaves them behind, and so does a crash of the machine. The
+-    ~.gitignore~ of ~lilac init~ covers them, so ~git status~ doesn't show them.
++  - Temporary files (~.lilac-<pid>-<n>.tmp~ and ~.lilac-<pid>-<n>.old~): Each
++    output file starts as a ~.tmp~ file, in the directory where it belongs
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:prepareWrite][f:prepareWrite]]). A ~.old~ file is a second name for the file that it
++    replaces, so that we can put that one back if a later file can't be replaced
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:prepareWrite-createLink)][(f:prepareWrite-createLink)]]). Both kinds are gone when a
++    subcommand ends, even if it fails or you stop it with Ctrl-C. A run that is
++    stopped by another signal, such as the one that ~kill~ sends, leaves them
++    behind, and so does a crash of the machine. The ~.gitignore~ of ~lilac init~
++    covers them, so ~git status~ doesn't show them.
+ 
+   - Lilac's own build: The ~Makefile~ of this repository also keeps sentinel
+     files ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::gitignore:Makefile sentinels][gitignore:Makefile sentinels]]) and the
+     ~.lilac-git-version~ file ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitVersionFile][f:gitVersionFile]]). For the site at
+     [[https://lilac.funloop.org][lilac.funloop.org]], ~site~ is a Git repository of its own, whose ~gh-pages~
+-- 
+2.56.1
+

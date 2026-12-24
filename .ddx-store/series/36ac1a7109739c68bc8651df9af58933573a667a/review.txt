@@ -1,0 +1,668 @@
+series 36ac1a7109739c68bc8651df9af58933573a667a
+author noreply@anthropic.com
+
+v1 on e3216d2
+  cover letter:
+    living: refresh the docs for the next release
+    
+    This brings the living docs up to date with e3216d2e, the tip of "next".
+    Since the last refresh at 4bbc5e7f, "next" gained the audit of the docs
+    (2abaa66), the bug fixes that came out of it (93b298c), and the fixes for
+    the two broken promises (315115c).
+    
+    The series is based on "next" and not on "main", because it describes
+    the code there. "next" isn't on GitHub yet, so the commit on the
+    "Freshness" lines isn't either. Push "next" before you publish these
+    docs.
+    
+    Look hardest at [patch 4]. It changes no promise, but it adds rules and
+    tests under five of them. [patch 5] is a judgment call: the index of the
+    ADRs said that an accepted ADR never changes, and we have since corrected
+    two in place.
+    
+    [patch 1] redraws three figures, because the CLI now calls
+    "Lilac.Parse" to check paths.
+    
+    I compared every linked block that changed in the range with the claims
+    next to it, and found no invariant that the code breaks. One rule still
+    has no test: that we don't copy the image of a figure from outside of
+    the project. It has a TODO in the plan already. The "Audited" lines stay
+    as they are, because this wasn't an audit.
+    
+    Living docs: this series is the refresh.
+    
+      [patch 1] living: refresh the architecture for e3216d2e
+      [patch 2] living: refresh data and state for e3216d2e
+      [patch 3] living: refresh the conventions for e3216d2e
+      [patch 4] living: refresh the invariants for e3216d2e
+      [patch 5] living: say how an accepted ADR can change
+      [patch 6] living: bump the freshness of the unchanged docs
+  1 72f1760
+  2 ce371db
+  3 392c5cb
+  4 ccabc7c
+  5 17f06c6
+  6 44765cd
+
+v2 on e3216d2
+  cover letter:
+    living: refresh the docs for the next release
+    
+    This version only corrects the cover letter. The commits are the same as
+    in v1. Six invariants gain rules, code, or tests, not five, and "next" is
+    on GitHub now.
+    
+    This brings the living docs up to date with e3216d2e, the tip of "next".
+    Since the last refresh at 4bbc5e7f, "next" gained the audit of the docs
+    (2abaa66), the bug fixes that came out of it (93b298c), and the fixes for
+    the two broken promises (315115c).
+    
+    The series is based on "next" and not on "main", because it describes
+    the code there. The commit on the "Freshness" lines is on GitHub, as the
+    tip of "next".
+    
+    Look hardest at [patch 4]. It changes no promise, but it adds rules,
+    code, or tests under six of them. [patch 5] is a judgment call: the index of the
+    ADRs said that an accepted ADR never changes, and we have since corrected
+    two in place.
+    
+    [patch 1] redraws three figures, because the CLI now calls
+    "Lilac.Parse" to check paths.
+    
+    I compared every linked block that changed in the range with the claims
+    next to it, and found no invariant that the code breaks. One rule still
+    has no test: that we don't copy the image of a figure from outside of
+    the project. It has a TODO in the plan already. The "Audited" lines stay
+    as they are, because this wasn't an audit.
+    
+    Living docs: this series is the refresh.
+    
+      [patch 1] living: refresh the architecture for e3216d2e
+      [patch 2] living: refresh data and state for e3216d2e
+      [patch 3] living: refresh the conventions for e3216d2e
+      [patch 4] living: refresh the invariants for e3216d2e
+      [patch 5] living: say how an accepted ADR can change
+      [patch 6] living: bump the freshness of the unchanged docs
+  1 72f1760
+  2 ce371db
+  3 392c5cb
+  4 ccabc7c
+  5 17f06c6
+  6 44765cd
+
+v2 of 36ac1a7, by noreply@anthropic.com
+
+cover letter
+    1  living: refresh the docs for the next release
+    2  
+    3  This version only corrects the cover letter. The commits are the same as
+    4  in v1. Six invariants gain rules, code, or tests, not five, and "next" is
+    5  on GitHub now.
+    6  
+    7  This brings the living docs up to date with e3216d2e, the tip of "next".
+    8  Since the last refresh at 4bbc5e7f, "next" gained the audit of the docs
+    9  (2abaa66), the bug fixes that came out of it (93b298c), and the fixes for
+   10  the two broken promises (315115c).
+   11  
+   12  The series is based on "next" and not on "main", because it describes
+   13  the code there. The commit on the "Freshness" lines is on GitHub, as the
+   14  tip of "next".
+   15  
+   16  Look hardest at [patch 4]. It changes no promise, but it adds rules,
+   17  code, or tests under six of them. [patch 5] is a judgment call: the index of the
+   18  ADRs said that an accepted ADR never changes, and we have since corrected
+   19  two in place.
+   20  
+   21  [patch 1] redraws three figures, because the CLI now calls
+   22  "Lilac.Parse" to check paths.
+   23  
+   24  I compared every linked block that changed in the range with the claims
+   25  next to it, and found no invariant that the code breaks. One rule still
+   26  has no test: that we don't copy the image of a figure from outside of
+   27  the project. It has a TODO in the plan already. The "Audited" lines stay
+   28  as they are, because this wasn't an audit.
+   29  
+   30  Living docs: this series is the refresh.
+   31  
+   32    [patch 1] living: refresh the architecture for e3216d2e
+   33    [patch 2] living: refresh data and state for e3216d2e
+   34    [patch 3] living: refresh the conventions for e3216d2e
+   35    [patch 4] living: refresh the invariants for e3216d2e
+   36    [patch 5] living: say how an accepted ADR can change
+   37    [patch 6] living: bump the freshness of the unchanged docs
+
+commit 1 of 6: 72f1760
+    1  living: refresh the architecture for e3216d2e
+    2  
+    3  The CLI now asks "Lilac.Parse" whether a path leads outside of a
+    4  directory, so three figures gain a call to it:
+    5  
+    6    1) "lilac tangle" and "lilac weave" check the paths of an archive when
+    7       they read it, and so does "lilac lint", since 482c4026 (tangle,
+    8       weave: refuse an archive that leads outside of --out-dir,
+    9       2026-12-24).
+   10  
+   11    2) "lilac archive" and the images of "lilac weave" use the same check,
+   12       since 77425596 (cli, parse: share the check for paths that go up,
+   13       2026-12-24). Before that, each had a copy of its own.
+   14  
+   15  Also, "Lilac.Util" puts the old files back if it can't replace one of
+   16  them, since a9e43d75 (cli: put the old files back when a rename fails,
+   17  2026-12-24).
+   18  
+   19  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   20  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/architecture.org @@
+    3     3  :END:
+    4     4  #+title: Architecture
+    5     5  
+    6       -Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+          6 +Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+    7     7  
+    8     8  * Words
+    9     9  :PROPERTIES:
+
+@@ living/architecture.org @@
+  102   102      ~GPath~ ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::module:Lilac.Types.Internal][module:Lilac.Types.Internal]]). This way only ~Lilac.Types~
+  103   103      and the tests can use it. The other pieces make a ~GPath~ with
+  104   104      [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::f:encodeGPath][f:encodeGPath]], which checks that it is a valid path. A
+  105       -    ~GPath~ decoded from JSON is not checked.
+        105 +    ~GPath~ decoded from JSON is not checked. The CLI only checks that those of an
+        106 +    archive stay inside ~--out-dir~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]]).
+  106   107  
+  107   108    - ~Lilac.Compile~: Makes an object out of an ~OrgDoc~ ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkObject][f:mkObject]]),
+  108   109      and an archive out of objects ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]]). Making the archive
+
+@@ living/architecture.org @@
+  136   137    - ~Lilac.Util~: Reads and writes files for the other pieces, with the
+  137   138      errors that Lilac prints for them ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Lilac.Util][module:Lilac.Util]]).
+  138   139      Every subcommand writes its output through [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]],
+  139       -    which writes all of the files that it is given, or none of them.
+        140 +    which writes all of the files that it is given, or none of them. If it
+        141 +    can't replace one of them, it puts the old files back.
+  140   142      It also has [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:evaluateInParallel][f:evaluateInParallel]], with which the CLI,
+  141   143      ~Lilac.Types~, and ~Lilac.Weave~ spread pure work over all cores.
+  142   144  
+
+@@ living/architecture.org @@
+  227   229  arrow from CLI.e to Tangle.w color gray
+  228   230  arrow from CLI.e to Weave.w color gray
+  229   231  arrow from CLI.e to Compile.w thick color red "2, 3" bold above aligned
+  230       -arrow from CLI.e to Parse.w color gray
+        232 +arrow from CLI.e to Parse.w thick color red "1" bold above aligned
+  231   233  arrow from Weave.s to Compile.n color gray
+  232   234  arrow from Compile.s to Parse.n color gray
+  233   235  arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e color gray
+
+@@ living/architecture.org @@
+  238   240    1) The CLI reads each object, and then decodes all of them in parallel
+  239   241       ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacArchive-parallel)][(f:lilacArchive-parallel)]]). It refuses an object path that leaves the
+  240   242       current directory ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]]), because weaving puts each
+  241       -     page at the path of its object.
+        243 +     page at the path of its object. The check itself is
+        244 +     [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:leavesDirectory][f:leavesDirectory]] of ~Lilac.Parse~, which uses it for tangle
+        245 +     paths.
+  242   246  
+  243   247    2) [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]] builds the archive, and fails for broken links,
+  244   248       Noweb references to blocks that don't exist, duplicate OIDs, duplicate
+
+@@ living/architecture.org @@
+  272   276  arrow from CLI.e to Tangle.w thick color red "1, 3" bold above aligned
+  273   277  arrow from CLI.e to Weave.w color gray
+  274   278  arrow from CLI.e to Compile.w color gray
+  275       -arrow from CLI.e to Parse.w color gray
+        279 +arrow from CLI.e to Parse.w thick color red "1" bold above aligned
+  276   280  arrow from Weave.s to Compile.n color gray
+  277   281  arrow from Compile.s to Parse.n color gray
+  278   282  arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e color gray
+
+@@ living/architecture.org @@
+  280   284  
+  281   285  ~lilac tangle~ writes the file of each root block ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]]):
+  282   286  
+  283       -  1) [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlocks][f:expandRootBlocks]] expands every root block of the archive. If
+        287 +  1) The CLI reads the archive, and refuses it if one of its paths leads outside
+        288 +     of ~--out-dir~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]]). It uses
+        289 +     [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:leavesDirectory][f:leavesDirectory]] of ~Lilac.Parse~ for this. Then
+        290 +     [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlocks][f:expandRootBlocks]] expands every root block of the archive. If
+  284   291       any of them fails, the CLI stops before it writes anything.
+  285   292  
+  286   293    2) The CLI checks that nothing on disk is in the way of any of the files,
+
+@@ living/architecture.org @@
+  313   320  arrow from CLI.e to Tangle.w color gray
+  314   321  arrow from CLI.e to Weave.w thick color red "2, 5" bold above aligned
+  315   322  arrow from CLI.e to Compile.w thick color red "1" bold above aligned
+  316       -arrow from CLI.e to Parse.w color gray
+        323 +arrow from CLI.e to Parse.w thick color red "1, 5" bold above aligned
+  317   324  arrow from Weave.s to Compile.n thick color red " 3" bold ljust
+  318   325  arrow from Compile.s to Parse.n thick color red " 3" bold ljust
+  319   326  arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e thick color red " 4" bold ljust
+
+@@ living/architecture.org @@
+  322   329  ~lilac weave~ writes one page for each object of the archive
+  323   330  ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]]):
+  324   331  
+  325       -  1) The CLI reads the project configuration. Then
+        332 +  1) The CLI reads the project configuration and the archive, and checks the
+        333 +     paths of the archive as ~lilac tangle~ does
+        334 +     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]]). Then
+  326   335       [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:readExternalFiles][f:readExternalFiles]] reads the CSL styles and bibliographies, and
+  327   336       checks the ~file:~ links and citations.
+  328   337  
+
+@@ living/architecture.org @@
+  343   352  
+  344   353    5) The CLI checks every page for an HTML ~id~ that appears twice
+  345   354       ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]]), and checks that nothing on disk is
+  346       -     in the way of any output.
+        355 +     in the way of any output. It leaves out the image of a figure that is
+        356 +     outside of the current directory, which it finds with
+        357 +     [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:leavesDirectory][f:leavesDirectory]] too ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]]).
+  347   358  
+  348   359    6) It writes the pages, the images of figures, and the CSS and JavaScript if
+  349   360       it was asked to, but only those whose contents changed. It writes them all
+
+@@ living/architecture.org @@
+  352   363  
+  353   364  ** ~lilac lint~, ~lilac serve~, and ~lilac init~
+  354   365  
+  355       -These three flows stay inside the CLI, apart from ~lilac serve~, so they have no
+  356       -figure of their own.
+        366 +These three flows stay inside the CLI, apart from ~lilac serve~ and one check of
+        367 +~lilac lint~, so they have no figure of their own.
+  357   368  
+  358   369    - ~lilac lint~: Lists the tangle paths of the archive, and compares them
+  359   370      with the files that Git tracks, apart from those that the
+  360   371      ~nonTangledPathspecs~ of the project configuration leave out
+  361       -    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]], [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitLsFiles][f:gitLsFiles]]).
+        372 +    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacLint][f:lilacLint]], [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitLsFiles][f:gitLsFiles]]). It
+        373 +    refuses the same archives as ~lilac tangle~ and ~lilac weave~ do, because all
+        374 +    three read their archive with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeArchiveOrDie][f:decodeArchiveOrDie]].
+  362   375  
+  363   376    - ~lilac serve~: Starts a thread that watches the directory
+  364   377      ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:fsWatcher][f:fsWatcher]]), and serves the directory with [[https://hackage.haskell.org/package/warp][Warp]]
+
+@@ image/living-arch-archive.svg @@
+   17    17  <polygon points="381.571,247.68 363.365,250.701 365.868,237.985" style="fill:rgb(255,0,0)"/>
+   18    18  <path d="M88.9056,190.08L373.094,246.012"  style="fill:none;stroke-width:3.24;stroke:rgb(255,0,0);" />
+   19    19  <text x="235.238" y="206.37" text-anchor="middle" font-weight="bold" fill="rgb(255,0,0)" transform="rotate(11.13417244 235.238,218.88)" dominant-baseline="central">2, 3</text>
+   20       -<polygon points="391.018,362.88 378.873,360.91 383.163,353.41" style="fill:rgb(128,128,128)"/>
+   21       -<path d="M88.9056,190.08L386.018,360.02"  style="fill:none;stroke-width:2.16;stroke:rgb(128,128,128);" />
+         20 +<polygon points="391.018,362.88 372.801,359.925 379.235,348.676" style="fill:rgb(255,0,0)"/>
+         21 +<path d="M88.9056,190.08L383.518,358.59"  style="fill:none;stroke-width:3.24;stroke:rgb(255,0,0);" />
+         22 +<text x="239.962" y="263.97" text-anchor="middle" font-weight="bold" fill="rgb(255,0,0)" transform="rotate(29.76840414 239.962,276.48)" dominant-baseline="central">1</text>
+   22    23  <polygon points="448.733,232.56 444.413,221.04 453.053,221.04" style="fill:rgb(128,128,128)"/>
+   23    24  <path d="M448.733,147.6L448.733,226.8"  style="fill:none;stroke-width:2.16;stroke:rgb(128,128,128);" />
+   24    25  <polygon points="448.733,347.76 444.413,336.24 453.053,336.24" style="fill:rgb(128,128,128)"/>
+
+@@ image/living-arch-tangle.svg @@
+   17    17  <path d="M88.9056,190.08L385.36,133.559"  style="fill:none;stroke-width:2.16;stroke:rgb(128,128,128);" />
+   18    18  <polygon points="381.571,247.68 369.434,249.694 371.102,241.217" style="fill:rgb(128,128,128)"/>
+   19    19  <path d="M88.9056,190.08L375.92,246.568"  style="fill:none;stroke-width:2.16;stroke:rgb(128,128,128);" />
+   20       -<polygon points="391.018,362.88 378.873,360.91 383.163,353.41" style="fill:rgb(128,128,128)"/>
+   21       -<path d="M88.9056,190.08L386.018,360.02"  style="fill:none;stroke-width:2.16;stroke:rgb(128,128,128);" />
+         20 +<polygon points="391.018,362.88 372.801,359.925 379.235,348.676" style="fill:rgb(255,0,0)"/>
+         21 +<path d="M88.9056,190.08L383.518,358.59"  style="fill:none;stroke-width:3.24;stroke:rgb(255,0,0);" />
+         22 +<text x="239.962" y="263.97" text-anchor="middle" font-weight="bold" fill="rgb(255,0,0)" transform="rotate(29.76840414 239.962,276.48)" dominant-baseline="central">1</text>
+   22    23  <polygon points="448.733,232.56 444.413,221.04 453.053,221.04" style="fill:rgb(128,128,128)"/>
+   23    24  <path d="M448.733,147.6L448.733,226.8"  style="fill:none;stroke-width:2.16;stroke:rgb(128,128,128);" />
+   24    25  <polygon points="448.733,347.76 444.413,336.24 453.053,336.24" style="fill:rgb(128,128,128)"/>
+
+@@ image/living-arch-weave.svg @@
+   18    18  <polygon points="381.571,247.68 363.365,250.701 365.868,237.985" style="fill:rgb(255,0,0)"/>
+   19    19  <path d="M88.9056,190.08L373.094,246.012"  style="fill:none;stroke-width:3.24;stroke:rgb(255,0,0);" />
+   20    20  <text x="235.238" y="206.37" text-anchor="middle" font-weight="bold" fill="rgb(255,0,0)" transform="rotate(11.13417244 235.238,218.88)" dominant-baseline="central">1</text>
+   21       -<polygon points="391.018,362.88 378.873,360.91 383.163,353.41" style="fill:rgb(128,128,128)"/>
+   22       -<path d="M88.9056,190.08L386.018,360.02"  style="fill:none;stroke-width:2.16;stroke:rgb(128,128,128);" />
+         21 +<polygon points="391.018,362.88 372.801,359.925 379.235,348.676" style="fill:rgb(255,0,0)"/>
+         22 +<path d="M88.9056,190.08L383.518,358.59"  style="fill:none;stroke-width:3.24;stroke:rgb(255,0,0);" />
+         23 +<text x="239.962" y="263.97" text-anchor="middle" font-weight="bold" fill="rgb(255,0,0)" transform="rotate(29.76840414 239.962,276.48)" dominant-baseline="central">1, 5</text>
+   23    24  <polygon points="448.733,232.56 442.253,215.28 455.213,215.28" style="fill:rgb(255,0,0)"/>
+   24    25  <path d="M448.733,147.6L448.733,223.92"  style="fill:none;stroke-width:3.24;stroke:rgb(255,0,0);" />
+   25    26  <text x="448.733" y="190.08" text-anchor="start" font-weight="bold" fill="rgb(255,0,0)" dominant-baseline="central"> 3</text>
+
+@@ image/living-arch-archive.pikchr @@ 2 lines folded
+
+@@ image/living-arch-tangle.pikchr @@ 2 lines folded
+
+@@ image/living-arch-weave.pikchr @@ 2 lines folded
+
+commit 2 of 6: ce371db
+    1  living: refresh data and state for e3216d2e
+    2  
+    3  There is a second kind of temporary file, which ends in ".old". It
+    4  keeps the file that we are about to replace, since a9e43d75 (cli: put
+    5  the old files back when a rename fails, 2026-12-24).
+    6  
+    7  Also, the CLI checks the paths of the objects in an archive, since
+    8  482c4026 (tangle, weave: refuse an archive that leads outside of
+    9  --out-dir, 2026-12-24). Decoding them still doesn't check anything.
+   10  
+   11  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   12  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/data.org @@
+    3     3  :END:
+    4     4  #+title: Data and State
+    5     5  
+    6       -Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+          6 +Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+    7     7  
+    8     8  * Entities
+    9     9  
+
+@@ living/data.org @@
+   76    76  The paths of objects are ~GPath~ values ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::newtype:GPath][newtype:GPath]]), because
+   77    77  ~OsPath~ has no ~ToJSONKey~ instance, and the archive uses these paths as keys.
+   78    78  Only [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::f:encodeGPath][f:encodeGPath]] checks that a ~GPath~ is a valid path. A ~GPath~ decoded
+   79       -from JSON is not checked.
+         79 +from JSON is not checked. The CLI only checks that those of an archive stay
+         80 +inside ~--out-dir~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]]).
+   80    81  
+   81    82  * Where state lives
+   82    83  
+
+@@ living/data.org @@
+  152   153      [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::text:vendor-source-fonts][text:vendor-source-fonts]]). The ~Makefile~ copies them into the
+  153   154      site.
+  154   155  
+  155       -  - Temporary files (~.lilac-<pid>-<n>.tmp~): Each output file starts as one
+  156       -    of these, in the directory where it belongs ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:prepareWrite][f:prepareWrite]]). They
+  157       -    are gone when a subcommand ends, even if it fails or you stop it with
+  158       -    Ctrl-C. A run that is stopped by another signal, such as the one that ~kill~
+  159       -    sends, leaves them behind, and so does a crash of the machine. The
+  160       -    ~.gitignore~ of ~lilac init~ covers them, so ~git status~ doesn't show them.
+        156 +  - Temporary files (~.lilac-<pid>-<n>.tmp~ and ~.lilac-<pid>-<n>.old~): Each
+        157 +    output file starts as a ~.tmp~ file, in the directory where it belongs
+        158 +    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:prepareWrite][f:prepareWrite]]). A ~.old~ file is a second name for the file that it
+        159 +    replaces, so that we can put that one back if a later file can't be replaced
+        160 +    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:prepareWrite-createLink)][(f:prepareWrite-createLink)]]). Both kinds are gone when a
+        161 +    subcommand ends, even if it fails or you stop it with Ctrl-C. A run that is
+        162 +    stopped by another signal, such as the one that ~kill~ sends, leaves them
+        163 +    behind, and so does a crash of the machine. The ~.gitignore~ of ~lilac init~
+        164 +    covers them, so ~git status~ doesn't show them.
+  161   165  
+  162   166    - Lilac's own build: The ~Makefile~ of this repository also keeps sentinel
+  163   167      files ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::gitignore:Makefile sentinels][gitignore:Makefile sentinels]]) and the
+
+commit 3 of 6: 392c5cb
+    1  living: refresh the conventions for e3216d2e
+    2  
+    3  Two helpers are worth copying in new code:
+    4  
+    5    1) f:leavesDirectory checks a path before we write to it. It has a
+    6       name of its own since 77425596 (cli, parse: share the check for
+    7       paths that go up, 2026-12-24).
+    8  
+    9    2) f:startOrDie starts another program, and says so if that program is
+   10       missing. It is there since 7a365f0c (lint, init: say it when git or
+   11       make is missing, 2026-12-24).
+   12  
+   13  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   14  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/conventions.org @@
+    3     3  :END:
+    4     4  #+title: Conventions
+    5     5  
+    6       -Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+          6 +Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+    7     7  
+    8     8  * Literate programming
+    9     9  
+
+@@ living/conventions.org @@
+   82    82      [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]] is the example to copy: it expands every root block,
+   83    83      then checks every output path with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForOutputPathsInTheWay][f:dieForOutputPathsInTheWay]],
+   84    84      and only then writes. Write all of the files with one call of
+   85       -    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]], because it changes none of them if one
+   86       -    of the writes fails. ~lilac init~ can't find all problems first, because it
+   87       -    runs ~make~ on the files that it has just written
+         85 +    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]], because it changes none of them if it
+         86 +    can't write or replace one of them. ~lilac init~ can't find all problems
+         87 +    first, because it runs ~make~ on the files that it has just written
+   88    88      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]]).
+   89    89  
+         90 +  - Paths that decide where we write: Check a path from a document, an object,
+         91 +    or an archive with [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:leavesDirectory][f:leavesDirectory]] before you write to
+         92 +    it, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]] does. Otherwise someone else's
+         93 +    document could replace any file that the user can write. The function only
+         94 +    looks at the text of the path, so it also refuses ~a/../b~ unless you
+         95 +    normalize the path first.
+         96 +
+   90    97    - Write only what changed: Compare the new contents with the file on disk,
+   91    98      and leave the file alone if they're the same. Otherwise the file's
+   92    99      modification time changes, and ~make~ and ~lilac serve~ take it as changed.
+
+@@ living/conventions.org @@
+   98   105      [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:decodeFile][f:decodeFile]] makes. A message about a place in a document
+   99   106      starts with ~path:line:column:~, so that editors can jump to it
+  100   107      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]). Never let a Haskell exception reach the user
+  101       -    with a backtrace.
+        108 +    with a backtrace. That includes the exception from starting a program that
+        109 +    isn't installed, so start other programs with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:startOrDie][f:startOrDie]], as
+        110 +    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitLsFiles][f:gitLsFiles]] does. [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:isInsideGitWorkTree][f:isInsideGitWorkTree]] catches it
+        111 +    itself, because there a missing Git is not an error.
+  102   112  
+  103   113    - Work on many files at once: Use ~mapConcurrently~ when each file is
+  104   114      independent of the others, as [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]] does. Force the
+
+commit 4 of 6: ccabc7c
+    1  living: refresh the invariants for e3216d2e
+    2  
+    3  No promise changes here. But the code keeps some of them in more cases,
+    4  so their rules gain the code and the tests for that:
+    5  
+    6    1) If we can't replace a file, we put the old ones back. See a9e43d75
+    7       (cli: put the old files back when a rename fails, 2026-12-24). This
+    8       needs hard links, so the sharp edge about a mix of old and new
+    9       files says what happens without them.
+   10  
+   11    2) "lilac init" also refuses to overwrite ".objects". See 1b1157d3
+   12       (init: refuse to overwrite an existing .objects, 2026-12-24).
+   13  
+   14    3) A Noweb reference can't name a line label. See d3b2a63e (archive:
+   15       refuse a Noweb reference to a line label, 2026-12-24).
+   16  
+   17    4) Empty lines at the end of a block stay in its file. See 0e3d75ab
+   18       (tangle: keep an empty line at the end of a file, 2026-12-24).
+   19  
+   20    5) "#+attr_html:" fails to compile. See 5f0ab628 (parse: fail for
+   21       "#+attr_html:", 2026-12-24).
+   22  
+   23  Two rules also gain a test: the one about the time of a script, since
+   24  42f3b8d3 (tests: check the time of a script made executable,
+   25  2026-12-24), and the one about HTML ids, since c763d20c (tests: check
+   26  the HTML ids in every weave test, 2026-12-24).
+   27  
+   28  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   29  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/invariants.org @@
+    3     3  :END:
+    4     4  #+title: Invariants and Sharp Edges
+    5     5  
+    6       -Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+          6 +Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+    7     7  
+    8     8  * Invariants
+    9     9  
+
+@@ living/invariants.org @@
+   52    52      checks this.
+   53    53  
+   54    54    - ~lilac init~ writes nothing if any of its files is already there
+   55       -    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]]). The test "refuses to overwrite an existing project"
+   56       -    in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-init][t:cli-init]] checks this. The one exception to
+   57       -    the promise is the build that it runs afterwards. If that fails, the new
+   58       -    files stay, because they are what the author has to fix
+         55 +    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]]). This includes the files that its build makes, such as
+         56 +    ~.objects~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacInit-generatedPaths)][(f:lilacInit-generatedPaths)]]). The tests "refuses to
+         57 +    overwrite an existing project", "...a site that is already there", and "...a
+         58 +    .objects file that is already there" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-init][t:cli-init]] check
+         59 +    this. The one exception to the promise is the build that it runs afterwards.
+         60 +    If that fails, the new files stay, because they are what the author has to fix
+   59    61      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]]).
+   60    62  
+   61    63    - If a write fails, such as on a full disk, no file changes
+
+@@ living/invariants.org @@
+   63    65      write one of them" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]], and "writes no object..." in
+   64    66      [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-compile][t:cli-compile]], check this.
+   65    67  
+         68 +  - If all of the writes went well, but we can't replace one of the old files,
+         69 +    we put back the ones that we already replaced
+         70 +    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:undoReplacements][f:undoReplacements]]). The test "puts the files that it replaced
+         71 +    back when it can't replace one of them" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this.
+         72 +
+   66    73  ** Lilac only rewrites a file whose contents changed
+   67    74  :PROPERTIES:
+   68    75  :ID:       7fb37a08-7e0f-4c3a-af84-2af82be8fb2f
+
+@@ living/invariants.org @@
+   76    83    - ~lilac tangle~ skips a file whose contents are the same ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]]).
+   77    84      The test "leaves a file alone when its contents are the same" in
+   78    85      [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this. Making a script executable changes its
+   79       -    mode, but not its modification time ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeExecutable][f:makeExecutable]]).
+         86 +    mode, but not its modification time ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeExecutable][f:makeExecutable]]). The test
+         87 +    "makes a file with a shebang executable" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks
+         88 +    this.
+   80    89  
+   81    90    - ~lilac weave~ skips a page whose HTML is the same ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacWeave][f:lilacWeave]]).
+   82    91      The test "leaves a page alone when its HTML is the same" in
+
+@@ living/invariants.org @@
+  144   153  
+  145   154    - Every Noweb reference names a source block, not another kind of cell, such
+  146   155      as a table ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findNowebLinksToNonBlocks][f:findNowebLinksToNonBlocks]]), checked by
+  147       -    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0405-noweb-links-to-non-blocks][t:0405-noweb-links-to-non-blocks]].
+        156 +    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0405-noweb-links-to-non-blocks][t:0405-noweb-links-to-non-blocks]]. It can't name a line label either
+        157 +    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::(f:findNowebLinksToNonBlocks-line-label)][(f:findNowebLinksToNonBlocks-line-label)]]), checked by
+        158 +    [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0405-noweb-links-to-line-labels][t:0405-noweb-links-to-line-labels]]. The symbols lead from a line
+        159 +    label to its whole block, so a block that refers to its own label would
+        160 +    expand forever, and [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findCycles][f:findCycles]] wouldn't see it.
+  148   161  
+  149   162    - No link leads to an ~index~ block that isn't woven
+  150   163      ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findLinksToHiddenIndexBlocks][f:findLinksToHiddenIndexBlocks]]), checked by
+
+@@ living/invariants.org @@
+  172   185      ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:trimTrailingWhitespace][f:trimTrailingWhitespace]]). The test
+  173   186      [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::t:0101-block-expansion-trailing-whitespace][t:0101-block-expansion-trailing-whitespace]] checks this.
+  174   187  
+        188 +  - Empty lines at the end of a root block stay in its file
+        189 +    ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandRootBlock][f:expandRootBlock]]). The test
+        190 +    [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::t:0101-block-expansion-empty-lines-at-end][t:0101-block-expansion-empty-lines-at-end]] checks this. A block
+        191 +    that holds nothing but one empty line counts as an empty block
+        192 +    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:zeroBTokensParser][f:zeroBTokensParser]]), so its file is empty.
+        193 +
+  175   194    - A blank line goes between two Noweb references on lines of their own, but
+  176   195      not between references inside a line ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandBlock][f:expandBlock]]). The tests
+  177   196      [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::t:0102-pad-between-consecutive-links][t:0102-pad-between-consecutive-links]] and
+
+@@ living/invariants.org @@
+  223   242      keyword that it has no use for, and leaves it out of the page. The test
+  224   243      [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-export-formats][t:0002-meta-export-formats]] checks this.
+  225   244  
+        245 +  - It fails for ~#+attr_html:~, because an attribute such as ~:alt~ can hold text
+        246 +    for the reader ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:failIfUnsupportedKeyword-attr-html)][(f:failIfUnsupportedKeyword-attr-html)]]). The test
+        247 +    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-attr-html][t:0002-meta-attr-html]] checks this.
+        248 +
+  226   249  Comments are not part of this promise, because leaving them out is what they are
+  227   250  for. Neither are keywords that only hold settings, such as ~#+startup:~.
+  228   251  
+
+@@ living/invariants.org @@
+  253   276      a fixed ~id~ without a tag. The weaver also weaves copies of
+  254   277      elements, such as those in the table of contents, without IDs
+  255   278      ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:withoutHtmlIds][f:withoutHtmlIds]]). Every weave test checks the page that it
+  256       -    weaves with [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveExpect][f:weaveExpect]]).
+        279 +    weaves with [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveExpect][f:weaveExpect]]). A
+        280 +    test that doesn't use ~weaveExpect~ has to call
+        281 +    [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:hasUniqueHtmlIds][f:hasUniqueHtmlIds]] itself.
+  257   282  
+  258   283  ** ~lilac serve~ shows the directory only to this machine
+  259   284  :PROPERTIES:
+
+I first wrote this limit as an exception under the invariant itself. But
+that would have weakened the promise, which is for you to decide, so it
+is here with the other limit of the same code. No test covers a
+filesystem without hard links. I only read the code for this.
+
+@@ living/invariants.org @@
+  336   361      under temporary names, and then rename them one after another
+  337   362      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:writeFilesRobustly-finish)][(f:writeFilesRobustly-finish)]]). No filesystem call renames several
+  338   363      files at once, so a crash between two renames leaves only some of them new.
+        364 +    If a rename fails, we normally put the old files back. But we keep them as
+        365 +    hard links ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:prepareWrite-createLink)][(f:prepareWrite-createLink)]]), so on a filesystem without
+        366 +    those, the files that we already replaced stay new.
+  339   367  
+  340   368    - Objects outlive their documents: The object of a renamed or removed
+  341   369      document stays on disk, and one from an older version of Lilac can fail to
+
+commit 5 of 6: 17f06c6
+    1  living: say how an accepted ADR can change
+    2  
+    3  The index said that the body of an accepted ADR doesn't change. But we
+    4  corrected two of them in place, in cb107ded (living: ADR-1: say when an
+    5  old object still decodes, 2026-12-24) and 9040b295 (living: ADR-2: give
+    6  a better example of a parent, 2026-12-24). Neither changed its decision,
+    7  so allow just that.
+    8  
+    9  No commit since 4bbc5e7f made a decision that needs an ADR.
+   10  
+   11  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   12  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/decisions/index.org @@
+    3     3  :END:
+    4     4  #+title: Architectural Decisions
+    5     5  
+    6       -Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+          6 +Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+    7     7  
+    8     8  #+name: index
+    9     9  #+begin_src txt
+
+@@ living/decisions/index.org @@
+   19    19  Each architectural decision record (ADR) records one decision that shaped the
+   20    20  system: its pieces, their boundaries, how they communicate, or where state
+   21    21  lives. We number them in order, and never renumber them. Once an ADR is
+   22       -accepted, its body doesn't change. A reversed decision gets a new ADR, which
+   23       -supersedes the old one.
+         22 +accepted, its body only changes to correct or refine it, and the decision stays
+         23 +the same. A reversed decision gets a new ADR, which supersedes the old one.
+   24    24  
+   25    25  Audited: 604b303a4042961ef01ef788698d94275c070346
+   26    26  
+
+commit 6 of 6: 44765cd
+    1  living: bump the freshness of the unchanged docs
+    2  
+    3  The overview and the glossary are still true at e3216d2e. No commit
+    4  since 4bbc5e7f added or removed a path that the map of the overview
+    5  lists.
+    6  
+    7  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+    8  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/glossary.org @@
+    3     3  :END:
+    4     4  #+title: Glossary
+    5     5  
+    6       -Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+          6 +Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+    7     7  
+    8     8  * Terms
+    9     9  
+
+@@ living/overview.org @@
+    3     3  :END:
+    4     4  #+title: Overview
+    5     5  
+    6       -Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
+          6 +Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+    7     7  
+    8     8  * What Lilac is
+    9     9  
