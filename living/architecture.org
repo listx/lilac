@@ -3,7 +3,7 @@
 :END:
 #+title: Architecture
 
-Freshness: 2c859f6d1ec5eae5d75246546b685a7a39de4106 (2026-12-23)
+Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
 
 * Words
 :PROPERTIES:
@@ -175,7 +175,9 @@ arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e
 ~lilac compile~ makes one object for each document that it is given
 ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacCompile][f:lilacCompile]]):
 
-  1) The CLI reads every document in a thread of its own, and parses it with
+  1) The CLI checks that no two documents have the same object
+     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(lilacCompile-shared-objects)][(lilacCompile-shared-objects)]]), as ~a.org~ and ~a.txt~ would. Then it
+     reads every document in a thread of its own, and parses it with
      [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:orgDocParser][f:orgDocParser]].
 
   2) The same thread makes an object out of the ~OrgDoc~ with [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkObject][f:mkObject]],
@@ -265,7 +267,9 @@ arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e
 
   2) The CLI checks that nothing on disk is in the way of any of the files,
      such as a directory at one of their paths
-     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForOutputPathsInTheWay][f:dieForOutputPathsInTheWay]]).
+     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForOutputPathsInTheWay][f:dieForOutputPathsInTheWay]]). It also checks that no two of
+     their paths lead to the same file through a symbolic link
+     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacTangle-shared)][(f:lilacTangle-shared)]]).
 
   3) It writes each file whose contents differ from the file on disk
      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]]). Then it makes the file of each root block with a
