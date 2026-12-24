@@ -189,6 +189,7 @@ import Relude
     fail,
     filter,
     filterM,
+    first,
     fmap,
     forM,
     forM_,
@@ -288,9 +289,10 @@ import WaiAppStatic.Types
 <<f:toObjectPath>>
 <<f:dieForSharedPaths>>
 <<f:lilacArchive>>
+<<f:decodeFile>>
 <<f:decodeFileOrDie>>
 <<f:decodeArchiveOrDie>>
-<<f:decodeObjectOrDie>>
+<<f:decodeObject>>
 <<f:whenDecodesAs>>
 <<f:orWhenNotJson>>
 <<f:lilacTangle>>
@@ -1163,7 +1165,10 @@ in which they refer to each other.
 #+begin_src haskell
 lilacArchive :: ArchiveOpts -> IO ()
 lilacArchive archiveOpts = do
-  pathsObjects <- mapM readObjectDirectly $ ordNub archiveOpts.inputs -- (ref:f:lilacArchive-ordNub)
+  let paths = ordNub archiveOpts.inputs -- (ref:f:lilacArchive-ordNub)
+  decoded <- mapM (decodeObject . P.unsafeEncodeUtf . decodeGPath) paths
+  objects <- mapM (either die pure) $ LU.evaluateInParallel decoded -- (ref:f:lilacArchive-parallel)
+  let pathsObjects = zip paths objects
   case LC.mkArchive pathsObjects of
     Left errMsg -> die errMsg
     Right archive -> do
@@ -1183,47 +1188,56 @@ lilacArchive archiveOpts = do
         <> case gciToObjPath archive =<< lookup linkOid archive.symbols of
           Just gPath -> " (" <> decodeGPath gPath <> ")"
           Nothing -> ""
-    readObjectDirectly :: GPath -> IO (GPath, Object)
-    readObjectDirectly gPath = do
-      let fp = decodeGPath gPath
-          inputPath = P.unsafeEncodeUtf fp
-      obj <- decodeObjectOrDie inputPath
-      pure (gPath, obj)
 #+end_src
 
-Objects and archives are JSON files, which we read with [[f:decodeFileOrDie]]. If
-one can't be decoded, we name the file in the error, because the error from
+Decoding the objects takes much longer than reading them from disk, so we read
+them one by one, but decode them on all cores [[(f:lilacArchive-parallel)]]. We still
+look at the results in the order of the arguments. This way, if several objects
+are bad, the error is always about the first one, no matter which core finishes
+first.
+
+Objects and archives are JSON files, which we read with [[f:decodeFile]]. If one
+can't be decoded, we name the file in the error, because the error from
 Aeson alone doesn't say which of the inputs is the bad one. An example is
 ~key "headingOids" not found~. The usual cause is a file that an older version of Lilac made, because the
 format of objects and archives changes from one version to the next. This is
 easy to run into, because the ~*.lobj~ of an Org file that was renamed or
 removed stays around until someone deletes it.
 
-#+name: f:decodeFileOrDie
+#+name: f:decodeFile
 #+begin_src haskell
-decodeFileOrDie :: (FromJSON a) => (Text -> Maybe String) -> OsPath -> IO a
-decodeFileOrDie explainWrongKind path = do
+decodeFile :: (FromJSON a) => (Text -> Maybe String) -> OsPath -> IO (Either String a)
+decodeFile explainWrongKind path = do
   text <- LU.readFileOrDie path
-  case eitherDecodeStrictText text of
-    Left errMsg -> do
-      fp <- P.decodeUtf path
-      die $ case explainWrongKind text of
-        Just explanation -> show fp <> " is " <> explanation -- (ref:f:decodeFileOrDie-wrong-kind)
+  fp <- P.decodeUtf path
+  let explain errMsg = case explainWrongKind text of
+        Just explanation -> show fp <> " is " <> explanation -- (ref:f:decodeFile-wrong-kind)
         Nothing ->
           "could not decode "
             <> show fp
             <> ": "
             <> errMsg
             <> "\nIf it was made by another version of Lilac, make it again."
-    Right a -> pure a
+  pure . first explain $ eitherDecodeStrictText text
+#+end_src
+
+[[f:decodeFile]] reads the file, but it leaves the decoding for later, because
+Haskell only does it when somebody looks at the result. [[f:lilacArchive]] relies on
+this. [[f:decodeFileOrDie]] is for everybody else.
+
+#+name: f:decodeFileOrDie
+#+begin_src haskell
+decodeFileOrDie :: (FromJSON a) => (Text -> Maybe String) -> OsPath -> IO a
+decodeFileOrDie explainWrongKind path =
+  either die pure =<< decodeFile explainWrongKind path
 #+end_src
 
 The other usual cause is giving an object where an archive is expected (as in
 ~lilac weave foo.lobj~), or the other way around. The error from Aeson then says
 that a key such as ~objects~ is missing, and the advice to make the file again
 with this version of Lilac doesn't help. So when the file can't be decoded, we
-check whether it is the other kind of file [[(f:decodeFileOrDie-wrong-kind)]], and
-if so, say that instead. [[f:decodeArchiveOrDie]] and [[f:decodeObjectOrDie]] do this
+check whether it is the other kind of file [[(f:decodeFile-wrong-kind)]], and if so,
+say that instead. [[f:decodeArchiveOrDie]] and [[f:decodeObject]] do this
 for each kind, with [[f:whenDecodesAs]].
 
 #+name: f:decodeArchiveOrDie
@@ -1240,11 +1254,11 @@ decodeArchiveOrDie =
     <> " make an archive out of objects with \"lilac archive\""
 #+end_src
 
-#+name: f:decodeObjectOrDie
+#+name: f:decodeObject
 #+begin_src haskell
-decodeObjectOrDie :: OsPath -> IO Object
-decodeObjectOrDie =
-  decodeFileOrDie
+decodeObject :: OsPath -> IO (Either String Object)
+decodeObject =
+  decodeFile
     . orWhenNotJson
       ( "not an object, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
           <> " and give its object to \"lilac archive\" instead"
