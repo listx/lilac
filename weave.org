@@ -2292,8 +2292,9 @@ findDuplicateHtmlIds html =
     getIdValue = T.takeWhile (/= '"') . T.drop (T.length htmlIdStart)
 #+end_src
 
-The test helper [[f:weaveExpect]] runs this check on every page that the weave
-tests produce, so all of them check that the IDs are unique.
+Every weave test runs this check on the pages that it weaves, with
+[[f:hasUniqueHtmlIds]]. The test helper [[f:weaveExpect]] does it for the tests that use
+it, and the others call it themselves.
 
 [[ti:0300-weave-colliding-anchors]] has pairs of elements whose anchors would be
 easy to confuse: blocks named ~a b~ and ~a-b~, the third anonymous block and a block
@@ -3324,6 +3325,7 @@ describe "0306-root-relative-prefix" $ do
           woven = LW.renderAsText weaveConf $ LW.weaveObject obj
           bPath :: String
           bPath = "/docs/test/Lilac/WeaveSpec/0306-root-relative-prefix-b.html"
+      hasUniqueHtmlIds woven
       it "prefixes all links to the other document" $ do
         T.unpack woven `shouldContain` ("href=\"" <> bPath <> "\"")
         T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#ll--lbl-\"")
@@ -3386,6 +3388,7 @@ describe "0307-path-encoding" $ do
                 hasFavicon = False
               }
           woven = LW.renderAsText weaveConf $ LW.weaveObject obj
+      hasUniqueHtmlIds woven
       it "percent-encodes the paths of documents and files" $ do
         T.unpack woven
           `shouldContain` "href=\"/test/Lilac/WeaveSpec/0307-path-encoding%20b%23.html\""
@@ -4630,6 +4633,7 @@ describe "0300-weave-block-children-elsewhere" $ do
                       }
             ]
           bAnchor = "test_2FLilac_2FWeaveSpec_2F0300-weave-block-children-elsewhere-b~b-shared" :: String
+      mapM_ hasUniqueHtmlIds $ weave "-a" <> weave "-b"
       it "gives each link in the block an ID of its own" $ do
         let wovenA = T.unpack . T.concat $ weave "-a"
         wovenA `shouldContain` "id=\"lb-b-x~b-shared\""
@@ -6519,6 +6523,7 @@ describe "0308-global-glossary" $ do
           woven = LW.renderAsText weaveConf $ LW.weaveObject obj
           bPath :: String
           bPath = "/test/Lilac/WeaveSpec/0308-global-glossary-b.html"
+      hasUniqueHtmlIds woven
       it "links the footnotes of a term from another document to that document" $ do
         T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#footnote-x\"")
         T.unpack woven `shouldContain` ("href=\"" <> bPath <> "#footnote-y\"")
@@ -8605,9 +8610,11 @@ We weave every test document on its own, without a root ~index.org~. So
 #+begin_src haskell
 describe "0305-gtoc-no-root-index" $ do
   result <- runIO $ getWovenFromPath "0300-weave-styled-text"
-  it "weaves no site contents" $ case result of
-    Right woven -> T.isInfixOf "Site contents" woven `shouldBe` False
-    Left errMsg -> expectationFailure errMsg
+  case result of
+    Right woven -> do
+      it "weaves no site contents" $ T.isInfixOf "Site contents" woven `shouldBe` False
+      hasUniqueHtmlIds woven
+    Left errMsg -> it "programmer error" $ expectationFailure errMsg
 #+end_src
 
 [[f:weaveGtocForest]] just delegates to [[f:weaveGtocTree]].
@@ -9670,6 +9677,7 @@ spec = do
 <<f:getWovenFromPath>>
 <<f:searchOrderedNeedles>>
 <<f:weaveExpect>>
+<<f:hasUniqueHtmlIds>>
 <<f:getCiteprocResultFromPath>>
 <<f:expectCiteprocResult>>
 #+end_src
@@ -9773,8 +9781,8 @@ key structures within it.
 
 [[f:weaveExpect]] takes a path to an Org file and the list of expected substrings
 inside the woven result. It also checks that no HTML ~id~ appears twice in the
-result [[(f:weaveExpect-unique-ids)]] (see [[f:findDuplicateHtmlIds]]), so every weave test
-also checks this.
+result [[(f:weaveExpect-unique-ids)]]. A test that weaves its pages in some other way
+has to call [[f:hasUniqueHtmlIds]] too.
 
 #+name: f:weaveExpect
 #+begin_src haskell
@@ -9786,9 +9794,15 @@ weaveExpect path needles = do
       Right haystack -> do
         let (name, expectations) = searchOrderedNeedles haystack needles
         it name $ sequence_ expectations
-        it "has unique HTML ids" $ do
-          LW.findDuplicateHtmlIds haystack `shouldBe` [] -- (ref:f:weaveExpect-unique-ids)
+        hasUniqueHtmlIds haystack -- (ref:f:weaveExpect-unique-ids)
       Left errMsg -> it "programmer error" $ expectationFailure errMsg
+#+end_src
+
+#+name: f:hasUniqueHtmlIds
+#+begin_src haskell
+hasUniqueHtmlIds :: Text -> Spec
+hasUniqueHtmlIds woven =
+  it "has unique HTML ids" $ LW.findDuplicateHtmlIds woven `shouldBe` []
 #+end_src
 
 [[f:getCiteprocResultFromPath]] is like [[f:getWovenFromPath]], but it only
