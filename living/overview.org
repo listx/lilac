@@ -7,6 +7,8 @@ Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
 
 * What Lilac is
 
+Audited: 604b303a4042961ef01ef788698d94275c070346
+
 Lilac is a command-line tool for [[https://en.wikipedia.org/wiki/Literate_programming][literate programming]] with [[https://orgmode.org/][Orgmode]] documents.
 You write a program as prose with source blocks in it. The blocks refer to each
 other with [[https://orgmode.org/manual/Noweb-Reference-Syntax.html][Noweb]] references. Lilac extracts the source code from the
@@ -42,6 +44,8 @@ arrow from Reader.w to Lilac.e "reads pages woven by" above
 
 * The problems it solves
 
+Audited: 604b303a4042961ef01ef788698d94275c070346
+
 Lilac solves these problems for an author:
 
   - It tangles each block that has a ~:tangle~ header into its file, after it
@@ -49,10 +53,12 @@ Lilac solves these problems for an author:
     rewrites a file whose contents changed ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]]), so that Make doesn't
     rebuild what depends on it for nothing.
 
-  - It finds mistakes before it writes any output. A broken link, a Noweb
+  - It finds mistakes before it writes any output. A broken ~id:~ link, a Noweb
     reference to a block that doesn't exist, or two blocks that tangle the same
     path all make ~lilac archive~ fail ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkArchive][f:mkArchive]]). So do Noweb references
-    that form a cycle ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findCycles][f:findCycles]]).
+    that form a cycle ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findCycles][f:findCycles]]). A ~file:~ link to a
+    path that doesn't exist, or a citation of a work that no bibliography has,
+    makes ~lilac weave~ fail ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:readExternalFiles][f:readExternalFiles]]).
 
   - It weaves one HTML page for each document ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]]). The pages link
     each block to the blocks that use it, list backlinks, and show glossary
@@ -65,8 +71,10 @@ Lilac solves these problems for an author:
     catches a source file that someone wrote by hand, which no document
     explains.
 
-  - It serves the woven site on the local machine, and reloads a page in the
-    browser when its HTML changes ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacServe][f:lilacServe]]).
+  - It serves the woven site on the local machine ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacServe][f:lilacServe]]).
+    It reloads a page in the browser when its HTML changes. It also reloads
+    every open page when a file that isn't HTML changes, such as the CSS
+    ([[id:06715aa0-a6f2-4a1f-8079-b25079a34d4f::f:waitForMatch][f:waitForMatch]]).
 
   - It starts a new project with a ~Lilac.toml~, an ~index.org~, and a ~Makefile~
     that runs the other subcommands in the right order ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]]).
@@ -76,6 +84,8 @@ differs from Orgmode's.
 
 * Map of the repository
 
+Audited: 604b303a4042961ef01ef788698d94275c070346
+
 Each top-level Org file is one part of the program, and most other files are
 tangled from them. Entries marked "(tangled)" come from an Org block, so change
 that block instead. The [[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::(toml:RawProjectConfig-nonTangledPathspecs)][~nonTangledPathspecs~]] list the tracked files that are not
@@ -83,6 +93,7 @@ tangled.
 
 #+begin_src txt
 .
+├── .claude/              Claude Code's skill for release notes (tangled).
 ├── .github/              CI workflows (tangled).
 ├── bin/
 │   └── Main.hs           The CLI's entry point (tangled from cli.org).
