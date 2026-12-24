@@ -207,6 +207,7 @@ import Lilac.Types
     stripStyles,
     withoutFootnoteLinks,
   )
+import Lilac.Util qualified as LU
 import Lucid
   ( Attributes,
     HtmlT,
@@ -1250,15 +1251,11 @@ weaveLinkDisplayName link = do
                   lineLabel.name
                   obj.orgDoc.lineLabels ->
                 if
-                  | Just originObj <-
-                      lookup
-                        weaveConf.originObjectPath
-                        weaveConf.archive.objects,
-                    originObj /= obj,
-                    Just (offset, _) <-
+                  | Just (offset, objPath) <-
                       IntMap.lookupLE
                         gci.unGCI
                         weaveConf.archive.offsets,
+                    objPath /= weaveConf.originObjectPath, --
                     Just prose <- gciToName weaveConf.archive offset gci ->
                       (extractStyledText prose) --
                         <> [stext " → " [], stext (T.show num) [Bold]]
@@ -2438,9 +2435,12 @@ weaveFooter = do
 
 weaveMain :: Map Text Text -> [(LCI, Cell)] -> HtmlWeaver ()
 weaveMain docMeta lciCellPairs = do
+  weaveConf <- ask
   main_ [] $ do
     weaveDocMeta docMeta
-    forM_ lciCellPairs weaveCell
+    forM_
+      (LU.evaluateInParallel $ map (renderAsText weaveConf . weaveCell) lciCellPairs) --
+      toHtmlRaw
     let isHeading = \case
           CHeading {} -> True
           _ -> False

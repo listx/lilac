@@ -273,7 +273,8 @@ data Object = Object
     externalOids :: [LinkOid] -- (ref:data:Object-externalOids)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Object
 #+end_src
 
 The ~externalOids~ [[(data:Object-externalOids)]] lists all OID link targets which
@@ -330,6 +331,7 @@ from JSON. The [[instance:ToJSON LinkOid]] converts the ~LinkOid~ to a JSON ~Val
 #+begin_src haskell
 instance ToJSON LinkOid where
   toJSON linkOid = Data.Aeson.Types.String (T.show linkOid)
+  toEncoding linkOid = toEncoding (T.show linkOid)
 #+end_src
 
 The [[instance:ToJSONKey LinkOid]] is simpler, because it just expects a type that
@@ -775,8 +777,83 @@ data Archive = Archive
     gtoc :: GTOC -- (ref:data:Archive-gtoc)
   }
   deriving stock (Eq, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
 #+end_src
+
+Every subcommand after ~lilac compile~ either writes an archive or reads one, and
+most of an archive is its objects. The objects don't depend on each other, so we
+can encode and decode them on all cores. The instances that Aeson derives can't do
+that, so we write our own.
+
+#+name: instance:ToJSON Archive
+#+begin_src haskell
+instance ToJSON Archive where
+  toJSON = genericToJSON defaultOptions
+  toEncoding archive =
+    pairs
+      $ mconcat
+        [ pair "objects" . pairs . mconcat $ zipWith pair paths objects,
+          "symbols" .= archive.symbols,
+          "ancestry" .= archive.ancestry,
+          "glossary" .= archive.glossary,
+          "backlinks" .= archive.backlinks,
+          "preciseBacklinks" .= archive.preciseBacklinks,
+          "oidAliases" .= archive.oidAliases,
+          "offsets" .= archive.offsets,
+          "gtoc" .= archive.gtoc
+        ]
+    where
+      paths = map (Key.fromString . decodeGPath) $ keys archive.objects
+      objects =
+        map (unsafeToEncoding . byteString) -- (ref:instance:ToJSON Archive-unsafe)
+          . LU.evaluateInParallel
+          . map (toStrict . encode)
+          $ elems archive.objects
+#+end_src
+
+Each object turns into a strict ~ByteString~ of JSON first, because evaluating that
+evaluates all of it (see [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:evaluateInParallel][f:evaluateInParallel]]). Then we only have to copy these
+strings into the JSON of the archive. The name of ~unsafeToEncoding~
+[[(instance:ToJSON Archive-unsafe)]] warns that it doesn't check whether its input is
+JSON, but we know that it is, because it comes from ~encode~.
+
+#+name: instance:FromJSON Archive
+#+begin_src haskell
+instance FromJSON Archive where
+  parseJSON = withObject "Archive" $ \o ->
+    Archive
+      <$> explicitParseField parseObjects o "objects"
+      <*> explicitParseField parseJSON o "symbols"
+      <*> explicitParseField parseJSON o "ancestry"
+      <*> explicitParseField parseJSON o "glossary"
+      <*> explicitParseField parseJSON o "backlinks"
+      <*> explicitParseField parseJSON o "preciseBacklinks"
+      <*> explicitParseField parseJSON o "oidAliases"
+      <*> explicitParseField parseJSON o "offsets"
+      <*> explicitParseField parseJSON o "gtoc"
+    where
+      parseObjects :: Value -> Parser (Map GPath Object)
+      parseObjects value = do
+        values <- parseJSON value
+        fromList
+          <$> mapM
+            (either (uncurry parserThrowError) pure) -- (ref:instance:FromJSON Archive-error)
+            (LU.evaluateInParallel . map parseObject $ M.toList values)
+      parseObject :: (GPath, Value) -> Either (JSONPath, String) (GPath, Object)
+      parseObject (path, value) =
+        iparseEither
+          (\v -> (path,) <$> parseJSON v <?> Key (Key.fromString $ decodeGPath path))
+          value
+#+end_src
+
+The fields are in the order of [[data:Archive]]. We can't mix them up by accident,
+because each has a type of its own.
+
+A ~Parser~ of Aeson runs one step after another, so we run a separate one for each
+object with ~iparseEither~. If it fails, it gives us the error along with the place
+in the JSON where it happened. We hand both back to the outer ~Parser~
+[[(instance:FromJSON Archive-error)]]. This way the error still says where in the
+archive it happened, as in ~Error in $.objects['foo.lobj'].orgDoc~, just like the
+error of a derived instance.
 
 Archives use a /global cell index/ with [[newtype:GCI]] to distinguish these against a
 /local cell index/ ([[id:5df15f17-c630-4ddf-bade-66084c430a07::newtype:LCI][newtype:LCI]]). This is required because there are multiple
@@ -790,7 +867,8 @@ newtype GCI = GCI
   { unGCI :: Int
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSONKey)
+  deriving (ToJSON) via Generically GCI
 #+end_src
 
 Archives also keep track of a global table of contents, called ~GTOC~ (for
@@ -811,7 +889,8 @@ newtype GTOC = GTOC
   { unGTOC :: Tree GPath
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, Hashable, ToJSONKey)
+  deriving (ToJSON) via Generically GTOC
 #+end_src
 
 The other fields in [[data:Archive]] are based on the ~objects~ [[(data:Archive-objects)]]

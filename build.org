@@ -888,6 +888,7 @@ outputs. See [[id:b649d761-1103-47be-86e4-56a7362a5ecc][Sentinels]] for a discus
 <<make:Org files>>
 <<make:Compile sources>>
 <<make:Run tests>>
+<<make:Run benchmarks>>
 <<make:Run linters>>
 <<make:Tangle sources>>
 <<make:Generate SVGs>>
@@ -1065,6 +1066,180 @@ for more. CI runs the tests with ~--ghc-options=-Werror~ (see [[(GHA-Werror)]]),
 that a warning fails the build there. The changed options make Cabal build all
 of our components again, which also covers the library and the executable that
 ~make tangle~ built before without ~-Werror~.
+
+** Run benchmarks
+:PROPERTIES:
+:ID:       f8aabae3-9aa8-45b5-88b2-170cb27758b6
+:END:
+
+~make bench~ measures how fast Lilac is. The input is Lilac's own documents,
+because they are the largest Lilac project that we have. We time the real
+~lilac~ binary, one subcommand at a time, because that is what an author waits
+for.
+
+#+name: make:Run benchmarks
+#+begin_src makefile
+BENCH_AGAINST ?=
+BENCH_CABAL_FLAGS := --enable-optimization --builddir=dist-newstyle/bench
+
+bench: tangle
+	lilac-git-version
+	cabal build exe:lilac $(BENCH_CABAL_FLAGS)
+	./bench.sh $(BENCH_AGAINST) "$$(cabal list-bin exe:lilac $(BENCH_CABAL_FLAGS))"
+.PHONY: bench
+#+end_src
+
+Our [[cabal.project]] turns off optimizations, so that Lilac builds quickly while we
+work on it. The numbers of such a binary say little about the one that Nix
+builds for everybody else. So we build an optimized binary, in a directory of
+its own. This way the two builds don't overwrite each other.
+
+A time only means something next to another time from the same machine. To see
+what a change did, set ~BENCH_AGAINST~ to one or more other ~lilac~ binaries, such as
+a copy of the one that ~make bench~ built before the change. Their numbers then
+come first:
+
+#+begin_src sh
+cp "$(cabal list-bin exe:lilac --enable-optimization --builddir=dist-newstyle/bench)" /tmp/lilac-before
+make bench BENCH_AGAINST=/tmp/lilac-before
+#+end_src
+
+[[bench.sh]] does the measuring. It takes the paths of the binaries.
+
+#+name: bench.sh
+#+header: :tangle bench.sh
+#+header: :shebang #!/usr/bin/env bash
+#+begin_src bash
+set -euo pipefail
+
+SCRIPT_ROOT="$(dirname "$(realpath "$0")")"
+WORK="${SCRIPT_ROOT}/dist-newstyle/bench/projects"
+RUNS="${BENCH_RUNS:-5}"
+
+<<bench-func-copy-project>>
+<<bench-func-measure>>
+<<bench-func-run-subcommands>>
+<<bench-func-report>>
+
+main()
+{
+	if (($# == 0)); then
+		echo >&2 "usage: $0 LILAC_BINARY..."
+		return 1
+	fi
+
+	local binary n run
+	local binaries=()
+	for binary in "$@"; do
+		binaries+=("$(realpath "${binary}")")
+	done
+
+	>/dev/null pushd "${SCRIPT_ROOT}"
+	for n in "${!binaries[@]}"; do
+		copy_project "${WORK}/${n}"
+		echo "[$((n + 1))] ${binaries[n]}"
+	done
+	for ((run = 0; run < RUNS; run++)); do
+		for n in "${!binaries[@]}"; do # (ref:bench.sh-interleave)
+			run_subcommands "$((n + 1))" "${binaries[n]}" "${WORK}/${n}"
+		done
+	done | report
+}
+
+main "$@"
+#+end_src
+
+We run each binary once, and then start over with the first one
+[[(bench.sh-interleave)]]. If we ran one binary five times and then the other,
+anything else that the machine does in the meantime could slow down only one of
+them. ~BENCH_RUNS~ sets how many times we do this.
+
+Each binary works on its own copy of the project, because ~lilac compile~ writes
+the objects next to the documents. The copy has every file that Git tracks, as
+the documents link to some of them. For the ~csl-styles~ submodule, ~git ls-files~
+only lists its directory, so ~cp~ needs the ~-r~ flag.
+
+#+name: bench-func-copy-project
+#+begin_src bash
+copy_project()
+{
+	mkdir -p "$1"
+	git ls-files -z | xargs -0 cp -r --parents -t "$1"
+}
+#+end_src
+
+[[bench-func-measure]] runs a single command, and prints a line with the name of
+the subcommand, the number of the binary, the milliseconds that it took, and the
+megabytes that it allocated. Both come from the runtime system of GHC, which
+writes them to a file if we ask it to with ~-t~. The time is noisy, but the amount
+of allocated memory is almost the same in every run. So it can show a small
+improvement that the time can't.
+
+#+name: bench-func-measure
+#+begin_src bash
+measure()
+{
+	local n="$1" binary="$2"
+	shift 2
+	"${binary}" "$@" +RTS -trts-stats --machine-readable -RTS >/dev/null
+	tr -d '[]()",' <rts-stats | awk -v name="$1" -v n="${n}" '
+		$1 == "bytes" && $2 == "allocated" { mb = $3 / 1e6 }
+		$1 == "total_wall_seconds" { ms = $2 * 1000 }
+		END { print name, n, ms, mb }
+	'
+}
+#+end_src
+
+The subcommands run in the order of a build, because each one needs the output of
+the one before it. Only the first round writes files, because Lilac leaves a file
+alone if its contents wouldn't change. We take the names of the documents from
+Git, and not from the copy, because the copy can still have a document of an
+earlier benchmark that is gone from the project.
+
+#+name: bench-func-run-subcommands
+#+begin_src bash
+run_subcommands()
+{
+	local n="$1" binary="$2" project="$3"
+	local documents
+	mapfile -t documents < <(git ls-files ':(glob)*.org' 'design/*.org' 'living/*.org')
+
+	>/dev/null pushd "${project}"
+	measure "${n}" "${binary}" compile "${documents[@]}"
+	measure "${n}" "${binary}" archive "${documents[@]/%.org/.lobj}" --out-file lilac.larc
+	measure "${n}" "${binary}" tangle lilac.larc --out-dir .
+	measure "${n}" "${binary}" weave lilac.larc --out-dir site --write-css
+	>/dev/null popd
+}
+#+end_src
+
+[[bench-func-report]] shows the fastest run of each subcommand, and not the average.
+Other programs can only make a run slower, never faster, so the fastest run is
+the closest to the time that Lilac itself needs.
+
+#+name: bench-func-report
+#+begin_src bash
+report()
+{
+	awk '
+		!($1 in seen) { seen[$1]; names[++count] = $1 }
+		!(($1, $2) in ms) || $3 < ms[$1, $2] { ms[$1, $2] = $3 }
+		{ mb[$1, $2] = $4 }
+		$2 > binaries { binaries = $2 }
+		END {
+			printf "%-10s", ""
+			for (n = 1; n <= binaries; n++) printf "%20s", "[" n "]"
+			print ""
+			for (i = 1; i <= count; i++) {
+				printf "%-10s", names[i]
+				for (n = 1; n <= binaries; n++)
+					printf "%9d ms %5d MB", ms[names[i], n], mb[names[i], n]
+				print ""
+			}
+		}
+	'
+}
+#+end_src
 
 ** Run linters
 

@@ -76,7 +76,8 @@ data OrgDoc = OrgDoc
     citations :: [Citation] -- (ref:data:OrgDoc-citations)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON) -- (ref:deriving-anyclass)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically OrgDoc -- (ref:deriving-via-generically)
 #+end_src
 
 As stated earlier, we use a list of cells [[(data:OrgDoc-cells)]] to represent most of the
@@ -91,7 +92,8 @@ newtype LCI = LCI
   { unLCI :: Int
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, FromJSONKey, ToJSON)
+  deriving anyclass (FromJSON, FromJSONKey)
+  deriving (ToJSON) via Generically LCI
 #+end_src
 
 The ~oid~ [[(data:OrgDoc-oid)]] is a unique identifier for the document. Every Org file we
@@ -112,7 +114,8 @@ concrete details of a UUID in the rest of the program.
 type OID :: Type
 newtype OID = OID UUID
   deriving stock (Eq, Ord, Generic)
-  deriving anyclass (FromJSON, FromJSONKey, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, ToJSONKey)
+  deriving (ToJSON) via Generically OID
 #+end_src
 
 There are some helpers in [[id:5908cefc-0e82-41a5-84ac-1c8c826f5e62][Org ID (OID)]] for this type, which plays a big role in
@@ -127,25 +130,25 @@ The ~headingOids~ [[(data:OrgDoc-headingOids)]] are the OIDs of all headings in 
 document that have one. [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkOidAliases][f:mkOidAliases]] uses them to treat a link to a heading's
 OID as a link to the document's OID.
 
-The ~deriving anyclass (ToJSON)~ [[(deriving-anyclass)]] is needed to create the
-default implementation for JSON conversion automatically for us. It is the
-equivalent of writing a default instance like
+Objects are JSON, so ~OrgDoc~ needs an instance of both ~FromJSON~ and ~ToJSON~. All
+child types need them too. Aeson can write these instances for us, based on the
+~Generic~ instance of the type. The ~deriving anyclass (FromJSON)~ is the equivalent
+of a default instance like
 
 #+begin_src haskell
-instance ToJSON OrgDoc
+instance FromJSON OrgDoc
 #+end_src
 
-but it's shorter because we don't have to put it on its own line, and it's even
-more closely coupled with the declaration of the ~OrgDoc~ type itself. If we try
-to use ~deriving stock (Eq, Generic, Show, ToJSON)~ we get an error like
+but it's shorter, and it's more closely coupled with the declaration of the
+~OrgDoc~ type itself. It can't go into the list of ~deriving stock~, because GHC only
+knows how to derive a few classes, such as ~Eq~ and ~Show~, on its own.
 
-#+begin_quote
-‘ToJSON’ is not a stock derivable class (Eq, Show, etc.)
-#+end_quote
-
-which is why we use the ~deriving anyclass~ variant. All child types also require
-the same ~deriving anyclass (ToJSON)~ declaration for this to work. At the end of
-it though, we can use the ~encode~ and ~encodeFile~ functions from ~Data.Aeson~.
+You may think that we could derive ~ToJSON~ in the same way. That does work, but
+~encode~ is then slow. The default instance first turns the whole document into a
+~Value~, which is Aeson's tree of JSON values, only to turn that tree into text.
+With ~deriving via Generically~ [[(deriving-via-generically)]], we get an instance that
+writes the text directly. It writes the same JSON, except that the keys come in
+the order of the fields.
 
 ** Auxiliary data structures
 
@@ -175,7 +178,8 @@ represent these edges, we use a ~newtype~.
 type PseudoEdge :: Type
 newtype PseudoEdge = PseudoEdge (LCI, LinkOid)
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically PseudoEdge
 #+end_src
 
 The [[newtype:PseudoEdge]] represents a link between a local cell index and a target
@@ -1171,7 +1175,9 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:paragraphParser>>
 <<f:failIfUnexpectedNonGlossaryTerm>>
 <<f:newlineAndIndentParser>>
-<<f:plainWordParser>>
+<<f:startsPlainLine>>
+<<f:checkedNewlineAndIndentParser>>
+<<f:plainWordsParser>>
 <<f:cellBoundary>>
 <<f:blockMetaEntryParser>>
 <<blockHeaderKeys>>
@@ -1186,9 +1192,11 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:firstParentOid>>
 <<f:blockStartParser>>
 <<f:failIfNeverClosed>>
+<<f:skipLinesTill>>
 <<f:spacesToEndOfLine>>
 <<f:endLineParser>>
 <<f:bTokenParser>>
+<<f:plainBlockTextParser>>
 <<f:zeroBTokensParser>>
 <<f:someBTokensParser>>
 <<f:nowebEscapeParser>>
@@ -2579,7 +2587,8 @@ data Cell
   | CGlossaryTerm GlossaryTerm
   | CCommand Command
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Cell
 #+end_src
 
 All of the different cell types describe some sort of content, except for one,
@@ -2597,7 +2606,8 @@ data Command
   = PrintBibliography
   | PrintGlossary Bool
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Command
 #+end_src
 
 The [[f:cellParser]] is responsible for parsing these different recognized values of
@@ -3117,7 +3127,8 @@ data StyledText = StyledText
     style :: StyleMask
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically StyledText
 #+end_src
 
 The [[newtype:StyleMask]] is a low-level bit mask that can store multiple boolean
@@ -3160,7 +3171,8 @@ data Style
   | Subscript
   | Superscript
   deriving stock (Enum, Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Style
 #+end_src
 
 The [[f:styleMarkers]] keeps track of the characters that activate and deactivate
@@ -4232,7 +4244,8 @@ use a ~newtype~ around a ~Word8~ (an 8-bit word) so as to keep it distinct from
 type StyleMask :: Type
 newtype StyleMask = StyleMask Word8
   deriving stock (Eq, Generic, Ord)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically StyleMask
 #+end_src
 
 We have a custom ~Show~ instance because the default ~Show~ would just treat the
@@ -4810,7 +4823,8 @@ data Link = Link
     target :: LinkTarget
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Link
 #+end_src
 
 The [[data:LinkTarget]] is a rich definition of the kind of target we are linking
@@ -4866,7 +4880,8 @@ data LinkTarget
   | LinkTargetURI N.URI
   | LinkTargetFilePath FilePath -- (ref:data:LinkTarget-LinkTargetFilePath)
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, FromJSONKey, ToJSON, ToJSONKey)
+  deriving anyclass (FromJSON, FromJSONKey, ToJSONKey)
+  deriving (ToJSON) via Generically LinkTarget
 #+end_src
 
 The [[data:LinkOid]] is made up of the Org ID and the name. This is used pervasively
@@ -5335,12 +5350,12 @@ compressedTextParser disallowedChars ending = do
       pure $ T.concat ws
       where
         normalChars :: OrgParser Text
-        normalChars = do
-          cs <- MP.some $ normalChar
-          pure $ T.pack cs
+        normalChars =
+          MP.takeWhile1P Nothing (\c -> isNormalChar c && notElem c (take 1 ending)) -- (ref:f:compressedTextParser-run)
+            <|> (T.singleton <$> normalChar)
         normalChar :: OrgParser Char
         normalChar = do
-          _ <- MP.notFollowedBy . string $ T.pack ending
+          _ <- MP.notFollowedBy . string $ T.pack ending -- (ref:f:compressedTextParser-ending)
           MP.satisfy isNormalChar
         isNormalChar c =
           notElem c disallowedChars
@@ -5362,6 +5377,11 @@ because the link target contents will be hidden), we take the approach of being
 a bit lenient here. We still disallow newlines inside the link target inside
 blocks, which is why ~insideBlock~ is still a parameter for
 ~proseSpaceConsumer'~. See [[ti:0006-links-oids-lenient-whitespace]].
+
+We have to stop before the ~ending~ [[(f:compressedTextParser-ending)]], such as the
+~]]~ after a link target. Only a character that the ~ending~ starts with can be the
+start of it, so we take all of the characters before the next such character at
+once [[(f:compressedTextParser-run)]].
 
 *** Link display names
 :PROPERTIES:
@@ -7179,7 +7199,8 @@ data Footnote = Footnote
     body :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Footnote
 #+end_src
 
 Parsing footnote definitions is a little different than other cells, because the
@@ -7976,7 +7997,8 @@ data Citation = Citation
     suffix :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Citation
 #+end_src
 
 If you just want to see what citations /look like/ in practice, skip to the [[id:6b021d10-3339-46b7-b5dc-a10c7b8aef03][Tests]]
@@ -7996,7 +8018,8 @@ data Cite = Cite
     suffix :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Cite
 #+end_src
 
 Each [[data:Cite]] also has its own ~prefix~ and ~suffix~ for describing things using
@@ -9246,7 +9269,8 @@ newtype Prose = Prose
   { unProse :: [PToken]
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Prose
 #+end_src
 
 A ~PToken~ can be a [[id:b616c1e2-6b42-41cf-8e5d-c1832f95b59b][styled string]], [[id:f8254d58-7a3d-4595-a265-e0d6255e6ab5][link]], [[id:a54a7762-a861-42b1-b2c8-2b760281052c][citation]], or [[id:d1064535-5c98-4c80-a901-5cdc1fd5297f][math fragment]]. For the
@@ -9265,7 +9289,8 @@ data PToken
   | PTokenDivStart Text
   | PTokenDivEnd
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically PToken
 #+end_src
 
 The ~PTokenDivStart~ and ~PTokenDivEnd~ markers are similar to the [[data:ListMarker]],
@@ -9306,14 +9331,14 @@ proseParser spaceConsumer = do
           StyledText {body = s, style = st.styleMask}
     baseParsers avoidCitations
       | avoidCitations =
-          [ PTokenStyledText <$> plainWordParser, -- (ref:f:proseParser-plainWordParser)
+          [ PTokenStyledText <$> plainWordsParser, -- (ref:f:proseParser-plainWordsParser)
             parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
             PTokenStyledText <$> styledTextParser
           ]
       | otherwise =
-          [ PTokenStyledText <$> plainWordParser,
+          [ PTokenStyledText <$> plainWordsParser,
             PTokenCitation <$> citationParser,
             parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
@@ -9370,33 +9395,43 @@ object.
 
 Most of the tokens in prose are plain words, with a space after them. None of the
 special syntax can start in a word like that. But without
-[[f:plainWordParser]] [[(f:proseParser-plainWordParser)]], each of them would still go
+[[f:plainWordsParser]] [[(f:proseParser-plainWordsParser)]], each of them would still go
 through every other parser in ~baseParsers~, and through all of those in
 [[f:textParser]], before we could read it as text. Compiling a document would then
 take about twice as long. So we try this parser first.
 
-#+name: f:plainWordParser
+#+name: f:plainWordsParser
 #+begin_src haskell
-plainWordParser :: OrgParser StyledText
-plainWordParser = do
+plainWordsParser :: OrgParser StyledText
+plainWordsParser = do
   input <- MP.getInput
   pState <- get
-  let word = T.takeWhile isPlain input
-      next = T.take 1 $ T.drop (T.length word) input
-      endsHere = T.null next || next == " " || next == "\n"
-  if T.null word || not endsHere || isVerbatim pState.styleMask || isCode pState.styleMask
+  let (run, rest) = T.span (\c -> isPlain c || c == ' ') input
+      wholeWords -- (ref:f:plainWordsParser-whole-words)
+        | T.null rest || T.isPrefixOf "\n" rest = run
+        | otherwise = T.dropWhileEnd (/= ' ') run
+      text = T.dropWhileEnd (== ' ') . fst $ T.breakOn "  " wholeWords -- (ref:f:plainWordsParser-text)
+  if T.null text || T.isPrefixOf " " text || isVerbatim pState.styleMask || isCode pState.styleMask
     then MP.empty
     else do
-      _ <- MP.takeP Nothing $ T.length word
-      pure StyledText {body = word, style = pState.styleMask}
+      _ <- MP.takeP Nothing $ T.length text
+      pure StyledText {body = text, style = pState.styleMask}
   where
     isPlain :: Char -> Bool
     isPlain c = isAlphaNumChar c || c == ',' || c == '.' || c == '\''
 #+end_src
 
-[[f:plainWordParser]] only takes a word made of letters, digits, and a few
+[[f:plainWordsParser]] only takes words made of letters, digits, and a few
 punctuation characters that never mean anything special, and only if a space, a
-newline, or the end of the input comes right after it. For anything else, it fails
+newline, or the end of the input comes right after each of them. If something
+else comes after the last word, we leave that word out
+[[(f:plainWordsParser-whole-words)]].
+
+We take as many of these words at once as there are on the line, because that is
+faster than reading them one by one, and [[f:compressProse]] would join them
+anyway. We stop before the last space, and before two spaces in a row
+[[(f:plainWordsParser-text)]], because what such a space means depends on what comes
+after it. That is up to [[f:whitespaceCompressor]]. For anything else, the parser fails
 without reading any input, and without a word about what it expected, so that the
 other parsers and their error messages work as if it weren't there. A word
 such as ~https~ in ~https://example.org~ doesn't have a space after it, so it is
@@ -10391,7 +10426,7 @@ to abort the parser if it detects a cite key like ~@foo~ just after the whitespa
 The second tricky part is with ~spaceConsumer~. It chooses either a newline
 followed by an indent of length ~expectedIndentLen~ (in [[f:newlineAndIndentParser]]),
 or just spaces. The [[f:newlineAndIndentParser]] is what ensures we have consistent
-indentation for lines of a paragraph. It makes many checks before it even looks for
+indentation for lines of a paragraph. It can make many checks before it even looks for
 the newline, so we try [[f:onlySpaces]] first
 [[(f:proseSpaceConsumer-onlySpaces)]]. The order doesn't change the result, because
 one starts with a space, and the other with a newline.
@@ -10400,6 +10435,36 @@ one starts with a space, and the other with a newline.
 #+begin_src haskell
 newlineAndIndentParser :: Int -> OrgParser Text
 newlineAndIndentParser expectedIndentLen = do
+  input <- MP.getInput
+  if startsPlainLine expectedIndentLen input -- (ref:newlineAndIndentParser-plain-line)
+    then " " <$ MP.takeP Nothing (T.length "\n" + expectedIndentLen)
+    else checkedNewlineAndIndentParser expectedIndentLen
+#+end_src
+
+Almost every line of a paragraph starts with a letter, right after the indent
+that we expect. We look for such a line with [[f:startsPlainLine]]
+[[(newlineAndIndentParser-plain-line)]], and if we find one, we are done.
+
+#+name: f:startsPlainLine
+#+begin_src haskell
+startsPlainLine :: Int -> Text -> Bool
+startsPlainLine expectedIndentLen input = case T.stripPrefix "\n" input of
+  Nothing -> False
+  Just line ->
+    let (indent, rest) = T.splitAt expectedIndentLen line
+     in T.all (== ' ') indent && T.any isAlphaChar (T.take 1 rest)
+#+end_src
+
+For any other line, [[f:checkedNewlineAndIndentParser]] has a lot to check. All of
+these checks are for a line that is empty, that has the wrong indent, or that
+starts with something other than a letter, such as a ~#~, a ~-~, or a digit. So the
+shortcut can't skip a check that would have failed. If you add a check for a
+line that can start with a letter, [[f:startsPlainLine]] has to look for it too.
+
+#+name: f:checkedNewlineAndIndentParser
+#+begin_src haskell
+checkedNewlineAndIndentParser :: Int -> OrgParser Text
+checkedNewlineAndIndentParser expectedIndentLen = do
   MP.notFollowedBy cellBoundary -- (ref:newlineAndIndentParser-cell-boundary)
   pState <- get
   -- (ref:f:newlineAndIndentParser-rich-block-boundary)
@@ -10866,7 +10931,8 @@ data Heading = Heading
     meta :: Map Text Text -- (ref:data:Heading-meta)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Heading
 #+end_src
 
 The ~section~ field is generated during the parse, and is the section number like
@@ -12094,7 +12160,8 @@ data Block = Block
     body :: [BToken] -- (ref:data:Block-body)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Block
 #+end_src
 
 The type of block (such as ~src~ or ~example~ as discussed above) is stored in the
@@ -12538,6 +12605,10 @@ substring, because [[f:richBlockEndParser]] needs to see it (we don't need to av
 ~#+end_~ for parsing regular blocks, because it parses this string to terminate
 the block body).
 
+Every cell starts with a try of this parser, but few cells have metadata. So we
+only look for these prefixes if there is a ~#+~ at all
+[[(f:metaEntryParser-hash-plus)]].
+
 We store the key in lowercase [[(f:metaEntryParser-toLower)]], so that ~#+NAME:~ and
 ~#+name:~ give the same metadata (see [[id:c1f59d0a-67f5-4891-ab47-7939007313b1][Keywords are case-insensitive]]).
 
@@ -12545,8 +12616,9 @@ We store the key in lowercase [[(f:metaEntryParser-toLower)]], so that ~#+NAME:~
 #+begin_src haskell
 metaEntryParser :: OrgParser (Text, Text)
 metaEntryParser = do
-  mapM_
-    MP.notFollowedBy
+  input <- MP.getInput
+  when (T.isPrefixOf "#+" input) -- (ref:f:metaEntryParser-hash-plus)
+    . mapM_ MP.notFollowedBy
     $ map
       string'
       [ "#+begin_", -- (ref:f:metaEntryParser-avoid-certain-prefixes)
@@ -13327,7 +13399,8 @@ data BToken
   | BTokenPadding
   | BTokenLinkTarget LinkTarget
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically BToken
 #+end_src
 
 [[f:blockParser]] parses the ~body~ as a list of ~BToken~ values (~bTokens~)
@@ -13476,7 +13549,7 @@ blockStartParser = do
     ("no line after it is \"#+end_" <> blockType <> "\"")
     ( let endLine = endLineParser $ "#+end_" <> blockType -- (ref:f:blockStartParser-endLineParser)
        in endLine
-            <|> MP.try (MP.skipManyTill MP.anySingle (MP.try $ char '\n' >> endLine))
+            <|> MP.try (skipLinesTill endLine)
     )
   pure (blockName, finalKVs, blockType, srcLang)
   where
@@ -13568,6 +13641,17 @@ failIfNeverClosed beginOffset what missing endParser = do
       $ what
       <> " that starts here is never closed: "
       <> missing
+#+end_src
+
+[[f:skipLinesTill]] does the search for a block. Only a whole line can end a block,
+so it skips one line at a time, and not one character at a time.
+
+#+name: f:skipLinesTill
+#+begin_src haskell
+skipLinesTill :: OrgParser a -> OrgParser a
+skipLinesTill endLine = do
+  _ <- MP.takeWhileP Nothing (/= '\n')
+  MP.try (char '\n' >> endLine) <|> (char '\n' >> skipLinesTill endLine)
 #+end_src
 
 The search ends at the first end line, which is also where the block ends. So
@@ -14082,7 +14166,8 @@ references in a robust way.
 #+name: f:bTokenParser
 #+begin_src haskell
 bTokenParser :: Bool -> Bool -> Bool -> OrgParser BToken
-bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
+bTokenParser isSrcBlock nowebOn lineLabelOn =
+  MP.choice $ (BTokenString <$> plainBlockTextParser) : parsers -- (ref:f:bTokenParser-plain)
   where
     baseParsers :: [OrgParser BToken]
     baseParsers =
@@ -14113,6 +14198,33 @@ bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
         (lineLabelOn, BTokenLinkTarget <$> lineLabelParser)
       ]
 #+end_src
+
+Most of the text in a block can't start a Noweb reference or a line label,
+though, and trying each of these parsers for every single word is slow. So before
+all of them we try [[f:plainBlockTextParser]] [[(f:bTokenParser-plain)]], which takes as
+much of the line as it can at once.
+
+#+name: f:plainBlockTextParser
+#+begin_src haskell
+plainBlockTextParser :: OrgParser Text
+plainBlockTextParser = do
+  input <- MP.getInput
+  let line = T.takeWhile (`notElem` ['\n', '<', '@']) input
+      (text, rest) = T.breakOn " (" line
+      len = T.length text + (if T.null rest then 0 else 1) -- (ref:f:plainBlockTextParser-label)
+  if T.null line || T.isPrefixOf "(" line
+    then MP.empty
+    else MP.takeP Nothing len
+#+end_src
+
+It stops where one of the other parsers could have something to do. Noweb
+references start with a ~<~, and an escaped one with a ~@~. A line label starts with
+a ~(~, but only at the start of the text or after a space, because the other
+parsers take a word such as ~f(ref:x)~ as a whole. So if there is a space before a
+~(~, we take the text up to and including that space
+[[(f:plainBlockTextParser-label)]]. The next token then starts with the ~(~, which we
+leave to the other parsers. The newline is for the ending condition of
+[[f:someBTokensParser]].
 
 The need to detect Noweb references is why ~baseParsers~
 [[(f:bTokenParser-baseParsers)]] has individual (separate) parsers; having these
@@ -14279,14 +14391,22 @@ tokens).
 #+name: f:compressBTokens
 #+begin_src haskell
 compressBTokens :: [BToken] -> [BToken]
-compressBTokens = reverse . foldl' f []
+compressBTokens bTokens = case splitLeadingTexts bTokens of
+  ([], []) -> []
+  ([], token : rest) -> token : compressBTokens rest
+  (texts, rest) -> BTokenString (T.concat texts) : compressBTokens rest
   where
-    f :: [BToken] -> BToken -> [BToken]
-    f [] token = token : []
-    f ((BTokenString text1) : rest) (BTokenString text2) =
-      (BTokenString $ T.append text1 text2) : rest
-    f acc token = token : acc
+    splitLeadingTexts :: [BToken] -> ([Text], [BToken])
+    splitLeadingTexts = \case
+      BTokenString text : rest ->
+        let (texts, rest') = splitLeadingTexts rest
+         in (text : texts, rest')
+      rest -> ([], rest)
 #+end_src
+
+We collect all neighboring texts first, and then join them with a single
+~T.concat~. If we appended them one by one, each step would copy all of the text
+that we already have.
 
 *** Noweb references
 :PROPERTIES:
@@ -15231,7 +15351,8 @@ data RichBlock = RichBlock
     marker :: RichBlockDelimiter -- (ref:data:RichBlock-marker)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically RichBlock
 #+end_src
 
 The ~parentOid~ field [[(data:RichBlock-parentOid)]] is the ID of the nearest heading
@@ -15252,7 +15373,8 @@ data RichBlockDelimiter
   = RBStart
   | RBEnd
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically RichBlockDelimiter
 #+end_src
 
 ** Parser
@@ -16209,7 +16331,8 @@ data ListMarker
   | LGlossaryItemStart
   | LGlossaryItemEnd
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically ListMarker
 #+end_src
 
 We take this model from HTML, which uses ~<ol>~ and ~</ol>~ to encode the start and
@@ -17685,7 +17808,8 @@ data GlossaryTerm = GlossaryTerm
     definition :: Prose
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically GlossaryTerm
 #+end_src
 
 Glossary terms are created from [[newtype:Prose]] in [[f:convertToGlossaryTerm]]. A
@@ -18317,7 +18441,8 @@ data Figure = Figure
     link :: Link -- (ref:data:Figure-field-link)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Figure
 #+end_src
 
 The ~parentOid~ [[(data:Figure-field-parentOid)]] is just like the one in [[data:Block]].
@@ -18805,7 +18930,8 @@ data Table = Table
     grid :: Map (Int, Int) Prose -- (ref:data:Table-grid)
   }
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically Table
 #+end_src
 
 The ~parentOid~ [[(data:Table-parentOid)]] is just like the one in [[data:Block]].
@@ -18923,13 +19049,17 @@ parseCaption :: Int -> Text -> OrgParser Prose
 parseCaption valueOffset caption = do
   pState <- get
   case MP.runParser (runStateT captionParser pState) "" caption of
-    Right (prose, pStateNew) -> prose <$ put pStateNew
+    Right (prose, pStateNew) -> compressProse prose <$ put pStateNew -- (ref:f:parseCaption-compressProse)
     Left bundle -> do
       forM_ (MP.bundleErrors bundle) $ \err ->
         MP.registerParseError -- (ref:f:parseCaption-registerParseError)
           $ MP.setErrorOffset (valueOffset + MP.errorOffset err) err -- (ref:f:parseCaption-setErrorOffset)
       pure $ Prose []
 #+end_src
+
+As for any other prose, we join neighboring tokens of the same style with
+[[f:compressProse]] [[(f:parseCaption-compressProse)]]. Otherwise, the object would
+have a token for every single word of the caption.
 
 #+name: t:0012-tables-caption-error
 #+begin_src haskell
@@ -19347,7 +19477,8 @@ data TextAlign
   | TextAlignCenter
   | TextAlignRight
   deriving stock (Eq, Ord, Generic, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically TextAlign
 #+end_src
 
 We detect the alignment markers similar to [[f:tableLineParser]]; once we parse the
@@ -19528,8 +19659,7 @@ shouldParseWithState
         caption =
           Prose
             [ ptext "Bold" [Bold],
-              ptext "." [],
-              ptext " " [],
+              ptext ". " [],
               PTokenLink
                 Link
                   { name =
@@ -19542,8 +19672,7 @@ shouldParseWithState
                         LinkOid {oid = nilOid, name = "tbl:famous-eqs"}
                   }
                 1,
-              ptext "." [],
-              ptext " " [],
+              ptext ". " [],
               PTokenMathFragment
                 MathFragment
                   { parentOid = nilOid,
@@ -19999,7 +20128,8 @@ data MathFragment = MathFragment
     body :: Text
   }
   deriving stock (Eq, Generic, Ord, Show)
-  deriving anyclass (FromJSON, ToJSON)
+  deriving anyclass (FromJSON)
+  deriving (ToJSON) via Generically MathFragment
 #+end_src
 
 There are three ways to write math fragments: using ~\begin{equation}~ and

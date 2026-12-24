@@ -169,6 +169,7 @@ import Relude
     fail,
     filter,
     filterM,
+    first,
     fmap,
     forM,
     forM_,
@@ -705,7 +706,10 @@ dieForSharedPaths explanation outputsWithNames = do
 
 lilacArchive :: ArchiveOpts -> IO ()
 lilacArchive archiveOpts = do
-  pathsObjects <- mapM readObjectDirectly $ ordNub archiveOpts.inputs --
+  let paths = ordNub archiveOpts.inputs --
+  decoded <- mapM (decodeObject . P.unsafeEncodeUtf . decodeGPath) paths
+  objects <- mapM (either die pure) $ LU.evaluateInParallel decoded --
+  let pathsObjects = zip paths objects
   case LC.mkArchive pathsObjects of
     Left errMsg -> die errMsg
     Right archive -> do
@@ -725,20 +729,12 @@ lilacArchive archiveOpts = do
         <> case gciToObjPath archive =<< lookup linkOid archive.symbols of
           Just gPath -> " (" <> decodeGPath gPath <> ")"
           Nothing -> ""
-    readObjectDirectly :: GPath -> IO (GPath, Object)
-    readObjectDirectly gPath = do
-      let fp = decodeGPath gPath
-          inputPath = P.unsafeEncodeUtf fp
-      obj <- decodeObjectOrDie inputPath
-      pure (gPath, obj)
 
-decodeFileOrDie :: (FromJSON a) => (Text -> Maybe String) -> OsPath -> IO a
-decodeFileOrDie explainWrongKind path = do
+decodeFile :: (FromJSON a) => (Text -> Maybe String) -> OsPath -> IO (Either String a)
+decodeFile explainWrongKind path = do
   text <- LU.readFileOrDie path
-  case eitherDecodeStrictText text of
-    Left errMsg -> do
-      fp <- P.decodeUtf path
-      die $ case explainWrongKind text of
+  fp <- P.decodeUtf path
+  let explain errMsg = case explainWrongKind text of
         Just explanation -> show fp <> " is " <> explanation --
         Nothing ->
           "could not decode "
@@ -746,7 +742,11 @@ decodeFileOrDie explainWrongKind path = do
             <> ": "
             <> errMsg
             <> "\nIf it was made by another version of Lilac, make it again."
-    Right a -> pure a
+  pure . first explain $ eitherDecodeStrictText text
+
+decodeFileOrDie :: (FromJSON a) => (Text -> Maybe String) -> OsPath -> IO a
+decodeFileOrDie explainWrongKind path =
+  either die pure =<< decodeFile explainWrongKind path
 
 decodeArchiveOrDie :: OsPath -> IO Archive
 decodeArchiveOrDie =
@@ -759,9 +759,9 @@ decodeArchiveOrDie =
     $ "an object (from \"lilac compile\"), not an archive;"
     <> " make an archive out of objects with \"lilac archive\""
 
-decodeObjectOrDie :: OsPath -> IO Object
-decodeObjectOrDie =
-  decodeFileOrDie
+decodeObject :: OsPath -> IO (Either String Object)
+decodeObject =
+  decodeFile
     . orWhenNotJson
       ( "not an object, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
           <> " and give its object to \"lilac archive\" instead"

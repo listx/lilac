@@ -1107,14 +1107,14 @@ proseParser spaceConsumer = do
           StyledText {body = s, style = st.styleMask}
     baseParsers avoidCitations
       | avoidCitations =
-          [ PTokenStyledText <$> plainWordParser, --
+          [ PTokenStyledText <$> plainWordsParser, --
             parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
             PTokenStyledText <$> styledTextParser
           ]
       | otherwise =
-          [ PTokenStyledText <$> plainWordParser,
+          [ PTokenStyledText <$> plainWordsParser,
             PTokenCitation <$> citationParser,
             parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
@@ -2017,6 +2017,20 @@ failIfUnexpectedNonGlossaryTerm = do
 
 newlineAndIndentParser :: Int -> OrgParser Text
 newlineAndIndentParser expectedIndentLen = do
+  input <- MP.getInput
+  if startsPlainLine expectedIndentLen input --
+    then " " <$ MP.takeP Nothing (T.length "\n" + expectedIndentLen)
+    else checkedNewlineAndIndentParser expectedIndentLen
+
+startsPlainLine :: Int -> Text -> Bool
+startsPlainLine expectedIndentLen input = case T.stripPrefix "\n" input of
+  Nothing -> False
+  Just line ->
+    let (indent, rest) = T.splitAt expectedIndentLen line
+     in T.all (== ' ') indent && T.any isAlphaChar (T.take 1 rest)
+
+checkedNewlineAndIndentParser :: Int -> OrgParser Text
+checkedNewlineAndIndentParser expectedIndentLen = do
   MP.notFollowedBy cellBoundary --
   pState <- get
   --
@@ -2113,18 +2127,20 @@ newlineAndIndentParser expectedIndentLen = do
       MP.notFollowedBy (char '\n')
       pure ()
 
-plainWordParser :: OrgParser StyledText
-plainWordParser = do
+plainWordsParser :: OrgParser StyledText
+plainWordsParser = do
   input <- MP.getInput
   pState <- get
-  let word = T.takeWhile isPlain input
-      next = T.take 1 $ T.drop (T.length word) input
-      endsHere = T.null next || next == " " || next == "\n"
-  if T.null word || not endsHere || isVerbatim pState.styleMask || isCode pState.styleMask
+  let (run, rest) = T.span (\c -> isPlain c || c == ' ') input
+      wholeWords --
+        | T.null rest || T.isPrefixOf "\n" rest = run
+        | otherwise = T.dropWhileEnd (/= ' ') run
+      text = T.dropWhileEnd (== ' ') . fst $ T.breakOn "  " wholeWords --
+  if T.null text || T.isPrefixOf " " text || isVerbatim pState.styleMask || isCode pState.styleMask
     then MP.empty
     else do
-      _ <- MP.takeP Nothing $ T.length word
-      pure StyledText {body = word, style = pState.styleMask}
+      _ <- MP.takeP Nothing $ T.length text
+      pure StyledText {body = text, style = pState.styleMask}
   where
     isPlain :: Char -> Bool
     isPlain c = isAlphaNumChar c || c == ',' || c == '.' || c == '\''
@@ -2459,7 +2475,7 @@ blockStartParser = do
     ("no line after it is \"#+end_" <> blockType <> "\"")
     ( let endLine = endLineParser $ "#+end_" <> blockType --
        in endLine
-            <|> MP.try (MP.skipManyTill MP.anySingle (MP.try $ char '\n' >> endLine))
+            <|> MP.try (skipLinesTill endLine)
     )
   pure (blockName, finalKVs, blockType, srcLang)
   where
@@ -2482,6 +2498,11 @@ failIfNeverClosed beginOffset what missing endParser = do
       <> " that starts here is never closed: "
       <> missing
 
+skipLinesTill :: OrgParser a -> OrgParser a
+skipLinesTill endLine = do
+  _ <- MP.takeWhileP Nothing (/= '\n')
+  MP.try (char '\n' >> endLine) <|> (char '\n' >> skipLinesTill endLine)
+
 spacesToEndOfLine :: OrgParser ()
 spacesToEndOfLine = void $ MP.takeWhileP (Just "space") (\c -> c == ' ' || c == '\t')
 
@@ -2492,7 +2513,8 @@ endLineParser line = MP.try $ do
   void $ char '\n'
 
 bTokenParser :: Bool -> Bool -> Bool -> OrgParser BToken
-bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
+bTokenParser isSrcBlock nowebOn lineLabelOn =
+  MP.choice $ (BTokenString <$> plainBlockTextParser) : parsers --
   where
     baseParsers :: [OrgParser BToken]
     baseParsers =
@@ -2522,6 +2544,16 @@ bTokenParser isSrcBlock nowebOn lineLabelOn = MP.choice parsers
         ),
         (lineLabelOn, BTokenLinkTarget <$> lineLabelParser)
       ]
+
+plainBlockTextParser :: OrgParser Text
+plainBlockTextParser = do
+  input <- MP.getInput
+  let line = T.takeWhile (`notElem` ['\n', '<', '@']) input
+      (text, rest) = T.breakOn " (" line
+      len = T.length text + (if T.null rest then 0 else 1) --
+  if T.null line || T.isPrefixOf "(" line
+    then MP.empty
+    else MP.takeP Nothing len
 
 zeroBTokensParser :: Text -> OrgParser [BToken]
 zeroBTokensParser blockType = do
@@ -2730,12 +2762,12 @@ compressedTextParser disallowedChars ending = do
       pure $ T.concat ws
       where
         normalChars :: OrgParser Text
-        normalChars = do
-          cs <- MP.some $ normalChar
-          pure $ T.pack cs
+        normalChars =
+          MP.takeWhile1P Nothing (\c -> isNormalChar c && notElem c (take 1 ending)) --
+            <|> (T.singleton <$> normalChar)
         normalChar :: OrgParser Char
         normalChar = do
-          _ <- MP.notFollowedBy . string $ T.pack ending
+          _ <- MP.notFollowedBy . string $ T.pack ending --
           MP.satisfy isNormalChar
         isNormalChar c =
           notElem c disallowedChars
@@ -2765,13 +2797,17 @@ ignoreSpecialCommas = reverse . fst . foldl' f ([], True)
       | otherwise = line
 
 compressBTokens :: [BToken] -> [BToken]
-compressBTokens = reverse . foldl' f []
+compressBTokens bTokens = case splitLeadingTexts bTokens of
+  ([], []) -> []
+  ([], token : rest) -> token : compressBTokens rest
+  (texts, rest) -> BTokenString (T.concat texts) : compressBTokens rest
   where
-    f :: [BToken] -> BToken -> [BToken]
-    f [] token = token : []
-    f ((BTokenString text1) : rest) (BTokenString text2) =
-      (BTokenString $ T.append text1 text2) : rest
-    f acc token = token : acc
+    splitLeadingTexts :: [BToken] -> ([Text], [BToken])
+    splitLeadingTexts = \case
+      BTokenString text : rest ->
+        let (texts, rest') = splitLeadingTexts rest
+         in (text : texts, rest')
+      rest -> ([], rest)
 
 padConsecutiveNowebLinks :: [BToken] -> [BToken]
 padConsecutiveNowebLinks blockBody =
@@ -3447,7 +3483,7 @@ parseCaption :: Int -> Text -> OrgParser Prose
 parseCaption valueOffset caption = do
   pState <- get
   case MP.runParser (runStateT captionParser pState) "" caption of
-    Right (prose, pStateNew) -> prose <$ put pStateNew
+    Right (prose, pStateNew) -> compressProse prose <$ put pStateNew --
     Left bundle -> do
       forM_ (MP.bundleErrors bundle) $ \err ->
         MP.registerParseError --
@@ -3466,8 +3502,9 @@ failIfRepeatedKey showKey = go Set.empty
 
 metaEntryParser :: OrgParser (Text, Text)
 metaEntryParser = do
-  mapM_
-    MP.notFollowedBy
+  input <- MP.getInput
+  when (T.isPrefixOf "#+" input) --
+    . mapM_ MP.notFollowedBy
     $ map
       string'
       [ "#+begin_", --

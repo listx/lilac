@@ -3569,8 +3569,7 @@ spec = do
                 caption =
                   Prose
                     [ ptext "Bold" [Bold],
-                      ptext "." [],
-                      ptext " " [],
+                      ptext ". " [],
                       PTokenLink
                         Link
                           { name =
@@ -3583,8 +3582,7 @@ spec = do
                                 LinkOid {oid = nilOid, name = "tbl:famous-eqs"}
                           }
                         1,
-                      ptext "." [],
-                      ptext " " [],
+                      ptext ". " [],
                       PTokenMathFragment
                         MathFragment
                           { parentOid = nilOid,
