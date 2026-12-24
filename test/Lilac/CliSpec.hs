@@ -49,6 +49,7 @@ import System.Directory
     doesDirectoryExist,
     doesFileExist,
     executable,
+    getModificationTime,
     getPermissions,
     listDirectory,
     pathIsSymbolicLink,
@@ -381,6 +382,28 @@ spec = around withProject $ do
       toString output `shouldContain` "out/z.txt\": "
       readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
       (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "z.txt"] --
+    it "puts the files that it replaced back when it can't replace one of them" $ \dir -> do
+      let build text names = do
+            writeFooOrg dir
+              $ T.concat
+                [ "#+header: :tangle out/" <> name <> "\n#+begin_src txt\n" <> text <> "\n#+end_src\n\n"
+                | name <- names
+                ]
+            buildFoo dir
+      build "old" ["a.txt"]
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      oldTime <- getModificationTime (dir </> "out" </> "a.txt")
+      build "new" ["a.txt", "b.txt", T.replicate 256 "z"] --
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "could not write "
+      readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
+      getModificationTime (dir </> "out" </> "a.txt") `shouldReturn` oldTime
+      listDirectory (dir </> "out") `shouldReturn` ["a.txt"]
+      build "new" ["a.txt"]
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "new\n"
+      listDirectory (dir </> "out") `shouldReturn` ["a.txt"] --
     it "keeps the symbolic link and the mode of a file that it rewrites" $ \dir -> do
       writeFooOrg dir helloBlock
       buildFoo dir

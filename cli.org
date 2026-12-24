@@ -3436,6 +3436,7 @@ module Lilac.Util
 where
 
 import Control.Exception (IOException, catch, onException, try)
+import Data.Kind (Type)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import GHC.Conc (par, pseq)
@@ -3447,15 +3448,18 @@ import Relude
     IO,
     IORef,
     Int,
+    Maybe (Just, Nothing),
     Text,
     const,
     either,
     filterM,
     fmap,
     foldr,
+    for_,
     fromMaybe,
     mapM,
     mapM_,
+    mapMaybe,
     modifyIORef',
     newIORef,
     otherwise,
@@ -3481,7 +3485,7 @@ import System.IO (IOMode (AppendMode))
 import System.IO.Error (IOError)
 import System.OsPath (OsPath, (</>))
 import System.OsPath qualified as P
-import System.Posix.Files (getFileStatus, isDirectory, isRegularFile)
+import System.Posix.Files (createLink, getFileStatus, isDirectory, isRegularFile)
 import System.Posix.Process (getProcessID)
 
 <<f:evaluateInParallel>>
@@ -3490,6 +3494,8 @@ import System.Posix.Process (getProcessID)
 <<f:readBytesOrDie>>
 <<f:changedFiles>>
 <<f:writeFilesRobustly>>
+<<data:Replacement>>
+<<f:undoReplacements>>
 <<f:prepareWrite>>
 #+end_src
 
@@ -3592,11 +3598,19 @@ date. So we do it in two steps:
      are on the disk. A rename needs no more space, and it replaces a file in one
      go, so nobody ever sees half of a file.
 
+A rename can still fail, even though step 1 went well. For example, step 1 writes
+under a short name, so it doesn't notice if the real name is longer than the
+filesystem allows. A file can also be a mount point, which can't be replaced. So
+we keep the old files until all of the renames are done. If one of them fails, we
+undo the others with [[f:undoReplacements]] [[(f:writeFilesRobustly-undo)]].
+Otherwise we remove the old files at the end [[(f:writeFilesRobustly-old-files)]].
+
 This is not perfect. If the machine crashes between two of the renames, only some
-of the files are new. We can't rule this out, because no filesystem call renames
-several files at once. A step 1 that fails also leaves behind the directories
-that it made. And the disk needs room for the old and the new contents at the same
-time.
+of the files are new, and the temporary files stay behind. We can't rule this out,
+because no filesystem call renames several files at once. If we fail, the
+directories that step 1 made stay behind too. We also can't take back what we
+wrote into a device or a pipe. And the disk needs room for the old and the new
+contents at the same time.
 
 If anything goes wrong, we exit with an error that names the file. If we carried on
 instead, ~lilac tangle~ (or ~lilac weave~) would report success, and a build tool like
@@ -3607,14 +3621,56 @@ GNU Make would then go on with stale files.
 writeFilesRobustly :: [(OsPath, ByteString)] -> IO ()
 writeFilesRobustly files = do
   temporaryPaths <- newIORef []
-  let removeTemporaryFiles =
-        mapM_ (try @IOException . D.removeFile) =<< readIORef temporaryPaths
+  replacements <- newIORef []
+  let removeFiles :: [OsPath] -> IO ()
+      removeFiles = mapM_ $ try @IOException . D.removeFile
+      cleanUp = do
+        undoReplacements =<< readIORef replacements -- (ref:f:writeFilesRobustly-undo)
+        removeFiles =<< readIORef temporaryPaths -- (ref:f:writeFilesRobustly-cleanup)
   ( do
-      finishers <- mapM (prepareWrite temporaryPaths) $ zip [0 ..] files -- (ref:f:writeFilesRobustly-prepare)
+      finishers <- mapM (prepareWrite temporaryPaths replacements) $ zip [0 ..] files -- (ref:f:writeFilesRobustly-prepare)
       sequence_ finishers -- (ref:f:writeFilesRobustly-finish)
     )
-    `onException` removeTemporaryFiles -- (ref:f:writeFilesRobustly-cleanup)
+    `onException` cleanUp
+  removeFiles . mapMaybe (.oldFile) =<< readIORef replacements -- (ref:f:writeFilesRobustly-old-files)
 #+end_src
+
+A [[data:Replacement]] is a file that we have replaced, or are about to. Its
+~oldFile~ is where the old file is, under a temporary name. It is ~Nothing~ if there
+was no file before.
+
+#+name: data:Replacement
+#+begin_src haskell
+type Replacement :: Type
+data Replacement = Replacement
+  { target :: OsPath,
+    oldFile :: Maybe OsPath
+  }
+#+end_src
+
+#+name: f:undoReplacements
+#+begin_src haskell
+undoReplacements :: [Replacement] -> IO ()
+undoReplacements = mapM_ $ \replacement ->
+  try @IOException $ case replacement.oldFile of
+    Just oldFile -> do
+      D.renameFile oldFile replacement.target -- (ref:f:undoReplacements-rename)
+      D.removeFile oldFile -- (ref:f:undoReplacements-remove)
+    Nothing -> D.removeFile replacement.target
+#+end_src
+
+[[f:undoReplacements]] renames each old file back to its real name
+[[(f:undoReplacements-rename)]], and removes each file that wasn't there before. The
+old file comes back with its modification time, so ~make~ doesn't see a change
+either.
+
+The last replacement in the list may be the one that failed, or one that Ctrl-C
+interrupted. Then nothing is at the real name that we would have to undo, and we
+ignore the errors about it. But if the old file is still there under both names,
+the rename does nothing, because both names already lead to the same file. That is
+why we remove the temporary name after it [[(f:undoReplacements-remove)]]. After a
+rename that did its work, there is nothing left to remove, and this fails without
+harm.
 
 [[f:prepareWrite]] does the first step for one file, and returns the second step as
 an action to run later. It creates the directory of the file if it is missing
@@ -3641,6 +3697,14 @@ care of the differences that a user would notice:
     /dev/stdout~. We write into it directly, in the second step
     [[(f:prepareWrite-special)]].
 
+Right before we replace a file, we give the old one a second name
+[[(f:prepareWrite-createLink)]], so that we can put it back. This is a hard link, and
+not a rename, because the file would otherwise be missing for a moment. Some
+filesystems don't have hard links. There we carry on without one, and can't put
+the old file back if a later rename fails. We note the replacement before we make
+it [[(f:prepareWrite-replacement)]], so that an interruption between the two can't
+leave a file that we don't know about.
+
 Two differences remain. The file belongs to whoever runs Lilac afterwards, even if
 it was someone else's before. And if it has other hard links, those keep the old
 contents.
@@ -3653,27 +3717,34 @@ the filesystem allows.
 
 #+name: f:prepareWrite
 #+begin_src haskell
-prepareWrite :: IORef [OsPath] -> (Int, (OsPath, ByteString)) -> IO (IO ())
-prepareWrite temporaryPaths (n, (path, bytes)) = orDie $ do
+prepareWrite :: IORef [OsPath] -> IORef [Replacement] -> (Int, (OsPath, ByteString)) -> IO (IO ())
+prepareWrite temporaryPaths replacements (n, (path, bytes)) = orDie $ do
   D.createDirectoryIfMissing True $ P.takeDirectory path -- (ref:f:prepareWrite-mkdir)
   target <- D.canonicalizePath path -- (ref:f:prepareWrite-link)
   existing <- try @IOException $ getFileStatus =<< P.decodeUtf path
   pid <- getProcessID
-  let temporaryPath =
+  let temporaryName extension =
         P.takeDirectory target
-          </> P.unsafeEncodeUtf (".lilac-" <> show pid <> "-" <> show n <> ".tmp") -- (ref:f:prepareWrite-name)
+          </> P.unsafeEncodeUtf (".lilac-" <> show pid <> "-" <> show n <> extension) -- (ref:f:prepareWrite-name)
+      temporaryPath = temporaryName ".tmp"
+      oldPath = temporaryName ".old"
       writeTemporaryFile = do
         modifyIORef' temporaryPaths (temporaryPath :)
         P.IO.writeFile' temporaryPath bytes
-      finish = pure . orDie $ D.renameFile temporaryPath target
+      finish oldFile = pure . orDie $ do
+        modifyIORef' replacements (Replacement {target, oldFile} :) -- (ref:f:prepareWrite-replacement)
+        for_ oldFile $ \old -> try @IOException $ do
+          targetName <- P.decodeFS target
+          createLink targetName =<< P.decodeFS old -- (ref:f:prepareWrite-createLink)
+        D.renameFile temporaryPath target
   case existing of
-    Left _ -> writeTemporaryFile >> finish
+    Left _ -> writeTemporaryFile >> finish Nothing
     Right status
       | isRegularFile status || isDirectory status -> do
           P.IO.withBinaryFile target AppendMode $ \_ -> pure () -- (ref:f:prepareWrite-writable)
           writeTemporaryFile
           D.copyPermissions target temporaryPath -- (ref:f:prepareWrite-mode)
-          finish
+          finish $ Just oldPath
       | otherwise -> pure . orDie $ P.IO.writeFile' path bytes -- (ref:f:prepareWrite-special)
   where
     orDie :: IO a -> IO a
@@ -3765,6 +3836,7 @@ import System.Directory
     doesDirectoryExist,
     doesFileExist,
     executable,
+    getModificationTime,
     getPermissions,
     listDirectory,
     pathIsSymbolicLink,
@@ -4178,7 +4250,10 @@ references on a line, and the second expands to more than one line (see
 
 The same goes for a file that can't be written, such as a read-only one. The files
 before it keep their old contents, and [[f:writeFilesRobustly]] leaves no temporary
-files behind [[(t:cli-tangle-no-temporary-files)]].
+files behind [[(t:cli-tangle-no-temporary-files)]]. Another test has a file whose
+name is too long for the filesystem [[(t:cli-tangle-long-name)]], so that a rename
+fails after another one went well. That test also checks that the old files are
+gone after a run that succeeds [[(t:cli-tangle-no-old-files)]].
 
 #+name: t:cli-tangle
 #+begin_src haskell
@@ -4284,6 +4359,28 @@ describe "lilac tangle" $ do
     toString output `shouldContain` "out/z.txt\": "
     readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
     (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "z.txt"] -- (ref:t:cli-tangle-no-temporary-files)
+  it "puts the files that it replaced back when it can't replace one of them" $ \dir -> do
+    let build text names = do
+          writeFooOrg dir
+            $ T.concat
+              [ "#+header: :tangle out/" <> name <> "\n#+begin_src txt\n" <> text <> "\n#+end_src\n\n"
+              | name <- names
+              ]
+          buildFoo dir
+    build "old" ["a.txt"]
+    runInOk dir "lilac" ["tangle", "project.larc"]
+    oldTime <- getModificationTime (dir </> "out" </> "a.txt")
+    build "new" ["a.txt", "b.txt", T.replicate 256 "z"] -- (ref:t:cli-tangle-long-name)
+    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "could not write "
+    readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
+    getModificationTime (dir </> "out" </> "a.txt") `shouldReturn` oldTime
+    listDirectory (dir </> "out") `shouldReturn` ["a.txt"]
+    build "new" ["a.txt"]
+    runInOk dir "lilac" ["tangle", "project.larc"]
+    readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "new\n"
+    listDirectory (dir </> "out") `shouldReturn` ["a.txt"] -- (ref:t:cli-tangle-no-old-files)
   it "keeps the symbolic link and the mode of a file that it rewrites" $ \dir -> do
     writeFooOrg dir helloBlock
     buildFoo dir

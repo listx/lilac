@@ -9,6 +9,7 @@ module Lilac.Util
 where
 
 import Control.Exception (IOException, catch, onException, try)
+import Data.Kind (Type)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import GHC.Conc (par, pseq)
@@ -20,15 +21,18 @@ import Relude
     IO,
     IORef,
     Int,
+    Maybe (Just, Nothing),
     Text,
     const,
     either,
     filterM,
     fmap,
     foldr,
+    for_,
     fromMaybe,
     mapM,
     mapM_,
+    mapMaybe,
     modifyIORef',
     newIORef,
     otherwise,
@@ -54,7 +58,7 @@ import System.IO (IOMode (AppendMode))
 import System.IO.Error (IOError)
 import System.OsPath (OsPath, (</>))
 import System.OsPath qualified as P
-import System.Posix.Files (getFileStatus, isDirectory, isRegularFile)
+import System.Posix.Files (createLink, getFileStatus, isDirectory, isRegularFile)
 import System.Posix.Process (getProcessID)
 
 evaluateInParallel :: [a] -> [a]
@@ -89,35 +93,61 @@ changedFiles = filterM $ \(path, bytes) -> do
 writeFilesRobustly :: [(OsPath, ByteString)] -> IO ()
 writeFilesRobustly files = do
   temporaryPaths <- newIORef []
-  let removeTemporaryFiles =
-        mapM_ (try @IOException . D.removeFile) =<< readIORef temporaryPaths
+  replacements <- newIORef []
+  let removeFiles :: [OsPath] -> IO ()
+      removeFiles = mapM_ $ try @IOException . D.removeFile
+      cleanUp = do
+        undoReplacements =<< readIORef replacements --
+        removeFiles =<< readIORef temporaryPaths --
   ( do
-      finishers <- mapM (prepareWrite temporaryPaths) $ zip [0 ..] files --
+      finishers <- mapM (prepareWrite temporaryPaths replacements) $ zip [0 ..] files --
       sequence_ finishers --
     )
-    `onException` removeTemporaryFiles --
+    `onException` cleanUp
+  removeFiles . mapMaybe (.oldFile) =<< readIORef replacements --
 
-prepareWrite :: IORef [OsPath] -> (Int, (OsPath, ByteString)) -> IO (IO ())
-prepareWrite temporaryPaths (n, (path, bytes)) = orDie $ do
+type Replacement :: Type
+data Replacement = Replacement
+  { target :: OsPath,
+    oldFile :: Maybe OsPath
+  }
+
+undoReplacements :: [Replacement] -> IO ()
+undoReplacements = mapM_ $ \replacement ->
+  try @IOException $ case replacement.oldFile of
+    Just oldFile -> do
+      D.renameFile oldFile replacement.target --
+      D.removeFile oldFile --
+    Nothing -> D.removeFile replacement.target
+
+prepareWrite :: IORef [OsPath] -> IORef [Replacement] -> (Int, (OsPath, ByteString)) -> IO (IO ())
+prepareWrite temporaryPaths replacements (n, (path, bytes)) = orDie $ do
   D.createDirectoryIfMissing True $ P.takeDirectory path --
   target <- D.canonicalizePath path --
   existing <- try @IOException $ getFileStatus =<< P.decodeUtf path
   pid <- getProcessID
-  let temporaryPath =
+  let temporaryName extension =
         P.takeDirectory target
-          </> P.unsafeEncodeUtf (".lilac-" <> show pid <> "-" <> show n <> ".tmp") --
+          </> P.unsafeEncodeUtf (".lilac-" <> show pid <> "-" <> show n <> extension) --
+      temporaryPath = temporaryName ".tmp"
+      oldPath = temporaryName ".old"
       writeTemporaryFile = do
         modifyIORef' temporaryPaths (temporaryPath :)
         P.IO.writeFile' temporaryPath bytes
-      finish = pure . orDie $ D.renameFile temporaryPath target
+      finish oldFile = pure . orDie $ do
+        modifyIORef' replacements (Replacement {target, oldFile} :) --
+        for_ oldFile $ \old -> try @IOException $ do
+          targetName <- P.decodeFS target
+          createLink targetName =<< P.decodeFS old --
+        D.renameFile temporaryPath target
   case existing of
-    Left _ -> writeTemporaryFile >> finish
+    Left _ -> writeTemporaryFile >> finish Nothing
     Right status
       | isRegularFile status || isDirectory status -> do
           P.IO.withBinaryFile target AppendMode $ \_ -> pure () --
           writeTemporaryFile
           D.copyPermissions target temporaryPath --
-          finish
+          finish $ Just oldPath
       | otherwise -> pure . orDie $ P.IO.writeFile' path bytes --
   where
     orDie :: IO a -> IO a
