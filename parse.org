@@ -12605,6 +12605,10 @@ substring, because [[f:richBlockEndParser]] needs to see it (we don't need to av
 ~#+end_~ for parsing regular blocks, because it parses this string to terminate
 the block body).
 
+Every cell starts with a try of this parser, but few cells have metadata. So we
+only look for these prefixes if there is a ~#+~ at all
+[[(f:metaEntryParser-hash-plus)]].
+
 We store the key in lowercase [[(f:metaEntryParser-toLower)]], so that ~#+NAME:~ and
 ~#+name:~ give the same metadata (see [[id:c1f59d0a-67f5-4891-ab47-7939007313b1][Keywords are case-insensitive]]).
 
@@ -12612,8 +12616,9 @@ We store the key in lowercase [[(f:metaEntryParser-toLower)]], so that ~#+NAME:~
 #+begin_src haskell
 metaEntryParser :: OrgParser (Text, Text)
 metaEntryParser = do
-  mapM_
-    MP.notFollowedBy
+  input <- MP.getInput
+  when (T.isPrefixOf "#+" input) -- (ref:f:metaEntryParser-hash-plus)
+    . mapM_ MP.notFollowedBy
     $ map
       string'
       [ "#+begin_", -- (ref:f:metaEntryParser-avoid-certain-prefixes)

@@ -3502,8 +3502,9 @@ failIfRepeatedKey showKey = go Set.empty
 
 metaEntryParser :: OrgParser (Text, Text)
 metaEntryParser = do
-  mapM_
-    MP.notFollowedBy
+  input <- MP.getInput
+  when (T.isPrefixOf "#+" input) --
+    . mapM_ MP.notFollowedBy
     $ map
       string'
       [ "#+begin_", --
