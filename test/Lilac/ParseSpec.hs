@@ -452,6 +452,19 @@ spec = do
       L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines [line, "", "text"])
         `shouldSatisfy` either (T.isInfixOf "is not supported, because Lilac doesn't put it into the <head> of the page") (const False)
 
+  it "0002-meta-export-formats" $ do
+    let failsFor :: Text -> Either Text a -> Bool
+        failsFor key =
+          either
+            (T.isInfixOf $ "#+" <> key <> " is not supported, because Lilac has no use for text that is written for one export format")
+            (const False)
+        doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
+    forM_ ["html", "ascii", "beamer", "latex", "man", "markdown", "md", "odt", "texinfo"] $ \key -> do
+      let line = "#+" <> T.toUpper key <> ": <b>x</b>"
+      doc [line, "", "text"] `shouldSatisfy` failsFor key
+      doc ["text", "", line, "| a |"] `shouldSatisfy` failsFor key
+      doc ["text", "", line, "", "more"] `shouldSatisfy` failsFor key
+
   shouldFailWithMessage
     "0004-headings"
     "found 4 asterisks for this heading, but lilac_maxHeadingLevel = 3"

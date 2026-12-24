@@ -1849,6 +1849,15 @@ failIfUnsupportedKeyword offset key =
           ("link", "Lilac doesn't expand link abbreviations; write the whole link instead"), -- (ref:f:failIfUnsupportedKeyword-link)
           ("html_head", htmlHeadReason), -- (ref:f:failIfUnsupportedKeyword-html-head)
           ("html_head_extra", htmlHeadReason),
+          ("html", exportReason), -- (ref:f:failIfUnsupportedKeyword-export)
+          ("ascii", exportReason),
+          ("beamer", exportReason),
+          ("latex", exportReason),
+          ("man", exportReason),
+          ("markdown", exportReason),
+          ("md", exportReason),
+          ("odt", exportReason),
+          ("texinfo", exportReason),
           ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), -- (ref:f:failIfUnsupportedKeyword-dynamic-block)
           ("call", "Lilac doesn't run blocks"), -- (ref:f:failIfUnsupportedKeyword-babel)
           ("results", resultsReason),
@@ -1862,13 +1871,15 @@ failIfUnsupportedKeyword offset key =
           ("srcname", spellingOf "name"),
           ("tblname", spellingOf "name")
         ]
-    fileReason, tagsReason, resultsReason, htmlHeadReason :: String
+    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason :: String
     fileReason = "Lilac only reads the content of the document itself"
     tagsReason = "Lilac weaves every heading, whatever its tags"
     resultsReason =
       "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
     htmlHeadReason =
       "Lilac doesn't put it into the <head> of the page; use the \"injection\" of the \"htmlHead\" table of Lilac.toml instead, which goes into every page"
+    exportReason =
+      "Lilac has no use for text that is written for one export format, such as raw HTML; leave out the line, or write its text in Org instead"
     spellingOf :: String -> String
     spellingOf newKey =
       "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
@@ -1916,6 +1927,33 @@ it "0002-doc-metadata-link" $ do
   forM_ ["#+HTML_HEAD: <style>p { color: red; }</style>", "#+html_head_extra: <meta name=\"x\">"] $ \line ->
     L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines [line, "", "text"])
       `shouldSatisfy` either (T.isInfixOf "is not supported, because Lilac doesn't put it into the <head> of the page") (const False)
+#+end_src
+
+Each exporter of Orgmode also has a keyword for text that only it should use
+[[(f:failIfUnsupportedKeyword-export)]]. For example, Orgmode puts the text of an
+~#+html:~ line onto the page as it is, and the text of a ~#+latex:~ line into the
+LaTeX file. Lilac can do neither, because it weaves the text of a document as it
+is. This is also why it fails for export snippets, such as ~@@html:<b>@@~ (see
+[[f:exportSnippetParser]]). Without a check, these lines would be missing from the
+page, without a word, if they were at the top of a document or right above a
+cell. You may think that dropping a ~#+latex:~ line does no harm, because Orgmode
+leaves it out of a web page too. But Lilac only makes web pages, so such a line
+could never do anything. See [[t:0002-meta-export-formats]].
+
+#+name: t:0002-meta-export-formats
+#+begin_src haskell
+it "0002-meta-export-formats" $ do
+  let failsFor :: Text -> Either Text a -> Bool
+      failsFor key =
+        either
+          (T.isInfixOf $ "#+" <> key <> " is not supported, because Lilac has no use for text that is written for one export format")
+          (const False)
+      doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
+  forM_ ["html", "ascii", "beamer", "latex", "man", "markdown", "md", "odt", "texinfo"] $ \key -> do
+    let line = "#+" <> T.toUpper key <> ": <b>x</b>"
+    doc [line, "", "text"] `shouldSatisfy` failsFor key
+    doc ["text", "", line, "| a |"] `shouldSatisfy` failsFor key
+    doc ["text", "", line, "", "more"] `shouldSatisfy` failsFor key
 #+end_src
 
 Orgmode also reads a few old spellings of keywords
@@ -21134,6 +21172,7 @@ Below are all of the individual test cases.
 <<t:0002-doc-metadata-exclude-tags>>
 <<t:0002-meta-babel-and-spellings>>
 <<t:0002-doc-metadata-link>>
+<<t:0002-meta-export-formats>>
 <<t:0004-headings>>
 <<t:0004-headings-20>>
 <<t:0004-headings-extension-before-title>>

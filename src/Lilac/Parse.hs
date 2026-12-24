@@ -615,6 +615,15 @@ failIfUnsupportedKeyword offset key =
           ("link", "Lilac doesn't expand link abbreviations; write the whole link instead"), --
           ("html_head", htmlHeadReason), --
           ("html_head_extra", htmlHeadReason),
+          ("html", exportReason), --
+          ("ascii", exportReason),
+          ("beamer", exportReason),
+          ("latex", exportReason),
+          ("man", exportReason),
+          ("markdown", exportReason),
+          ("md", exportReason),
+          ("odt", exportReason),
+          ("texinfo", exportReason),
           ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), --
           ("call", "Lilac doesn't run blocks"), --
           ("results", resultsReason),
@@ -628,13 +637,15 @@ failIfUnsupportedKeyword offset key =
           ("srcname", spellingOf "name"),
           ("tblname", spellingOf "name")
         ]
-    fileReason, tagsReason, resultsReason, htmlHeadReason :: String
+    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason :: String
     fileReason = "Lilac only reads the content of the document itself"
     tagsReason = "Lilac weaves every heading, whatever its tags"
     resultsReason =
       "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
     htmlHeadReason =
       "Lilac doesn't put it into the <head> of the page; use the \"injection\" of the \"htmlHead\" table of Lilac.toml instead, which goes into every page"
+    exportReason =
+      "Lilac has no use for text that is written for one export format, such as raw HTML; leave out the line, or write its text in Org instead"
     spellingOf :: String -> String
     spellingOf newKey =
       "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
