@@ -1175,7 +1175,7 @@ import Text.Megaparsec.Char.Lexer qualified as L
 <<f:paragraphParser>>
 <<f:failIfUnexpectedNonGlossaryTerm>>
 <<f:newlineAndIndentParser>>
-<<f:plainWordParser>>
+<<f:plainWordsParser>>
 <<f:cellBoundary>>
 <<f:blockMetaEntryParser>>
 <<blockHeaderKeys>>
@@ -9324,14 +9324,14 @@ proseParser spaceConsumer = do
           StyledText {body = s, style = st.styleMask}
     baseParsers avoidCitations
       | avoidCitations =
-          [ PTokenStyledText <$> plainWordParser, -- (ref:f:proseParser-plainWordParser)
+          [ PTokenStyledText <$> plainWordsParser, -- (ref:f:proseParser-plainWordsParser)
             parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
             PTokenStyledText <$> styledTextParser
           ]
       | otherwise =
-          [ PTokenStyledText <$> plainWordParser,
+          [ PTokenStyledText <$> plainWordsParser,
             PTokenCitation <$> citationParser,
             parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
@@ -9388,33 +9388,43 @@ object.
 
 Most of the tokens in prose are plain words, with a space after them. None of the
 special syntax can start in a word like that. But without
-[[f:plainWordParser]] [[(f:proseParser-plainWordParser)]], each of them would still go
+[[f:plainWordsParser]] [[(f:proseParser-plainWordsParser)]], each of them would still go
 through every other parser in ~baseParsers~, and through all of those in
 [[f:textParser]], before we could read it as text. Compiling a document would then
 take about twice as long. So we try this parser first.
 
-#+name: f:plainWordParser
+#+name: f:plainWordsParser
 #+begin_src haskell
-plainWordParser :: OrgParser StyledText
-plainWordParser = do
+plainWordsParser :: OrgParser StyledText
+plainWordsParser = do
   input <- MP.getInput
   pState <- get
-  let word = T.takeWhile isPlain input
-      next = T.take 1 $ T.drop (T.length word) input
-      endsHere = T.null next || next == " " || next == "\n"
-  if T.null word || not endsHere || isVerbatim pState.styleMask || isCode pState.styleMask
+  let (run, rest) = T.span (\c -> isPlain c || c == ' ') input
+      wholeWords -- (ref:f:plainWordsParser-whole-words)
+        | T.null rest || T.isPrefixOf "\n" rest = run
+        | otherwise = T.dropWhileEnd (/= ' ') run
+      text = T.dropWhileEnd (== ' ') . fst $ T.breakOn "  " wholeWords -- (ref:f:plainWordsParser-text)
+  if T.null text || T.isPrefixOf " " text || isVerbatim pState.styleMask || isCode pState.styleMask
     then MP.empty
     else do
-      _ <- MP.takeP Nothing $ T.length word
-      pure StyledText {body = word, style = pState.styleMask}
+      _ <- MP.takeP Nothing $ T.length text
+      pure StyledText {body = text, style = pState.styleMask}
   where
     isPlain :: Char -> Bool
     isPlain c = isAlphaNumChar c || c == ',' || c == '.' || c == '\''
 #+end_src
 
-[[f:plainWordParser]] only takes a word made of letters, digits, and a few
+[[f:plainWordsParser]] only takes words made of letters, digits, and a few
 punctuation characters that never mean anything special, and only if a space, a
-newline, or the end of the input comes right after it. For anything else, it fails
+newline, or the end of the input comes right after each of them. If something
+else comes after the last word, we leave that word out
+[[(f:plainWordsParser-whole-words)]].
+
+We take as many of these words at once as there are on the line, because that is
+faster than reading them one by one, and [[f:compressProse]] would join them
+anyway. We stop before the last space, and before two spaces in a row
+[[(f:plainWordsParser-text)]], because what such a space means depends on what comes
+after it. That is up to [[f:whitespaceCompressor]]. For anything else, the parser fails
 without reading any input, and without a word about what it expected, so that the
 other parsers and their error messages work as if it weren't there. A word
 such as ~https~ in ~https://example.org~ doesn't have a space after it, so it is

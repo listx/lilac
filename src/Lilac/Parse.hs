@@ -1107,14 +1107,14 @@ proseParser spaceConsumer = do
           StyledText {body = s, style = st.styleMask}
     baseParsers avoidCitations
       | avoidCitations =
-          [ PTokenStyledText <$> plainWordParser, --
+          [ PTokenStyledText <$> plainWordsParser, --
             parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
             PTokenStyledText <$> styleMarkerParser,
             PTokenStyledText <$> styledTextParser
           ]
       | otherwise =
-          [ PTokenStyledText <$> plainWordParser,
+          [ PTokenStyledText <$> plainWordsParser,
             PTokenCitation <$> citationParser,
             parseLink,
             PTokenMathFragment <$> mathFragmentInlineParser spaceConsumer,
@@ -2113,18 +2113,20 @@ newlineAndIndentParser expectedIndentLen = do
       MP.notFollowedBy (char '\n')
       pure ()
 
-plainWordParser :: OrgParser StyledText
-plainWordParser = do
+plainWordsParser :: OrgParser StyledText
+plainWordsParser = do
   input <- MP.getInput
   pState <- get
-  let word = T.takeWhile isPlain input
-      next = T.take 1 $ T.drop (T.length word) input
-      endsHere = T.null next || next == " " || next == "\n"
-  if T.null word || not endsHere || isVerbatim pState.styleMask || isCode pState.styleMask
+  let (run, rest) = T.span (\c -> isPlain c || c == ' ') input
+      wholeWords --
+        | T.null rest || T.isPrefixOf "\n" rest = run
+        | otherwise = T.dropWhileEnd (/= ' ') run
+      text = T.dropWhileEnd (== ' ') . fst $ T.breakOn "  " wholeWords --
+  if T.null text || T.isPrefixOf " " text || isVerbatim pState.styleMask || isCode pState.styleMask
     then MP.empty
     else do
-      _ <- MP.takeP Nothing $ T.length word
-      pure StyledText {body = word, style = pState.styleMask}
+      _ <- MP.takeP Nothing $ T.length text
+      pure StyledText {body = text, style = pState.styleMask}
   where
     isPlain :: Char -> Bool
     isPlain c = isAlphaNumChar c || c == ',' || c == '.' || c == '\''
