@@ -1,0 +1,19 @@
+tree 0957881d936f9ea521701f8d6e42385abf4c6477
+parent ff83dc386011d0fd51f215e70c70d3cd26936ac5
+author Linus Arver <linus@ucla.edu> 1798124749 +1100
+committer Linus Arver <linus@ucla.edu> 1798124876 +1100
+change-id msttnqnvnrkukkqlmpmmwpswklssxnzp
+
+cli, parse: share the check for paths that go up
+
+The parser refuses a tangle path that is absolute or goes up with "..",
+because it would lead outside of --out-dir. "lilac archive" and "lilac
+weave" have the same check for the paths of objects and images, but each
+in a copy of its own.
+
+Move it into f:leavesDirectory, because the next commit needs it in one
+more place. There should be no functional change. The check for images
+only looked for ".." at the start of the path. That's the only place
+where a path can have one after we normalize it, as we do there.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

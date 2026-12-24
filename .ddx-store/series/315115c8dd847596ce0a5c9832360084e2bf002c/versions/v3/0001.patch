@@ -1,0 +1,292 @@
+From 774255969d5f68018ff4ea36812c5276a35385bf Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Thu, 24 Dec 2026 15:05:49 +0000
+Subject: [PATCH] cli, parse: share the check for paths that go up
+
+The parser refuses a tangle path that is absolute or goes up with "..",
+because it would lead outside of --out-dir. "lilac archive" and "lilac
+weave" have the same check for the paths of objects and images, but each
+in a copy of its own.
+
+Move it into f:leavesDirectory, because the next commit needs it in one
+more place. There should be no functional change. The check for images
+only looked for ".." at the start of the path. That's the only place
+where a path can have one after we normalize it, as we do there.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ parse.org          | 20 +++++++++++++++++---
+ cli.org            |  9 ++++-----
+ bin/Main.hs        |  7 +++----
+ src/Lilac/Parse.hs |  7 +++++--
+ 4 files changed, 29 insertions(+), 14 deletions(-)
+
+diff --git a/parse.org b/parse.org
+index db90f75b..2636e2ab 100644
+--- a/parse.org
++++ b/parse.org
+@@ -750,10 +750,11 @@ module Lilac.Parse
+     defaultOrgParserConf,
+     genSectionNumber,
+     genHeadingOidStack,
+     isLineLabel,
+     isNumericText,
++    leavesDirectory,
+     maskToStyles,
+     normaliseTanglePath,
+     normalizeInput,
+     orgDocParser,
+     parseOrgDoc,
+@@ -1185,10 +1186,11 @@ import Text.Megaparsec.Char.Lexer qualified as L
+ <<f:failIfKeywordsWithoutCell>>
+ <<f:failIfCellIndented>>
+ <<f:failIfBlockInsideListItem>>
+ <<f:assertUniqueTanglePath>>
+ <<f:normaliseTanglePath>>
++<<f:leavesDirectory>>
+ <<f:orgmodeTanglePathError>>
+ <<f:blockParser>>
+ <<f:firstParentOid>>
+ <<f:blockStartParser>>
+ <<f:failIfNeverClosed>>
+@@ -12793,11 +12795,11 @@ blockMetaEntryParser = do
+         | key == "tangle" = T.pack . normaliseTanglePath $ T.unpack rawValue -- (ref:blockMetaEntryParser-normalise)
+         | otherwise = rawValue
+   when (key == "tangle" && (elem value ["", "."] || namesDirectory (T.unpack rawValue))) $ do
+     MP.setOffset o -- (ref:blockMetaEntryParser-no-file)
+     fail $ "tangle path " <> show rawValue <> " does not name a file"
+-  when (key == "tangle" && leavesOutDir (T.unpack value)) $ do
++  when (key == "tangle" && leavesDirectory (T.unpack value)) $ do
+     MP.setOffset o -- (ref:blockMetaEntryParser-leavesOutDir)
+     fail
+       $ "tangle path "
+       <> show rawValue
+       <> " must stay inside the directory that it is tangled into, so it cannot be absolute or go up with \"..\""
+@@ -12810,11 +12812,10 @@ blockMetaEntryParser = do
+         <> show (":" <> key)
+         <> "; the known headers are "
+         <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
+     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] -- (ref:blockMetaEntryParser-isKeywordLetter)
+     isSpaceOrTab c = c == ' ' || c == '\t'
+-    leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
+     namesDirectory path =
+       hasTrailingPathSeparator path || elem (takeFileName path) [".", ".."]
+ #+end_src
+ 
+ We only accept the headers that Lilac understands, which are listed in
+@@ -13047,20 +13048,33 @@ normalization), and fails if it names a directory in this way. See
+ [[ti:0007-blocks-tangle-path-trailing-slash]].
+ 
+ A tangle path must also stay inside the directory that ~lilac tangle~ writes to,
+ which is its ~--out-dir~. So [[f:blockMetaEntryParser]] fails for a path that is
+ absolute, or that still has a ~..~ in it after normalization
+-[[(blockMetaEntryParser-leavesOutDir)]]. Such a ~..~ can only be at its start.
++[[(blockMetaEntryParser-leavesOutDir)]], which [[f:leavesDirectory]] finds out. Such a
++~..~ can only be at its start.
+ ~lilac tangle~ joins the tangle path onto ~--out-dir~ as it is, so ~../x~ would be
+ written next to that directory, and an absolute path could go anywhere at all.
+ If we allowed this, tangling someone else's archive could write any file that
+ the user can write. Also, ~lilac lint~ could never match such a file with one
+ that Git tracks in ~--out-dir~. If a document in a subdirectory tangles files
+ into the rest of the repository, tangle it with ~--out-dir~ set to the top of
+ the repository instead. See
+ [[ti:0007-blocks-tangle-path-parent]] and [[ti:0007-blocks-tangle-path-absolute]].
+ 
++#+name: f:leavesDirectory
++#+begin_src haskell
++leavesDirectory :: FilePath -> Bool
++leavesDirectory path = isAbsolute path || elem ".." (splitDirectories path)
++#+end_src
++
++[[f:leavesDirectory]] has a name of its own because the paths of objects and of
++images decide where Lilac writes too, so [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]] and
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]] need the same check. It only looks at the text of the path.
++So it also says yes for ~a/../b~, which doesn't leave the directory, unless the
++path was normalized first.
++
+ #+name: ti:0007-blocks-tangle-path-parent
+ #+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-parent
+ #+begin_src org
+ ,#+header: :tangle a/../../x.txt
+ ,#+begin_src sh
+diff --git a/cli.org b/cli.org
+index 8c829418..18c5358f 100644
+--- a/cli.org
++++ b/cli.org
+@@ -226,11 +226,10 @@ import Relude
+     show,
+     sort,
+     stderr,
+     stdin,
+     stdout,
+-    take,
+     takeMVar,
+     toList,
+     toStrict,
+     toString,
+     uncurry,
+@@ -256,11 +255,11 @@ import Relude
+ import Relude.Extra.Map (lookup)
+ import System.Console.ANSI qualified as C
+ import System.Directory.OsPath qualified as D
+ import System.Environment (getExecutablePath, lookupEnv)
+ import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
+-import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
++import System.FilePath (joinPath, normalise, splitDirectories)
+ import System.IO (hSetEncoding, mkTextEncoding, utf8)
+ import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
+ import System.OsPath (OsPath)
+ import System.OsPath qualified as P
+ import System.Process.Typed (nullStream, proc, readProcessStdout, setStderr, setWorkingDir)
+@@ -1115,20 +1114,20 @@ object at its path under the ~--out-dir~ of ~lilac weave~, and the links between
+ pages are built from them too. An absolute path, or one that goes up with ~..~,
+ would make ~lilac weave~ write the page outside of ~--out-dir~. With an absolute
+ path, the page would end up right next to the Org file. ~lilac weave~ would also
+ link to it with a path on the filesystem.
+ So [[f:readObjectPath]] only takes paths that stay inside the current directory
+-[[(f:readObjectPath-check)]]. To archive the objects of a project from elsewhere,
++[[(f:readObjectPath-check)]], with [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:leavesDirectory][f:leavesDirectory]]. To archive the objects of a project from elsewhere,
+ run ~lilac archive~ in the directory of the project, for example with ~make -C~.
+ 
+ #+name: f:readObjectPath
+ #+begin_src haskell
+ readObjectPath :: ReadM GPath
+ readObjectPath = do
+   gPath <- readGPath
+   let fp = decodeGPath gPath
+-  when (isAbsolute fp || elem ".." (splitDirectories fp)) -- (ref:f:readObjectPath-check)
++  when (LP.leavesDirectory fp) -- (ref:f:readObjectPath-check)
+     . readerError
+     $ "the path of an object must stay inside the current directory, not "
+     <> show fp
+   pure gPath
+ #+end_src
+@@ -2090,11 +2089,11 @@ figureImageCopies outDir archive =
+         image <- LW.figureImages objPath obj
+       ]
+   where
+     copyOf :: (GPath, (FilePath, FilePath)) -> IO (Maybe (OsPath, OsPath))
+     copyOf (objPath, (source, sitePath))
+-      | isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."] = do
++      | LP.leavesDirectory sitePath = do
+           T.hPutStrLn stderr -- (ref:f:figureImageCopies-outside)
+             . T.pack
+             $ "warning: "
+             <> decodeGPath objPath
+             <> ": the image "
+diff --git a/bin/Main.hs b/bin/Main.hs
+index 1c450bed..d77c9f83 100644
+--- a/bin/Main.hs
++++ b/bin/Main.hs
+@@ -206,11 +206,10 @@ import Relude
+     show,
+     sort,
+     stderr,
+     stdin,
+     stdout,
+-    take,
+     takeMVar,
+     toList,
+     toStrict,
+     toString,
+     uncurry,
+@@ -236,11 +235,11 @@ import Relude
+ import Relude.Extra.Map (lookup)
+ import System.Console.ANSI qualified as C
+ import System.Directory.OsPath qualified as D
+ import System.Environment (getExecutablePath, lookupEnv)
+ import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
+-import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
++import System.FilePath (joinPath, normalise, splitDirectories)
+ import System.IO (hSetEncoding, mkTextEncoding, utf8)
+ import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
+ import System.OsPath (OsPath)
+ import System.OsPath qualified as P
+ import System.Process.Typed (nullStream, proc, readProcessStdout, setStderr, setWorkingDir)
+@@ -271,11 +270,11 @@ readGPath = encodeGPath . normalise =<< str --
+ 
+ readObjectPath :: ReadM GPath
+ readObjectPath = do
+   gPath <- readGPath
+   let fp = decodeGPath gPath
+-  when (isAbsolute fp || elem ".." (splitDirectories fp)) --
++  when (LP.leavesDirectory fp) --
+     . readerError
+     $ "the path of an object must stay inside the current directory, not "
+     <> show fp
+   pure gPath
+ 
+@@ -956,11 +955,11 @@ figureImageCopies outDir archive =
+         image <- LW.figureImages objPath obj
+       ]
+   where
+     copyOf :: (GPath, (FilePath, FilePath)) -> IO (Maybe (OsPath, OsPath))
+     copyOf (objPath, (source, sitePath))
+-      | isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."] = do
++      | LP.leavesDirectory sitePath = do
+           T.hPutStrLn stderr --
+             . T.pack
+             $ "warning: "
+             <> decodeGPath objPath
+             <> ": the image "
+diff --git a/src/Lilac/Parse.hs b/src/Lilac/Parse.hs
+index 2590483a..5c337eff 100644
+--- a/src/Lilac/Parse.hs
++++ b/src/Lilac/Parse.hs
+@@ -7,10 +7,11 @@ module Lilac.Parse
+     defaultOrgParserConf,
+     genSectionNumber,
+     genHeadingOidStack,
+     isLineLabel,
+     isNumericText,
++    leavesDirectory,
+     maskToStyles,
+     normaliseTanglePath,
+     normalizeInput,
+     orgDocParser,
+     parseOrgDoc,
+@@ -2198,11 +2199,11 @@ blockMetaEntryParser = do
+         | key == "tangle" = T.pack . normaliseTanglePath $ T.unpack rawValue --
+         | otherwise = rawValue
+   when (key == "tangle" && (elem value ["", "."] || namesDirectory (T.unpack rawValue))) $ do
+     MP.setOffset o --
+     fail $ "tangle path " <> show rawValue <> " does not name a file"
+-  when (key == "tangle" && leavesOutDir (T.unpack value)) $ do
++  when (key == "tangle" && leavesDirectory (T.unpack value)) $ do
+     MP.setOffset o --
+     fail
+       $ "tangle path "
+       <> show rawValue
+       <> " must stay inside the directory that it is tangled into, so it cannot be absolute or go up with \"..\""
+@@ -2215,11 +2216,10 @@ blockMetaEntryParser = do
+         <> show (":" <> key)
+         <> "; the known headers are "
+         <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
+     isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] --
+     isSpaceOrTab c = c == ' ' || c == '\t'
+-    leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
+     namesDirectory path =
+       hasTrailingPathSeparator path || elem (takeFileName path) [".", ".."]
+ 
+ blockHeaderKeys :: [(Text, [Text])]
+ blockHeaderKeys =
+@@ -2315,10 +2315,13 @@ normaliseTanglePath =
+   where
+     collapse (dir : dirs) ".."
+       | dir /= "..", not (isAbsolute dir) = dirs --
+     collapse dirs part = part : dirs
+ 
++leavesDirectory :: FilePath -> Bool
++leavesDirectory path = isAbsolute path || elem ".." (splitDirectories path)
++
+ orgmodeTanglePathError :: Text -> Maybe String
+ orgmodeTanglePathError path
+   | path == "no" =
+       Just --
+         "\":tangle no\" would write the block to a file named \"no\", but Orgmode reads it as \"don't tangle this block\"; to not tangle a block, leave out its \":tangle\" header, and for a file named \"no\", write \":tangle ./no\""
+
+base-commit: ff83dc386011d0fd51f215e70c70d3cd26936ac5
+-- 
+2.56.1
+

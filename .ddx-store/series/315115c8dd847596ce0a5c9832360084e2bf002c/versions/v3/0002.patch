@@ -1,0 +1,356 @@
+From 482c40260af3fe90c4181fa23265d4fac88fb881 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Thu, 24 Dec 2026 15:08:16 +0000
+Subject: [PATCH] tangle, weave: refuse an archive that leads outside of
+ --out-dir
+
+An archive is a JSON file, so anybody can edit one by hand. If we change
+the tangle path "hello.txt" in one to "../hello.txt", then
+
+    lilac tangle edited.larc --out-dir out
+
+writes next to "out" instead of into it. "lilac weave" does the same if
+we change the path of an object. This means that an archive from someone
+else could replace any file that you are allowed to write.
+
+We already refuse such paths when we compile a document and when we make
+an archive. Check them again when we read the archive, and fail with
+
+    Found paths in "edited.larc" that lead outside of --out-dir:
+      ../hello.txt (tangle path in foo.lobj)
+
+before we write anything. "lilac lint" reads its archive in the same way,
+so it refuses these archives too. It doesn't write any files itself.
+
+The invariants had this rule marked as broken. Take the mark off.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ parse.org             |  4 +-
+ cli.org               | 91 ++++++++++++++++++++++++++++++++++++++-----
+ living/invariants.org |  9 +++--
+ bin/Main.hs           | 47 +++++++++++++++++-----
+ test/Lilac/CliSpec.hs | 23 +++++++++++
+ 5 files changed, 151 insertions(+), 23 deletions(-)
+
+diff --git a/parse.org b/parse.org
+index 2636e2ab..fdc226fb 100644
+--- a/parse.org
++++ b/parse.org
+@@ -13067,11 +13067,13 @@ leavesDirectory :: FilePath -> Bool
+ leavesDirectory path = isAbsolute path || elem ".." (splitDirectories path)
+ #+end_src
+ 
+ [[f:leavesDirectory]] has a name of its own because the paths of objects and of
+ images decide where Lilac writes too, so [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]] and
+-[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]] need the same check. It only looks at the text of the path.
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]] need the same check. So does
++[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]], for the paths in an archive that someone could have
++edited by hand. The check only looks at the text of the path.
+ So it also says yes for ~a/../b~, which doesn't leave the directory, unless the
+ path was normalized first.
+ 
+ #+name: ti:0007-blocks-tangle-path-parent
+ #+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-parent
+diff --git a/cli.org b/cli.org
+index 18c5358f..a7578d86 100644
+--- a/cli.org
++++ b/cli.org
+@@ -119,10 +119,11 @@ import Lilac.Types
+       ),
+     decodeGPath,
+     defaultOrgParserState,
+     encodeGPath,
+     gciToObjPath,
++    getTangledBlocks,
+   )
+ import Lilac.Util qualified as LU
+ import Lilac.Version (lilacVersion)
+ import Lilac.Weave qualified as LW
+ import Lilac.Weave.Css qualified as LWC
+@@ -289,10 +290,11 @@ import WaiAppStatic.Types
+ <<f:dieForSharedPaths>>
+ <<f:lilacArchive>>
+ <<f:decodeFile>>
+ <<f:decodeFileOrDie>>
+ <<f:decodeArchiveOrDie>>
++<<f:dieForPathsOutside>>
+ <<f:decodeObject>>
+ <<f:whenDecodesAs>>
+ <<f:orWhenNotJson>>
+ <<f:lilacTangle>>
+ <<f:dieUnlessDirectory>>
+@@ -1241,21 +1243,69 @@ say that instead. [[f:decodeArchiveOrDie]] and [[f:decodeObject]] do this
+ for each kind, with [[f:whenDecodesAs]].
+ 
+ #+name: f:decodeArchiveOrDie
+ #+begin_src haskell
+ decodeArchiveOrDie :: OsPath -> IO Archive
+-decodeArchiveOrDie =
+-  decodeFileOrDie
+-    . orWhenNotJson
+-      ( "not an archive, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
+-          <> " and make an archive out of its object with \"lilac archive\""
+-      )
+-    . whenDecodesAs (Proxy @Object)
+-    $ "an object (from \"lilac compile\"), not an archive;"
+-    <> " make an archive out of objects with \"lilac archive\""
++decodeArchiveOrDie path = do
++  archive <- decodeFileOrDie explainWrongKind path
++  dieForPathsOutside path archive -- (ref:f:decodeArchiveOrDie-paths)
++  pure archive
++  where
++    explainWrongKind :: Text -> Maybe String
++    explainWrongKind =
++      orWhenNotJson
++        ( "not an archive, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
++            <> " and make an archive out of its object with \"lilac archive\""
++        )
++        . whenDecodesAs (Proxy @Object)
++        $ "an object (from \"lilac compile\"), not an archive;"
++        <> " make an archive out of objects with \"lilac archive\""
+ #+end_src
+ 
++An archive also says where we write. [[f:lilacTangle]] writes to the tangle paths
++in it, and [[f:lilacWeave]] puts each page at the path of its object. ~lilac compile~
++and ~lilac archive~ only let paths through that stay inside ~--out-dir~. But an
++archive is a plain JSON file, so whoever gives us one could have edited it by
++hand. If we trusted its paths, then tangling or weaving an archive from someone
++else could replace any file that you are allowed to write. So
++[[f:decodeArchiveOrDie]] checks the paths again [[(f:decodeArchiveOrDie-paths)]], with
++[[f:dieForPathsOutside]]. Every subcommand that takes an archive decodes it here,
++before it writes anything, so none of them can forget the check.
++
++#+name: f:dieForPathsOutside
++#+begin_src haskell
++dieForPathsOutside :: OsPath -> Archive -> IO ()
++dieForPathsOutside path archive =
++  unless (null outside) $ do
++    fp <- P.decodeUtf path
++    die
++      . intercalate "\n"
++      $ ("Found paths in " <> show fp <> " that lead outside of --out-dir:")
++      : outside
++  where
++    outside :: [String]
++    outside =
++      [ "  " <> objFp <> " (object)"
++      | (objFp, _) <- objects,
++        LP.leavesDirectory objFp
++      ]
++        <> [ "  " <> tangleFp <> " (tangle path in " <> objFp <> ")"
++           | (objFp, obj) <- objects,
++             tangleFp <- map (T.unpack . fst) $ getTangledBlocks obj.orgDoc.cells, -- (ref:f:dieForPathsOutside-tangled)
++             LP.leavesDirectory tangleFp
++           ]
++    objects :: [(FilePath, Object)]
++    objects = map (first decodeGPath) $ M.toList archive.objects
++#+end_src
++
++We get the tangle paths from
++[[id:797b6f06-64e0-4bf7-946f-055994ff160f::f:getTangledBlocks][f:getTangledBlocks]] [[(f:dieForPathsOutside-tangled)]], which is also where
++[[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:getRootBlocks][f:getRootBlocks]] gets the blocks that we tangle. This way, we can't tangle a block
++whose path we didn't check. The images of figures don't need a check here,
++because [[f:figureImageCopies]] looks at where each of them would go. See the test
++[[(t:cli-tangle-paths-outside)]].
++
+ #+name: f:decodeObject
+ #+begin_src haskell
+ decodeObject :: OsPath -> IO (Either String Object)
+ decodeObject =
+   decodeFile
+@@ -3862,10 +3912,11 @@ import System.Directory
+     createDirectoryIfMissing,
+     createDirectoryLink,
+     createFileLink,
+     doesDirectoryExist,
+     doesFileExist,
++    doesPathExist,
+     executable,
+     findExecutable,
+     getModificationTime,
+     getPermissions,
+     listDirectory,
+@@ -4373,10 +4424,32 @@ describe "lilac tangle" $ do
+   it "writes into the current directory without --out-dir" $ \dir -> do
+     writeFooOrg dir helloBlock
+     buildFoo dir
+     runInOk dir "lilac" ["tangle", "project.larc"]
+     readFileBS (dir </> "hello.txt") `shouldReturn` "hello\n"
++  it "refuses an archive with a path outside of --out-dir, as weave does" $ \dir -> do
++    writeFooOrg dir helloBlock
++    buildFoo dir
++    archive <- decodeUtf8 <$> readFileBS (dir </> "project.larc")
++    let absolute = T.pack dir <> "/abs/"
++    for_
++      [ ("hello.txt", "../hello.txt", " (tangle path in foo.lobj)"), -- (ref:t:cli-tangle-paths-outside)
++        ("hello.txt", absolute <> "hello.txt", " (tangle path in foo.lobj)"),
++        ("foo.lobj", "../foo.lobj", " (object)"),
++        ("foo.lobj", "sub/../../foo.lobj", " (object)"),
++        ("foo.lobj", absolute <> "foo.lobj", " (object)")
++      ]
++      $ \(old, new, kind) -> do
++        writeFileText (dir </> "edited.larc")
++          $ T.replace ("\"" <> old <> "\"") ("\"" <> new <> "\"") archive
++        for_ [["tangle"], ["weave", "--write-css"]] $ \args -> do
++          (exitCode, output) <- runIn dir "lilac" $ args <> ["edited.larc", "--out-dir", "out"]
++          exitCode `shouldBe` ExitFailure 1
++          toString output
++            `shouldContain` ("Found paths in \"edited.larc\" that lead outside of --out-dir:\n  " <> toString (new <> kind))
++          for_ ["out", "abs", "hello.txt", "foo.html"] $ \path ->
++            doesPathExist (dir </> path) `shouldReturn` False
+   it "takes only one archive, as weave and lint do" $ \dir -> do
+     writeFooOrg dir helloBlock
+     buildFoo dir
+     for_ ["tangle", "weave", "lint"] $ \subcommand -> do
+       (exitCode, output) <- runIn dir "lilac" [subcommand, "project.larc", "project.larc"]
+diff --git a/living/invariants.org b/living/invariants.org
+index 833b51d6..80aaeaa1 100644
+--- a/living/invariants.org
++++ b/living/invariants.org
+@@ -113,14 +113,15 @@ file that you are allowed to write.
+ 
+   - The image of a figure isn't copied into the site if it is outside of the
+     current directory ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]]). We only print a
+     warning, and the page still links to it. This rule is /unchecked/.
+ 
+-  - An archive can't name a path outside of ~--out-dir~ either. This rule is
+-    /broken/. The checks above run before the archive is written, and
+-    ~lilac tangle~ and ~lilac weave~ don't repeat them. So an archive that someone
+-    edited by hand can still write anywhere.
++  - An archive can't name a path outside of ~--out-dir~ either. The first two
++    checks above run before the archive is written, so someone could still edit
++    it by hand. That's why we check its paths again when we read it
++    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]]). The test "refuses an archive with a path
++    outside of --out-dir, as weave does" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this.
+ 
+ The promise is about the paths that Lilac reads. If you put a symbolic link into
+ ~--out-dir~ yourself, Lilac follows it
+ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:prepareWrite-link)][(f:prepareWrite-link)]]).
+ 
+diff --git a/bin/Main.hs b/bin/Main.hs
+index d77c9f83..14ead598 100644
+--- a/bin/Main.hs
++++ b/bin/Main.hs
+@@ -99,10 +99,11 @@ import Lilac.Types
+       ),
+     decodeGPath,
+     defaultOrgParserState,
+     encodeGPath,
+     gciToObjPath,
++    getTangledBlocks,
+   )
+ import Lilac.Util qualified as LU
+ import Lilac.Version (lilacVersion)
+ import Lilac.Weave qualified as LW
+ import Lilac.Weave.Css qualified as LWC
+@@ -746,19 +747,47 @@ decodeFile explainWrongKind path = do
+ decodeFileOrDie :: (FromJSON a) => (Text -> Maybe String) -> OsPath -> IO a
+ decodeFileOrDie explainWrongKind path =
+   either die pure =<< decodeFile explainWrongKind path
+ 
+ decodeArchiveOrDie :: OsPath -> IO Archive
+-decodeArchiveOrDie =
+-  decodeFileOrDie
+-    . orWhenNotJson
+-      ( "not an archive, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
+-          <> " and make an archive out of its object with \"lilac archive\""
+-      )
+-    . whenDecodesAs (Proxy @Object)
+-    $ "an object (from \"lilac compile\"), not an archive;"
+-    <> " make an archive out of objects with \"lilac archive\""
++decodeArchiveOrDie path = do
++  archive <- decodeFileOrDie explainWrongKind path
++  dieForPathsOutside path archive --
++  pure archive
++  where
++    explainWrongKind :: Text -> Maybe String
++    explainWrongKind =
++      orWhenNotJson
++        ( "not an archive, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
++            <> " and make an archive out of its object with \"lilac archive\""
++        )
++        . whenDecodesAs (Proxy @Object)
++        $ "an object (from \"lilac compile\"), not an archive;"
++        <> " make an archive out of objects with \"lilac archive\""
++
++dieForPathsOutside :: OsPath -> Archive -> IO ()
++dieForPathsOutside path archive =
++  unless (null outside) $ do
++    fp <- P.decodeUtf path
++    die
++      . intercalate "\n"
++      $ ("Found paths in " <> show fp <> " that lead outside of --out-dir:")
++      : outside
++  where
++    outside :: [String]
++    outside =
++      [ "  " <> objFp <> " (object)"
++      | (objFp, _) <- objects,
++        LP.leavesDirectory objFp
++      ]
++        <> [ "  " <> tangleFp <> " (tangle path in " <> objFp <> ")"
++           | (objFp, obj) <- objects,
++             tangleFp <- map (T.unpack . fst) $ getTangledBlocks obj.orgDoc.cells, --
++             LP.leavesDirectory tangleFp
++           ]
++    objects :: [(FilePath, Object)]
++    objects = map (first decodeGPath) $ M.toList archive.objects
+ 
+ decodeObject :: OsPath -> IO (Either String Object)
+ decodeObject =
+   decodeFile
+     . orWhenNotJson
+diff --git a/test/Lilac/CliSpec.hs b/test/Lilac/CliSpec.hs
+index f4b5cde7..453f438d 100644
+--- a/test/Lilac/CliSpec.hs
++++ b/test/Lilac/CliSpec.hs
+@@ -46,10 +46,11 @@ import System.Directory
+     createDirectoryIfMissing,
+     createDirectoryLink,
+     createFileLink,
+     doesDirectoryExist,
+     doesFileExist,
++    doesPathExist,
+     executable,
+     findExecutable,
+     getModificationTime,
+     getPermissions,
+     listDirectory,
+@@ -348,10 +349,32 @@ spec = around withProject $ do
+     it "writes into the current directory without --out-dir" $ \dir -> do
+       writeFooOrg dir helloBlock
+       buildFoo dir
+       runInOk dir "lilac" ["tangle", "project.larc"]
+       readFileBS (dir </> "hello.txt") `shouldReturn` "hello\n"
++    it "refuses an archive with a path outside of --out-dir, as weave does" $ \dir -> do
++      writeFooOrg dir helloBlock
++      buildFoo dir
++      archive <- decodeUtf8 <$> readFileBS (dir </> "project.larc")
++      let absolute = T.pack dir <> "/abs/"
++      for_
++        [ ("hello.txt", "../hello.txt", " (tangle path in foo.lobj)"), --
++          ("hello.txt", absolute <> "hello.txt", " (tangle path in foo.lobj)"),
++          ("foo.lobj", "../foo.lobj", " (object)"),
++          ("foo.lobj", "sub/../../foo.lobj", " (object)"),
++          ("foo.lobj", absolute <> "foo.lobj", " (object)")
++        ]
++        $ \(old, new, kind) -> do
++          writeFileText (dir </> "edited.larc")
++            $ T.replace ("\"" <> old <> "\"") ("\"" <> new <> "\"") archive
++          for_ [["tangle"], ["weave", "--write-css"]] $ \args -> do
++            (exitCode, output) <- runIn dir "lilac" $ args <> ["edited.larc", "--out-dir", "out"]
++            exitCode `shouldBe` ExitFailure 1
++            toString output
++              `shouldContain` ("Found paths in \"edited.larc\" that lead outside of --out-dir:\n  " <> toString (new <> kind))
++            for_ ["out", "abs", "hello.txt", "foo.html"] $ \path ->
++              doesPathExist (dir </> path) `shouldReturn` False
+     it "takes only one archive, as weave and lint do" $ \dir -> do
+       writeFooOrg dir helloBlock
+       buildFoo dir
+       for_ ["tangle", "weave", "lint"] $ \subcommand -> do
+         (exitCode, output) <- runIn dir "lilac" [subcommand, "project.larc", "project.larc"]
+-- 
+2.56.1
+

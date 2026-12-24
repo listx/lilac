@@ -1,0 +1,234 @@
+From 5f0ab628321cdfe4ec6acc17d0e0d00f80efcb31 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Thu, 24 Dec 2026 21:42:05 +0000
+Subject: [PATCH] parse: fail for "#+attr_html:"
+
+Lilac doesn't use the attributes of an "#+attr_html:" line, so it left
+them out of the page. For most of them, such as a width, that only
+changes how the page looks. But the text of an ":alt" attribute was
+missing too, and nothing said why.
+
+Fail for the whole line, whatever its attributes are. The error says
+what to write for a figure instead.
+
+This means that a document with such a line doesn't compile until
+somebody takes the line out, even if it only holds a width.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ user-manual.org         |  4 ++++
+ parse.org               | 34 +++++++++++++++++++++++++++++++---
+ src/Lilac/Parse.hs      |  5 ++++-
+ test/Lilac/ParseSpec.hs | 10 +++++++++-
+ 4 files changed, 48 insertions(+), 5 deletions(-)
+
+diff --git a/user-manual.org b/user-manual.org
+index 180c487a..3aa37bee 100644
+--- a/user-manual.org
++++ b/user-manual.org
+@@ -521,10 +521,14 @@ The features below are not supported (and are not planned to be supported).
+ 
+   - ~#+html:~ lines, whose text Orgmode puts onto the page as it is, and the same
+     kind of line for its other export formats, such as ~#+latex:~ or ~#+ascii:~.
+     These fail to compile, so that their text is not left out without a word.
+ 
++  - ~#+attr_html:~ lines, which give HTML attributes to the cell below them. These
++    fail to compile. For a figure, use ~#+width:~ and ~#+height:~ for its size. Its
++    ~#+caption:~ is also its ~alt~ text.
++
+   - [[https://orgmode.org/manual/Evaluating-Code-Blocks.html][Running blocks]], as with a ~#+call:~ line, and the ~#+results:~ of blocks. These
+     fail to compile. Lilac only tangles and weaves blocks.
+ 
+   - ~#+toc:~ lines, which fail to compile. Lilac puts the table of contents of
+     each page in its sidebar.
+diff --git a/parse.org b/parse.org
+index 3f8235c2..390152b7 100644
+--- a/parse.org
++++ b/parse.org
+@@ -1856,10 +1856,11 @@ failIfUnsupportedKeyword offset key =
+           ("man", exportReason),
+           ("markdown", exportReason),
+           ("md", exportReason),
+           ("odt", exportReason),
+           ("texinfo", exportReason),
++          ("attr_html", attrHtmlReason), -- (ref:f:failIfUnsupportedKeyword-attr-html)
+           ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), -- (ref:f:failIfUnsupportedKeyword-dynamic-block)
+           ("call", "Lilac doesn't run blocks"), -- (ref:f:failIfUnsupportedKeyword-babel)
+           ("results", resultsReason),
+           ("result", resultsReason),
+           ("toc", "Lilac puts the table of contents of a page in its sidebar"),
+@@ -1869,19 +1870,21 @@ failIfUnsupportedKeyword offset key =
+           ("resname", spellingOf "name"),
+           ("source", spellingOf "name"),
+           ("srcname", spellingOf "name"),
+           ("tblname", spellingOf "name")
+         ]
+-    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason :: String
++    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason, attrHtmlReason :: String
+     fileReason = "Lilac only reads the content of the document itself"
+     tagsReason = "Lilac weaves every heading, whatever its tags"
+     resultsReason =
+       "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
+     htmlHeadReason =
+       "Lilac doesn't put it into the <head> of the page; use the \"injection\" of the \"htmlHead\" table of Lilac.toml instead, which goes into every page"
+     exportReason =
+       "Lilac has no use for text that is written for one export format, such as raw HTML; leave out the line, or write its text in Org instead"
++    attrHtmlReason =
++      "Lilac doesn't put HTML attributes onto the page; for a figure, use \"#+width:\" and \"#+height:\" for its size, and \"#+caption:\" for its alt text"
+     spellingOf :: String -> String
+     spellingOf newKey =
+       "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
+ #+end_src
+ 
+@@ -1954,10 +1957,34 @@ it "0002-meta-export-formats" $ do
+     doc [line, "", "text"] `shouldSatisfy` failsFor key
+     doc ["text", "", line, "| a |"] `shouldSatisfy` failsFor key
+     doc ["text", "", line, "", "more"] `shouldSatisfy` failsFor key
+ #+end_src
+ 
++An ~#+attr_html:~ line [[(f:failIfUnsupportedKeyword-attr-html)]] gives HTML
++attributes to the cell below it. Most of these only change how the cell looks,
++such as ~:width 300~. But an attribute can also hold text for the reader, as in
++~:alt A map of the city~. Without a check, that text would be missing from the
++page, without a word. We don't look for the attributes that hold text, because
++Lilac doesn't use any of the others either. A figure has its own keywords for
++its size, and its caption becomes the ~alt~ text of the image (see
++[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveFigure][f:weaveFigure]]), so the error names those.
++
++We still accept the same kind of line for the other export formats, such as
++~#+attr_latex:~. It only has settings for a file that Lilac never makes. See
++[[t:0002-meta-attr-html]].
++
++#+name: t:0002-meta-attr-html
++#+begin_src haskell
++it "0002-meta-attr-html" $ do
++  let doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
++  forM_ ["#+attr_html: :alt A map of the city", "#+ATTR_HTML: :width 300"] $ \line ->
++    forM_ [[line, "", "text"], ["text", "", line, "| a |"], ["text", "", "#+type: figure", line, "[[file:x.svg]]"]] $ \ls ->
++      doc ls
++        `shouldSatisfy` either (T.isInfixOf "#+attr_html is not supported, because Lilac doesn't put HTML attributes onto the page") (const False)
++  doc ["text", "", "#+attr_latex: :align c", "| a |"] `shouldSatisfy` isRight
++#+end_src
++
+ Orgmode also reads a few old spellings of keywords
+ [[(f:failIfUnsupportedKeyword-spellings)]]: ~#+headers:~ is ~#+header:~, and
+ ~#+tblname:~, ~#+srcname:~, and the others are ~#+name:~. Without a check, Lilac
+ would take them as keywords that it has no use for. So we would not tangle a
+ block with ~#+headers: :tangle x.txt~, without a word. See [[t:0002-meta-babel-and-spellings]].
+@@ -12428,11 +12455,11 @@ kinds of cell: ~#+caption:~ to a table or a figure, and ~#+type:~, ~#+width:~, a
+ block, these would do nothing, without a word, and [[f:blockStartParser]] would
+ even drop them from the metadata. So once a parser knows which kind of cell it has, it
+ reads the keywords with [[f:cellMetaParser]], which fails for those that the cell
+ doesn't use, as Lilac does for block headers that it doesn't understand (see
+ [[id:6d2cc73c-c051-4013-b0fb-91b070f297ad][Block headers]] in the User Manual). We still take any other keyword, such as
+-Orgmode's ~#+attr_html:~, as for the metadata of the document (see
++Orgmode's ~#+attr_latex:~, as for the metadata of the document (see
+ [[f:docMetaEntryParser]]).
+ 
+ The error points at the first line after the keywords
+ [[(f:cellMetaParser-fail)]], and not at the keyword itself, where it would be
+ lost. The parsers that [[f:cellParser]] tried before this one, such as
+@@ -12513,11 +12540,11 @@ it "0007-keywords-unused-by-cell" $ do
+     `shouldSatisfy` failsWith "above this equation does nothing, because only a table or a figure uses it"
+   parse ["#+width: 50%", "\\[", "x", "\\]"]
+     `shouldSatisfy` failsWith "the \"#+width:\" line above this equation does nothing, because only a figure uses it"
+   parse ["#+type: figure", "| a |"]
+     `shouldSatisfy` failsWith "the \"#+type:\" line above this table does nothing, because only a figure uses it"
+-  parse ["#+caption: A table.", "#+attr_html: :class x", "| a |"]
++  parse ["#+caption: A table.", "#+attr_latex: :align c", "| a |"]
+     `shouldSatisfy` isRight
+ #+end_src
+ 
+ #+name: f:failIfRepeatedKey
+ #+begin_src haskell
+@@ -21171,10 +21198,11 @@ Below are all of the individual test cases.
+ <<t:0002-meta-include>>
+ <<t:0002-doc-metadata-exclude-tags>>
+ <<t:0002-meta-babel-and-spellings>>
+ <<t:0002-doc-metadata-link>>
+ <<t:0002-meta-export-formats>>
++<<t:0002-meta-attr-html>>
+ <<t:0004-headings>>
+ <<t:0004-headings-20>>
+ <<t:0004-headings-extension-before-title>>
+ <<t:0004-headings-extension-spelling>>
+ <<t:0004-headings-unlimited>>
+diff --git a/src/Lilac/Parse.hs b/src/Lilac/Parse.hs
+index 2b504877..848f73dc 100644
+--- a/src/Lilac/Parse.hs
++++ b/src/Lilac/Parse.hs
+@@ -622,10 +622,11 @@ failIfUnsupportedKeyword offset key =
+           ("man", exportReason),
+           ("markdown", exportReason),
+           ("md", exportReason),
+           ("odt", exportReason),
+           ("texinfo", exportReason),
++          ("attr_html", attrHtmlReason), --
+           ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), --
+           ("call", "Lilac doesn't run blocks"), --
+           ("results", resultsReason),
+           ("result", resultsReason),
+           ("toc", "Lilac puts the table of contents of a page in its sidebar"),
+@@ -635,19 +636,21 @@ failIfUnsupportedKeyword offset key =
+           ("resname", spellingOf "name"),
+           ("source", spellingOf "name"),
+           ("srcname", spellingOf "name"),
+           ("tblname", spellingOf "name")
+         ]
+-    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason :: String
++    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason, attrHtmlReason :: String
+     fileReason = "Lilac only reads the content of the document itself"
+     tagsReason = "Lilac weaves every heading, whatever its tags"
+     resultsReason =
+       "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
+     htmlHeadReason =
+       "Lilac doesn't put it into the <head> of the page; use the \"injection\" of the \"htmlHead\" table of Lilac.toml instead, which goes into every page"
+     exportReason =
+       "Lilac has no use for text that is written for one export format, such as raw HTML; leave out the line, or write its text in Org instead"
++    attrHtmlReason =
++      "Lilac doesn't put HTML attributes onto the page; for a figure, use \"#+width:\" and \"#+height:\" for its size, and \"#+caption:\" for its alt text"
+     spellingOf :: String -> String
+     spellingOf newKey =
+       "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
+ 
+ failIfHeaderArgs :: Int -> Text -> OrgParser ()
+diff --git a/test/Lilac/ParseSpec.hs b/test/Lilac/ParseSpec.hs
+index d0d42311..1ee5d31d 100644
+--- a/test/Lilac/ParseSpec.hs
++++ b/test/Lilac/ParseSpec.hs
+@@ -463,10 +463,18 @@ spec = do
+       let line = "#+" <> T.toUpper key <> ": <b>x</b>"
+       doc [line, "", "text"] `shouldSatisfy` failsFor key
+       doc ["text", "", line, "| a |"] `shouldSatisfy` failsFor key
+       doc ["text", "", line, "", "more"] `shouldSatisfy` failsFor key
+ 
++  it "0002-meta-attr-html" $ do
++    let doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
++    forM_ ["#+attr_html: :alt A map of the city", "#+ATTR_HTML: :width 300"] $ \line ->
++      forM_ [[line, "", "text"], ["text", "", line, "| a |"], ["text", "", "#+type: figure", line, "[[file:x.svg]]"]] $ \ls ->
++        doc ls
++          `shouldSatisfy` either (T.isInfixOf "#+attr_html is not supported, because Lilac doesn't put HTML attributes onto the page") (const False)
++    doc ["text", "", "#+attr_latex: :align c", "| a |"] `shouldSatisfy` isRight
++
+   shouldFailWithMessage
+     "0004-headings"
+     "found 4 asterisks for this heading, but lilac_maxHeadingLevel = 3"
+     19
+ 
+@@ -2612,11 +2620,11 @@ spec = do
+       `shouldSatisfy` failsWith "above this equation does nothing, because only a table or a figure uses it"
+     parse ["#+width: 50%", "\\[", "x", "\\]"]
+       `shouldSatisfy` failsWith "the \"#+width:\" line above this equation does nothing, because only a figure uses it"
+     parse ["#+type: figure", "| a |"]
+       `shouldSatisfy` failsWith "the \"#+type:\" line above this table does nothing, because only a figure uses it"
+-    parse ["#+caption: A table.", "#+attr_html: :class x", "| a |"]
++    parse ["#+caption: A table.", "#+attr_latex: :align c", "| a |"]
+       `shouldSatisfy` isRight
+ 
+   shouldFailWithMessage
+     "0007-blocks-duplicate-tangle-paths"
+     "tangle path \"some/path.sh\" is not unique"
+-- 
+2.56.1
+

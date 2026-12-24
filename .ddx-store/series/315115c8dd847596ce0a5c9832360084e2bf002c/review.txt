@@ -1,0 +1,868 @@
+series 315115c8dd847596ce0a5c9832360084e2bf002c
+author noreply@anthropic.com
+
+v1 on ff83dc3
+  cover letter:
+    lilac: keep the two promises that the code broke
+    
+    Series 2abaa66 added two invariants, and marked one rule under each as
+    broken, because the code didn't keep it. This series fixes both rules,
+    with a test for each, and takes the marks off.
+    
+    [patch 2] makes "lilac tangle" and "lilac weave" refuse an archive that
+    would make them write outside of --out-dir. [patch 1] is the refactor
+    that it needs. [patch 3] makes Lilac fail for keywords such as "#+html:"
+    instead of leaving their text out of the page.
+    
+    Look hardest at [patch 3], because it can break documents that compile
+    today. A document with an "#+html:" or "#+latex:" line at the top, or
+    right above a cell, fails to compile until somebody takes the line out.
+    
+    The series is based on next and not on main, because main doesn't have
+    the two invariants yet.
+    
+    One rule under the invariants still has no test: that we don't copy the
+    image of a figure from outside of the project. It keeps its TODO.
+    
+    Living docs:
+      invariants: takes the "broken" marks off two rules, and says what
+        checks them ([patch 2], [patch 3]). The promises don't change.
+      invariants: "A failed subcommand leaves the files on disk as they
+        were" still holds, because we check the paths of an archive when we
+        read it, before we write anything ([patch 2])
+      architecture: its steps for tangling and weaving could say that we
+        check the paths of an archive when we read it ([patch 2])
+    
+    Release notes:
+      Refuse to tangle, weave, or lint an archive with a path that leads
+        outside of --out-dir ([patch 2])
+      Fail for "#+html:", "#+latex:", and the keywords of Orgmode's other
+        export formats, instead of dropping their text ([patch 3])
+    
+      [patch 1] cli, parse: share the check for paths that go up
+      [patch 2] tangle, weave: refuse an archive that leads outside of --out-dir
+      [patch 3] parse: fail for keywords with text for one export format
+      [patch 4] plan: mark the two broken rules as done
+  1 155b4f6
+  2 3d22b85
+  3 23c8f45
+  4 1f183c3
+
+v2 on ff83dc3
+  cover letter:
+    lilac: keep the two promises that the code broke
+    
+    New in v2 is [patch 4], which makes Lilac fail for "#+attr_html:" lines
+    too. The maintainer agreed to it after v1. The other commits are the
+    same as before.
+    
+    Series 2abaa66 added two invariants, and marked one rule under each as
+    broken, because the code didn't keep it. This series fixes both rules,
+    with a test for each, and takes the marks off.
+    
+    [patch 2] makes "lilac tangle" and "lilac weave" refuse an archive that
+    would make them write outside of --out-dir. [patch 1] is the refactor
+    that it needs. [patch 3] makes Lilac fail for keywords such as "#+html:"
+    instead of leaving their text out of the page, and [patch 4] does the
+    same for "#+attr_html:", because its ":alt" can hold text.
+    
+    Look hardest at [patch 3] and [patch 4], because they can break
+    documents that compile today. A document with an "#+html:", "#+latex:",
+    or "#+attr_html:" line at the top, or right above a cell, fails to
+    compile until somebody takes the line out.
+    
+    The series is based on next and not on main, because main doesn't have
+    the two invariants yet.
+    
+    One rule under the invariants still has no test: that we don't copy the
+    image of a figure from outside of the project. It keeps its TODO.
+    
+    Living docs:
+      invariants: takes the "broken" marks off two rules, and says what
+        checks them ([patch 2], [patch 3]). The promises don't change.
+      invariants: the rule about keywords with text for one export format
+        could also name "#+attr_html:", which t:0002-meta-attr-html checks
+        ([patch 4])
+      invariants: "A failed subcommand leaves the files on disk as they
+        were" still holds, because we check the paths of an archive when we
+        read it, before we write anything ([patch 2])
+      architecture: its steps for tangling and weaving could say that we
+        check the paths of an archive when we read it ([patch 2])
+    
+    Release notes:
+      Refuse to tangle, weave, or lint an archive with a path that leads
+        outside of --out-dir ([patch 2])
+      Fail for "#+html:", "#+latex:", and the keywords of Orgmode's other
+        export formats, instead of dropping their text ([patch 3])
+      Fail for "#+attr_html:" instead of dropping its attributes ([patch 4])
+    
+      [patch 1] cli, parse: share the check for paths that go up
+      [patch 2] tangle, weave: refuse an archive that leads outside of --out-dir
+      [patch 3] parse: fail for keywords with text for one export format
+      [patch 4] parse: fail for "#+attr_html:"
+      [patch 5] plan: mark the two broken rules as done
+  1 155b4f6
+  2 3d22b85
+  3 23c8f45
+  4 3dc4ccd
+  5 df0f6e6
+
+v3 on ff83dc3
+  cover letter:
+    lilac: keep the two promises that the code broke
+    
+    New in v2 is [patch 4], which makes Lilac fail for "#+attr_html:" lines
+    too. The maintainer agreed to it after v1. The other commits are the
+    same as before.
+    
+    Series 2abaa66 added two invariants, and marked one rule under each as
+    broken, because the code didn't keep it. This series fixes both rules,
+    with a test for each, and takes the marks off.
+    
+    [patch 2] makes "lilac tangle" and "lilac weave" refuse an archive that
+    would make them write outside of --out-dir. [patch 1] is the refactor
+    that it needs. [patch 3] makes Lilac fail for keywords such as "#+html:"
+    instead of leaving their text out of the page, and [patch 4] does the
+    same for "#+attr_html:", because its ":alt" can hold text.
+    
+    Look hardest at [patch 3] and [patch 4], because they can break
+    documents that compile today. A document with an "#+html:", "#+latex:",
+    or "#+attr_html:" line at the top, or right above a cell, fails to
+    compile until somebody takes the line out.
+    
+    The series is based on next and not on main, because main doesn't have
+    the two invariants yet.
+    
+    One rule under the invariants still has no test: that we don't copy the
+    image of a figure from outside of the project. It keeps its TODO.
+    
+    Living docs:
+      invariants: takes the "broken" marks off two rules, and says what
+        checks them ([patch 2], [patch 3]). The promises don't change.
+      invariants: the rule about keywords with text for one export format
+        could also name "#+attr_html:", which t:0002-meta-attr-html checks
+        ([patch 4])
+      invariants: "A failed subcommand leaves the files on disk as they
+        were" still holds, because we check the paths of an archive when we
+        read it, before we write anything ([patch 2])
+      architecture: its steps for tangling and weaving could say that we
+        check the paths of an archive when we read it ([patch 2])
+    
+    Release notes:
+      Refuse to tangle, weave, or lint an archive with a path that leads
+        outside of --out-dir ([patch 2])
+      Fail for "#+html:", "#+latex:", and the keywords of Orgmode's other
+        export formats, instead of dropping their text ([patch 3])
+      Fail for "#+attr_html:" instead of dropping its attributes ([patch 4])
+    
+      [patch 1] cli, parse: share the check for paths that go up
+      [patch 2] tangle, weave: refuse an archive that leads outside of --out-dir
+      [patch 3] parse: fail for keywords with text for one export format
+      [patch 4] parse: fail for "#+attr_html:"
+      [patch 5] plan: mark the two broken rules as done
+    
+    v3 adds the trailers given on v2.
+  1 7742559
+  2 482c402
+  3 2fc721e
+  4 5f0ab62
+  5 f4cd494
+
+v3 of 315115c, by noreply@anthropic.com
+
+cover letter
+    1  lilac: keep the two promises that the code broke
+    2  
+    3  New in v2 is [patch 4], which makes Lilac fail for "#+attr_html:" lines
+    4  too. The maintainer agreed to it after v1. The other commits are the
+    5  same as before.
+    6  
+    7  Series 2abaa66 added two invariants, and marked one rule under each as
+    8  broken, because the code didn't keep it. This series fixes both rules,
+    9  with a test for each, and takes the marks off.
+   10  
+   11  [patch 2] makes "lilac tangle" and "lilac weave" refuse an archive that
+   12  would make them write outside of --out-dir. [patch 1] is the refactor
+   13  that it needs. [patch 3] makes Lilac fail for keywords such as "#+html:"
+   14  instead of leaving their text out of the page, and [patch 4] does the
+   15  same for "#+attr_html:", because its ":alt" can hold text.
+   16  
+   17  Look hardest at [patch 3] and [patch 4], because they can break
+   18  documents that compile today. A document with an "#+html:", "#+latex:",
+   19  or "#+attr_html:" line at the top, or right above a cell, fails to
+   20  compile until somebody takes the line out.
+   21  
+   22  The series is based on next and not on main, because main doesn't have
+   23  the two invariants yet.
+   24  
+   25  One rule under the invariants still has no test: that we don't copy the
+   26  image of a figure from outside of the project. It keeps its TODO.
+   27  
+   28  Living docs:
+   29    invariants: takes the "broken" marks off two rules, and says what
+   30      checks them ([patch 2], [patch 3]). The promises don't change.
+   31    invariants: the rule about keywords with text for one export format
+   32      could also name "#+attr_html:", which t:0002-meta-attr-html checks
+   33      ([patch 4])
+   34    invariants: "A failed subcommand leaves the files on disk as they
+   35      were" still holds, because we check the paths of an archive when we
+   36      read it, before we write anything ([patch 2])
+   37    architecture: its steps for tangling and weaving could say that we
+   38      check the paths of an archive when we read it ([patch 2])
+   39  
+   40  Release notes:
+   41    Refuse to tangle, weave, or lint an archive with a path that leads
+   42      outside of --out-dir ([patch 2])
+   43    Fail for "#+html:", "#+latex:", and the keywords of Orgmode's other
+   44      export formats, instead of dropping their text ([patch 3])
+   45    Fail for "#+attr_html:" instead of dropping its attributes ([patch 4])
+   46  
+   47    [patch 1] cli, parse: share the check for paths that go up
+   48    [patch 2] tangle, weave: refuse an archive that leads outside of --out-dir
+   49    [patch 3] parse: fail for keywords with text for one export format
+   50    [patch 4] parse: fail for "#+attr_html:"
+   51    [patch 5] plan: mark the two broken rules as done
+   52  
+   53  v3 adds the trailers given on v2.
+
+commit 1 of 5: 7742559
+    1  cli, parse: share the check for paths that go up
+    2  
+    3  The parser refuses a tangle path that is absolute or goes up with "..",
+    4  because it would lead outside of --out-dir. "lilac archive" and "lilac
+    5  weave" have the same check for the paths of objects and images, but each
+    6  in a copy of its own.
+    7  
+    8  Move it into f:leavesDirectory, because the next commit needs it in one
+    9  more place. There should be no functional change. The check for images
+   10  only looked for ".." at the start of the path. That's the only place
+   11  where a path can have one after we normalize it, as we do there.
+   12  
+   13  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   14  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ cli.org @@
+  228   228      stderr,
+  229   229      stdin,
+  230   230      stdout,
+  231       -    take,
+  232   231      takeMVar,
+  233   232      toList,
+  234   233      toStrict,
+
+@@ cli.org @@
+  258   257  import System.Directory.OsPath qualified as D
+  259   258  import System.Environment (getExecutablePath, lookupEnv)
+  260   259  import System.Exit (ExitCode (ExitSuccess), die, exitFailure)
+  261       -import System.FilePath (isAbsolute, joinPath, normalise, splitDirectories)
+        260 +import System.FilePath (joinPath, normalise, splitDirectories)
+  262   261  import System.IO (hSetEncoding, mkTextEncoding, utf8)
+  263   262  import System.IO.Error (IOError, isAlreadyInUseError, isDoesNotExistError, isPermissionError)
+  264   263  import System.OsPath (OsPath)
+
+@@ cli.org @@
+ 1117  1116  path, the page would end up right next to the Org file. ~lilac weave~ would also
+ 1118  1117  link to it with a path on the filesystem.
+ 1119  1118  So [[f:readObjectPath]] only takes paths that stay inside the current directory
+ 1120       -[[(f:readObjectPath-check)]]. To archive the objects of a project from elsewhere,
+       1119 +[[(f:readObjectPath-check)]], with [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:leavesDirectory][f:leavesDirectory]]. To archive the objects of a project from elsewhere,
+ 1121  1120  run ~lilac archive~ in the directory of the project, for example with ~make -C~.
+ 1122  1121  
+ 1123  1122  #+name: f:readObjectPath
+
+@@ cli.org @@
+ 1126  1125  readObjectPath = do
+ 1127  1126    gPath <- readGPath
+ 1128  1127    let fp = decodeGPath gPath
+ 1129       -  when (isAbsolute fp || elem ".." (splitDirectories fp)) -- (ref:f:readObjectPath-check)
+       1128 +  when (LP.leavesDirectory fp) -- (ref:f:readObjectPath-check)
+ 1130  1129      . readerError
+ 1131  1130      $ "the path of an object must stay inside the current directory, not "
+ 1132  1131      <> show fp
+
+@@ cli.org @@
+ 2092  2091    where
+ 2093  2092      copyOf :: (GPath, (FilePath, FilePath)) -> IO (Maybe (OsPath, OsPath))
+ 2094  2093      copyOf (objPath, (source, sitePath))
+ 2095       -      | isAbsolute sitePath || take 1 (splitDirectories sitePath) == [".."] = do
+       2094 +      | LP.leavesDirectory sitePath = do
+ 2096  2095            T.hPutStrLn stderr -- (ref:f:figureImageCopies-outside)
+ 2097  2096              . T.pack
+ 2098  2097              $ "warning: "
+
+@@ parse.org @@
+  752   752      genHeadingOidStack,
+  753   753      isLineLabel,
+  754   754      isNumericText,
+        755 +    leavesDirectory,
+  755   756      maskToStyles,
+  756   757      normaliseTanglePath,
+  757   758      normalizeInput,
+
+@@ parse.org @@
+ 1187  1188  <<f:failIfBlockInsideListItem>>
+ 1188  1189  <<f:assertUniqueTanglePath>>
+ 1189  1190  <<f:normaliseTanglePath>>
+       1191 +<<f:leavesDirectory>>
+ 1190  1192  <<f:orgmodeTanglePathError>>
+ 1191  1193  <<f:blockParser>>
+ 1192  1194  <<f:firstParentOid>>
+
+@@ parse.org @@
+12795 12797    when (key == "tangle" && (elem value ["", "."] || namesDirectory (T.unpack rawValue))) $ do
+12796 12798      MP.setOffset o -- (ref:blockMetaEntryParser-no-file)
+12797 12799      fail $ "tangle path " <> show rawValue <> " does not name a file"
+12798       -  when (key == "tangle" && leavesOutDir (T.unpack value)) $ do
+      12800 +  when (key == "tangle" && leavesDirectory (T.unpack value)) $ do
+12799 12801      MP.setOffset o -- (ref:blockMetaEntryParser-leavesOutDir)
+12800 12802      fail
+12801 12803        $ "tangle path "
+
+@@ parse.org @@
+12812 12814          <> (T.unpack . T.intercalate ", " $ map ((":" <>) . fst) blockHeaderKeys)
+12813 12815      isKeywordLetter c = or $ map ($ c) [isAsciiLower, isAsciiUpper, (== '-')] -- (ref:blockMetaEntryParser-isKeywordLetter)
+12814 12816      isSpaceOrTab c = c == ' ' || c == '\t'
+12815       -    leavesOutDir path = isAbsolute path || elem ".." (splitDirectories path)
+12816 12817      namesDirectory path =
+12817 12818        hasTrailingPathSeparator path || elem (takeFileName path) [".", ".."]
+12818 12819  #+end_src
+
+@@ parse.org @@
+13049 13050  A tangle path must also stay inside the directory that ~lilac tangle~ writes to,
+13050 13051  which is its ~--out-dir~. So [[f:blockMetaEntryParser]] fails for a path that is
+13051 13052  absolute, or that still has a ~..~ in it after normalization
+13052       -[[(blockMetaEntryParser-leavesOutDir)]]. Such a ~..~ can only be at its start.
+      13053 +[[(blockMetaEntryParser-leavesOutDir)]], which [[f:leavesDirectory]] finds out. Such a
+      13054 +~..~ can only be at its start.
+13053 13055  ~lilac tangle~ joins the tangle path onto ~--out-dir~ as it is, so ~../x~ would be
+13054 13056  written next to that directory, and an absolute path could go anywhere at all.
+13055 13057  If we allowed this, tangling someone else's archive could write any file that
+
+@@ parse.org @@
+13059 13061  the repository instead. See
+13060 13062  [[ti:0007-blocks-tangle-path-parent]] and [[ti:0007-blocks-tangle-path-absolute]].
+13061 13063  
+      13064 +#+name: f:leavesDirectory
+      13065 +#+begin_src haskell
+      13066 +leavesDirectory :: FilePath -> Bool
+      13067 +leavesDirectory path = isAbsolute path || elem ".." (splitDirectories path)
+      13068 +#+end_src
+      13069 +
+      13070 +[[f:leavesDirectory]] has a name of its own because the paths of objects and of
+      13071 +images decide where Lilac writes too, so [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]] and
+      13072 +[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]] need the same check. It only looks at the text of the path.
+      13073 +So it also says yes for ~a/../b~, which doesn't leave the directory, unless the
+      13074 +path was normalized first.
+      13075 +
+13062 13076  #+name: ti:0007-blocks-tangle-path-parent
+13063 13077  #+header: :tangle test/Lilac/ParseSpec/0007-blocks-tangle-path-parent
+13064 13078  #+begin_src org
+
+@@ bin/Main.hs @@ 1 lines folded
+
+@@ bin/Main.hs @@ 2 lines folded
+
+@@ bin/Main.hs @@ 2 lines folded
+
+@@ bin/Main.hs @@ 2 lines folded
+
+@@ src/Lilac/Parse.hs @@ 1 lines folded
+
+@@ src/Lilac/Parse.hs @@ 2 lines folded
+
+@@ src/Lilac/Parse.hs @@ 1 lines folded
+
+@@ src/Lilac/Parse.hs @@ 3 lines folded
+
+commit 2 of 5: 482c402
+    1  tangle, weave: refuse an archive that leads outside of --out-dir
+    2  
+    3  An archive is a JSON file, so anybody can edit one by hand. If we change
+    4  the tangle path "hello.txt" in one to "../hello.txt", then
+    5  
+    6      lilac tangle edited.larc --out-dir out
+    7  
+    8  writes next to "out" instead of into it. "lilac weave" does the same if
+    9  we change the path of an object. This means that an archive from someone
+   10  else could replace any file that you are allowed to write.
+   11  
+   12  We already refuse such paths when we compile a document and when we make
+   13  an archive. Check them again when we read the archive, and fail with
+   14  
+   15      Found paths in "edited.larc" that lead outside of --out-dir:
+   16        ../hello.txt (tangle path in foo.lobj)
+   17  
+   18  before we write anything. "lilac lint" reads its archive in the same way,
+   19  so it refuses these archives too. It doesn't write any files itself.
+   20  
+   21  The invariants had this rule marked as broken. Take the mark off.
+   22  
+   23  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   24  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ cli.org @@
+  121   121      defaultOrgParserState,
+  122   122      encodeGPath,
+  123   123      gciToObjPath,
+        124 +    getTangledBlocks,
+  124   125    )
+  125   126  import Lilac.Util qualified as LU
+  126   127  import Lilac.Version (lilacVersion)
+
+@@ cli.org @@
+  291   292  <<f:decodeFile>>
+  292   293  <<f:decodeFileOrDie>>
+  293   294  <<f:decodeArchiveOrDie>>
+        295 +<<f:dieForPathsOutside>>
+  294   296  <<f:decodeObject>>
+  295   297  <<f:whenDecodesAs>>
+  296   298  <<f:orWhenNotJson>>
+
+@@ cli.org @@
+ 1243  1245  #+name: f:decodeArchiveOrDie
+ 1244  1246  #+begin_src haskell
+ 1245  1247  decodeArchiveOrDie :: OsPath -> IO Archive
+ 1246       -decodeArchiveOrDie =
+ 1247       -  decodeFileOrDie
+ 1248       -    . orWhenNotJson
+ 1249       -      ( "not an archive, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
+ 1250       -          <> " and make an archive out of its object with \"lilac archive\""
+ 1251       -      )
+ 1252       -    . whenDecodesAs (Proxy @Object)
+ 1253       -    $ "an object (from \"lilac compile\"), not an archive;"
+ 1254       -    <> " make an archive out of objects with \"lilac archive\""
+       1248 +decodeArchiveOrDie path = do
+       1249 +  archive <- decodeFileOrDie explainWrongKind path
+       1250 +  dieForPathsOutside path archive -- (ref:f:decodeArchiveOrDie-paths)
+       1251 +  pure archive
+       1252 +  where
+       1253 +    explainWrongKind :: Text -> Maybe String
+       1254 +    explainWrongKind =
+       1255 +      orWhenNotJson
+       1256 +        ( "not an archive, nor JSON at all; if it is an Org file, compile it with \"lilac compile\","
+       1257 +            <> " and make an archive out of its object with \"lilac archive\""
+       1258 +        )
+       1259 +        . whenDecodesAs (Proxy @Object)
+       1260 +        $ "an object (from \"lilac compile\"), not an archive;"
+       1261 +        <> " make an archive out of objects with \"lilac archive\""
+ 1255  1262  #+end_src
+ 1256  1263  
+       1264 +An archive also says where we write. [[f:lilacTangle]] writes to the tangle paths
+       1265 +in it, and [[f:lilacWeave]] puts each page at the path of its object. ~lilac compile~
+       1266 +and ~lilac archive~ only let paths through that stay inside ~--out-dir~. But an
+       1267 +archive is a plain JSON file, so whoever gives us one could have edited it by
+       1268 +hand. If we trusted its paths, then tangling or weaving an archive from someone
+       1269 +else could replace any file that you are allowed to write. So
+       1270 +[[f:decodeArchiveOrDie]] checks the paths again [[(f:decodeArchiveOrDie-paths)]], with
+       1271 +[[f:dieForPathsOutside]]. Every subcommand that takes an archive decodes it here,
+       1272 +before it writes anything, so none of them can forget the check.
+       1273 +
+       1274 +#+name: f:dieForPathsOutside
+       1275 +#+begin_src haskell
+       1276 +dieForPathsOutside :: OsPath -> Archive -> IO ()
+       1277 +dieForPathsOutside path archive =
+       1278 +  unless (null outside) $ do
+       1279 +    fp <- P.decodeUtf path
+       1280 +    die
+       1281 +      . intercalate "\n"
+       1282 +      $ ("Found paths in " <> show fp <> " that lead outside of --out-dir:")
+       1283 +      : outside
+       1284 +  where
+       1285 +    outside :: [String]
+       1286 +    outside =
+       1287 +      [ "  " <> objFp <> " (object)"
+       1288 +      | (objFp, _) <- objects,
+       1289 +        LP.leavesDirectory objFp
+       1290 +      ]
+       1291 +        <> [ "  " <> tangleFp <> " (tangle path in " <> objFp <> ")"
+       1292 +           | (objFp, obj) <- objects,
+       1293 +             tangleFp <- map (T.unpack . fst) $ getTangledBlocks obj.orgDoc.cells, -- (ref:f:dieForPathsOutside-tangled)
+       1294 +             LP.leavesDirectory tangleFp
+       1295 +           ]
+       1296 +    objects :: [(FilePath, Object)]
+       1297 +    objects = map (first decodeGPath) $ M.toList archive.objects
+       1298 +#+end_src
+       1299 +
+       1300 +We get the tangle paths from
+       1301 +[[id:797b6f06-64e0-4bf7-946f-055994ff160f::f:getTangledBlocks][f:getTangledBlocks]] [[(f:dieForPathsOutside-tangled)]], which is also where
+       1302 +[[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:getRootBlocks][f:getRootBlocks]] gets the blocks that we tangle. This way, we can't tangle a block
+       1303 +whose path we didn't check. The images of figures don't need a check here,
+       1304 +because [[f:figureImageCopies]] looks at where each of them would go. See the test
+       1305 +[[(t:cli-tangle-paths-outside)]].
+       1306 +
+ 1257  1307  #+name: f:decodeObject
+ 1258  1308  #+begin_src haskell
+ 1259  1309  decodeObject :: OsPath -> IO (Either String Object)
+
+@@ cli.org @@
+ 3864  3914      createFileLink,
+ 3865  3915      doesDirectoryExist,
+ 3866  3916      doesFileExist,
+       3917 +    doesPathExist,
+ 3867  3918      executable,
+ 3868  3919      findExecutable,
+ 3869  3920      getModificationTime,
+
+@@ cli.org @@
+ 4375  4426      buildFoo dir
+ 4376  4427      runInOk dir "lilac" ["tangle", "project.larc"]
+ 4377  4428      readFileBS (dir </> "hello.txt") `shouldReturn` "hello\n"
+       4429 +  it "refuses an archive with a path outside of --out-dir, as weave does" $ \dir -> do
+       4430 +    writeFooOrg dir helloBlock
+       4431 +    buildFoo dir
+       4432 +    archive <- decodeUtf8 <$> readFileBS (dir </> "project.larc")
+       4433 +    let absolute = T.pack dir <> "/abs/"
+       4434 +    for_
+       4435 +      [ ("hello.txt", "../hello.txt", " (tangle path in foo.lobj)"), -- (ref:t:cli-tangle-paths-outside)
+       4436 +        ("hello.txt", absolute <> "hello.txt", " (tangle path in foo.lobj)"),
+       4437 +        ("foo.lobj", "../foo.lobj", " (object)"),
+       4438 +        ("foo.lobj", "sub/../../foo.lobj", " (object)"),
+       4439 +        ("foo.lobj", absolute <> "foo.lobj", " (object)")
+       4440 +      ]
+       4441 +      $ \(old, new, kind) -> do
+       4442 +        writeFileText (dir </> "edited.larc")
+       4443 +          $ T.replace ("\"" <> old <> "\"") ("\"" <> new <> "\"") archive
+       4444 +        for_ [["tangle"], ["weave", "--write-css"]] $ \args -> do
+       4445 +          (exitCode, output) <- runIn dir "lilac" $ args <> ["edited.larc", "--out-dir", "out"]
+       4446 +          exitCode `shouldBe` ExitFailure 1
+       4447 +          toString output
+       4448 +            `shouldContain` ("Found paths in \"edited.larc\" that lead outside of --out-dir:\n  " <> toString (new <> kind))
+       4449 +          for_ ["out", "abs", "hello.txt", "foo.html"] $ \path ->
+       4450 +            doesPathExist (dir </> path) `shouldReturn` False
+ 4378  4451    it "takes only one archive, as weave and lint do" $ \dir -> do
+ 4379  4452      writeFooOrg dir helloBlock
+ 4380  4453      buildFoo dir
+
+@@ parse.org @@
+13069 13069  
+13070 13070  [[f:leavesDirectory]] has a name of its own because the paths of objects and of
+13071 13071  images decide where Lilac writes too, so [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]] and
+13072       -[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]] need the same check. It only looks at the text of the path.
+      13072 +[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]] need the same check. So does
+      13073 +[[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]], for the paths in an archive that someone could have
+      13074 +edited by hand. The check only looks at the text of the path.
+13073 13075  So it also says yes for ~a/../b~, which doesn't leave the directory, unless the
+13074 13076  path was normalized first.
+13075 13077  
+
+@@ living/invariants.org @@
+  115   115      current directory ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]]). We only print a
+  116   116      warning, and the page still links to it. This rule is /unchecked/.
+  117   117  
+  118       -  - An archive can't name a path outside of ~--out-dir~ either. This rule is
+  119       -    /broken/. The checks above run before the archive is written, and
+  120       -    ~lilac tangle~ and ~lilac weave~ don't repeat them. So an archive that someone
+  121       -    edited by hand can still write anywhere.
+        118 +  - An archive can't name a path outside of ~--out-dir~ either. The first two
+        119 +    checks above run before the archive is written, so someone could still edit
+        120 +    it by hand. That's why we check its paths again when we read it
+        121 +    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForPathsOutside][f:dieForPathsOutside]]). The test "refuses an archive with a path
+        122 +    outside of --out-dir, as weave does" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this.
+  122   123  
+  123   124  The promise is about the paths that Lilac reads. If you put a symbolic link into
+  124   125  ~--out-dir~ yourself, Lilac follows it
+
+@@ bin/Main.hs @@ 1 lines folded
+
+@@ bin/Main.hs @@ 46 lines folded
+
+@@ test/Lilac/CliSpec.hs @@ 1 lines folded
+
+@@ test/Lilac/CliSpec.hs @@ 22 lines folded
+
+commit 3 of 5: 2fc721e
+    1  parse: fail for keywords with text for one export format
+    2  
+    3  Orgmode puts the text of an "#+html:" line onto the page as it is. Lilac
+    4  can't do that. But at the top of a document or right above a cell, it
+    5  took the line as a keyword that it has no use for. So the text was
+    6  missing from the page, and nothing said why.
+    7  
+    8  Fail for these keywords, as we already do for "#+html_head:" and for
+    9  export snippets such as "@@html:<b>@@". We took the list of keywords from
+   10  the source of Orgmode's exporters (ox-*.el, from Emacs 31.1). The only
+   11  one we left out is "#+koma-letter:", because we already fail for the "-"
+   12  in it.
+   13  
+   14  This means that a document with such a line, even a harmless "#+latex:"
+   15  one, doesn't compile until somebody takes the line out.
+   16  
+   17  The invariants had this rule marked as broken. Take the mark off.
+   18  
+   19  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   20  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+Two other keywords that Lilac also leaves out without a word are still
+accepted, "#+description:" and "#+index:", because they hold settings
+and not text for the page. In v1 I asked about "#+attr_html:" here.
+[patch 4] makes it fail too.
+
+@@ parse.org @@
+ 1849  1849            ("link", "Lilac doesn't expand link abbreviations; write the whole link instead"), -- (ref:f:failIfUnsupportedKeyword-link)
+ 1850  1850            ("html_head", htmlHeadReason), -- (ref:f:failIfUnsupportedKeyword-html-head)
+ 1851  1851            ("html_head_extra", htmlHeadReason),
+       1852 +          ("html", exportReason), -- (ref:f:failIfUnsupportedKeyword-export)
+       1853 +          ("ascii", exportReason),
+       1854 +          ("beamer", exportReason),
+       1855 +          ("latex", exportReason),
+       1856 +          ("man", exportReason),
+       1857 +          ("markdown", exportReason),
+       1858 +          ("md", exportReason),
+       1859 +          ("odt", exportReason),
+       1860 +          ("texinfo", exportReason),
+ 1852  1861            ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), -- (ref:f:failIfUnsupportedKeyword-dynamic-block)
+ 1853  1862            ("call", "Lilac doesn't run blocks"), -- (ref:f:failIfUnsupportedKeyword-babel)
+ 1854  1863            ("results", resultsReason),
+
+@@ parse.org @@
+ 1862  1871            ("srcname", spellingOf "name"),
+ 1863  1872            ("tblname", spellingOf "name")
+ 1864  1873          ]
+ 1865       -    fileReason, tagsReason, resultsReason, htmlHeadReason :: String
+       1874 +    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason :: String
+ 1866  1875      fileReason = "Lilac only reads the content of the document itself"
+ 1867  1876      tagsReason = "Lilac weaves every heading, whatever its tags"
+ 1868  1877      resultsReason =
+ 1869  1878        "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
+ 1870  1879      htmlHeadReason =
+ 1871  1880        "Lilac doesn't put it into the <head> of the page; use the \"injection\" of the \"htmlHead\" table of Lilac.toml instead, which goes into every page"
+       1881 +    exportReason =
+       1882 +      "Lilac has no use for text that is written for one export format, such as raw HTML; leave out the line, or write its text in Org instead"
+ 1872  1883      spellingOf :: String -> String
+ 1873  1884      spellingOf newKey =
+ 1874  1885        "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
+
+@@ parse.org @@
+ 1918  1929        `shouldSatisfy` either (T.isInfixOf "is not supported, because Lilac doesn't put it into the <head> of the page") (const False)
+ 1919  1930  #+end_src
+ 1920  1931  
+       1932 +Each exporter of Orgmode also has a keyword for text that only it should use
+       1933 +[[(f:failIfUnsupportedKeyword-export)]]. For example, Orgmode puts the text of an
+       1934 +~#+html:~ line onto the page as it is, and the text of a ~#+latex:~ line into the
+       1935 +LaTeX file. Lilac can do neither, because it weaves the text of a document as it
+       1936 +is. This is also why it fails for export snippets, such as ~@@html:<b>@@~ (see
+       1937 +[[f:exportSnippetParser]]). Without a check, these lines would be missing from the
+       1938 +page, without a word, if they were at the top of a document or right above a
+       1939 +cell. You may think that dropping a ~#+latex:~ line does no harm, because Orgmode
+       1940 +leaves it out of a web page too. But Lilac only makes web pages, so such a line
+       1941 +could never do anything. See [[t:0002-meta-export-formats]].
+       1942 +
+       1943 +#+name: t:0002-meta-export-formats
+       1944 +#+begin_src haskell
+       1945 +it "0002-meta-export-formats" $ do
+       1946 +  let failsFor :: Text -> Either Text a -> Bool
+       1947 +      failsFor key =
+       1948 +        either
+       1949 +          (T.isInfixOf $ "#+" <> key <> " is not supported, because Lilac has no use for text that is written for one export format")
+       1950 +          (const False)
+       1951 +      doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
+       1952 +  forM_ ["html", "ascii", "beamer", "latex", "man", "markdown", "md", "odt", "texinfo"] $ \key -> do
+       1953 +    let line = "#+" <> T.toUpper key <> ": <b>x</b>"
+       1954 +    doc [line, "", "text"] `shouldSatisfy` failsFor key
+       1955 +    doc ["text", "", line, "| a |"] `shouldSatisfy` failsFor key
+       1956 +    doc ["text", "", line, "", "more"] `shouldSatisfy` failsFor key
+       1957 +#+end_src
+       1958 +
+ 1921  1959  Orgmode also reads a few old spellings of keywords
+ 1922  1960  [[(f:failIfUnsupportedKeyword-spellings)]]: ~#+headers:~ is ~#+header:~, and
+ 1923  1961  ~#+tblname:~, ~#+srcname:~, and the others are ~#+name:~. Without a check, Lilac
+
+@@ parse.org @@
+21134 21172  <<t:0002-doc-metadata-exclude-tags>>
+21135 21173  <<t:0002-meta-babel-and-spellings>>
+21136 21174  <<t:0002-doc-metadata-link>>
+      21175 +<<t:0002-meta-export-formats>>
+21137 21176  <<t:0004-headings>>
+21138 21177  <<t:0004-headings-20>>
+21139 21178  <<t:0004-headings-extension-before-title>>
+
+@@ user-manual.org @@
+  519   519      ~Lilac.toml~ (see [[tbl:project-configuration]]) instead, which goes into every
+  520   520      page.
+  521   521  
+        522 +  - ~#+html:~ lines, whose text Orgmode puts onto the page as it is, and the same
+        523 +    kind of line for its other export formats, such as ~#+latex:~ or ~#+ascii:~.
+        524 +    These fail to compile, so that their text is not left out without a word.
+        525 +
+  522   526    - [[https://orgmode.org/manual/Evaluating-Code-Blocks.html][Running blocks]], as with a ~#+call:~ line, and the ~#+results:~ of blocks. These
+  523   527      fail to compile. Lilac only tangles and weaves blocks.
+  524   528  
+
+@@ living/invariants.org @@
+  218   218      ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:blockMetaEntryParser][f:blockMetaEntryParser]]), checked by
+  219   219      [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0007-blocks-header-unknown-key][t:0007-blocks-header-unknown-key]].
+  220   220  
+  221       -  - It fails for a keyword with text for the page, such as ~#+html:~. This rule
+  222       -    is /broken/. Lilac accepts any keyword that it has no use for at the top of a
+  223       -    document ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]]) or right above a table, and leaves
+  224       -    it out of the page without a word.
+        221 +  - It fails for a keyword with text for one export format, such as ~#+html:~
+        222 +    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfUnsupportedKeyword][f:failIfUnsupportedKeyword]]), because it accepts any other
+        223 +    keyword that it has no use for, and leaves it out of the page. The test
+        224 +    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-export-formats][t:0002-meta-export-formats]] checks this.
+  225   225  
+  226   226  Comments are not part of this promise, because leaving them out is what they are
+  227   227  for. Neither are keywords that only hold settings, such as ~#+startup:~.
+
+@@ src/Lilac/Parse.hs @@ 9 lines folded
+
+@@ src/Lilac/Parse.hs @@ 4 lines folded
+
+@@ test/Lilac/ParseSpec.hs @@ 13 lines folded
+
+commit 4 of 5: 5f0ab62
+    1  parse: fail for "#+attr_html:"
+    2  
+    3  Lilac doesn't use the attributes of an "#+attr_html:" line, so it left
+    4  them out of the page. For most of them, such as a width, that only
+    5  changes how the page looks. But the text of an ":alt" attribute was
+    6  missing too, and nothing said why.
+    7  
+    8  Fail for the whole line, whatever its attributes are. The error says
+    9  what to write for a figure instead.
+   10  
+   11  This means that a document with such a line doesn't compile until
+   12  somebody takes the line out, even if it only holds a width.
+   13  
+   14  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+   15  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+This commit is new in v2. It answers the question that I asked in v1.
+
+@@ parse.org @@
+ 1858  1858            ("md", exportReason),
+ 1859  1859            ("odt", exportReason),
+ 1860  1860            ("texinfo", exportReason),
+       1861 +          ("attr_html", attrHtmlReason), -- (ref:f:failIfUnsupportedKeyword-attr-html)
+ 1861  1862            ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), -- (ref:f:failIfUnsupportedKeyword-dynamic-block)
+ 1862  1863            ("call", "Lilac doesn't run blocks"), -- (ref:f:failIfUnsupportedKeyword-babel)
+ 1863  1864            ("results", resultsReason),
+
+@@ parse.org @@
+ 1871  1872            ("srcname", spellingOf "name"),
+ 1872  1873            ("tblname", spellingOf "name")
+ 1873  1874          ]
+ 1874       -    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason :: String
+       1875 +    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason, attrHtmlReason :: String
+ 1875  1876      fileReason = "Lilac only reads the content of the document itself"
+ 1876  1877      tagsReason = "Lilac weaves every heading, whatever its tags"
+ 1877  1878      resultsReason =
+
+@@ parse.org @@
+ 1880  1881        "Lilac doesn't put it into the <head> of the page; use the \"injection\" of the \"htmlHead\" table of Lilac.toml instead, which goes into every page"
+ 1881  1882      exportReason =
+ 1882  1883        "Lilac has no use for text that is written for one export format, such as raw HTML; leave out the line, or write its text in Org instead"
+       1884 +    attrHtmlReason =
+       1885 +      "Lilac doesn't put HTML attributes onto the page; for a figure, use \"#+width:\" and \"#+height:\" for its size, and \"#+caption:\" for its alt text"
+ 1883  1886      spellingOf :: String -> String
+ 1884  1887      spellingOf newKey =
+ 1885  1888        "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
+
+@@ parse.org @@
+ 1956  1959      doc ["text", "", line, "", "more"] `shouldSatisfy` failsFor key
+ 1957  1960  #+end_src
+ 1958  1961  
+       1962 +An ~#+attr_html:~ line [[(f:failIfUnsupportedKeyword-attr-html)]] gives HTML
+       1963 +attributes to the cell below it. Most of these only change how the cell looks,
+       1964 +such as ~:width 300~. But an attribute can also hold text for the reader, as in
+       1965 +~:alt A map of the city~. Without a check, that text would be missing from the
+       1966 +page, without a word. We don't look for the attributes that hold text, because
+       1967 +Lilac doesn't use any of the others either. A figure has its own keywords for
+       1968 +its size, and its caption becomes the ~alt~ text of the image (see
+       1969 +[[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveFigure][f:weaveFigure]]), so the error names those.
+       1970 +
+       1971 +We still accept the same kind of line for the other export formats, such as
+       1972 +~#+attr_latex:~. It only has settings for a file that Lilac never makes. See
+       1973 +[[t:0002-meta-attr-html]].
+       1974 +
+       1975 +#+name: t:0002-meta-attr-html
+       1976 +#+begin_src haskell
+       1977 +it "0002-meta-attr-html" $ do
+       1978 +  let doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
+       1979 +  forM_ ["#+attr_html: :alt A map of the city", "#+ATTR_HTML: :width 300"] $ \line ->
+       1980 +    forM_ [[line, "", "text"], ["text", "", line, "| a |"], ["text", "", "#+type: figure", line, "[[file:x.svg]]"]] $ \ls ->
+       1981 +      doc ls
+       1982 +        `shouldSatisfy` either (T.isInfixOf "#+attr_html is not supported, because Lilac doesn't put HTML attributes onto the page") (const False)
+       1983 +  doc ["text", "", "#+attr_latex: :align c", "| a |"] `shouldSatisfy` isRight
+       1984 +#+end_src
+       1985 +
+ 1959  1986  Orgmode also reads a few old spellings of keywords
+ 1960  1987  [[(f:failIfUnsupportedKeyword-spellings)]]: ~#+headers:~ is ~#+header:~, and
+ 1961  1988  ~#+tblname:~, ~#+srcname:~, and the others are ~#+name:~. Without a check, Lilac
+
+@@ parse.org @@
+12430 12457  reads the keywords with [[f:cellMetaParser]], which fails for those that the cell
+12431 12458  doesn't use, as Lilac does for block headers that it doesn't understand (see
+12432 12459  [[id:6d2cc73c-c051-4013-b0fb-91b070f297ad][Block headers]] in the User Manual). We still take any other keyword, such as
+12433       -Orgmode's ~#+attr_html:~, as for the metadata of the document (see
+      12460 +Orgmode's ~#+attr_latex:~, as for the metadata of the document (see
+12434 12461  [[f:docMetaEntryParser]]).
+12435 12462  
+12436 12463  The error points at the first line after the keywords
+
+@@ parse.org @@
+12515 12542      `shouldSatisfy` failsWith "the \"#+width:\" line above this equation does nothing, because only a figure uses it"
+12516 12543    parse ["#+type: figure", "| a |"]
+12517 12544      `shouldSatisfy` failsWith "the \"#+type:\" line above this table does nothing, because only a figure uses it"
+12518       -  parse ["#+caption: A table.", "#+attr_html: :class x", "| a |"]
+      12545 +  parse ["#+caption: A table.", "#+attr_latex: :align c", "| a |"]
+12519 12546      `shouldSatisfy` isRight
+12520 12547  #+end_src
+12521 12548  
+
+@@ parse.org @@
+21173 21200  <<t:0002-meta-babel-and-spellings>>
+21174 21201  <<t:0002-doc-metadata-link>>
+21175 21202  <<t:0002-meta-export-formats>>
+      21203 +<<t:0002-meta-attr-html>>
+21176 21204  <<t:0004-headings>>
+21177 21205  <<t:0004-headings-20>>
+21178 21206  <<t:0004-headings-extension-before-title>>
+
+@@ user-manual.org @@
+  523   523      kind of line for its other export formats, such as ~#+latex:~ or ~#+ascii:~.
+  524   524      These fail to compile, so that their text is not left out without a word.
+  525   525  
+        526 +  - ~#+attr_html:~ lines, which give HTML attributes to the cell below them. These
+        527 +    fail to compile. For a figure, use ~#+width:~ and ~#+height:~ for its size. Its
+        528 +    ~#+caption:~ is also its ~alt~ text.
+        529 +
+  526   530    - [[https://orgmode.org/manual/Evaluating-Code-Blocks.html][Running blocks]], as with a ~#+call:~ line, and the ~#+results:~ of blocks. These
+  527   531      fail to compile. Lilac only tangles and weaves blocks.
+  528   532  
+
+@@ src/Lilac/Parse.hs @@ 1 lines folded
+
+@@ src/Lilac/Parse.hs @@ 2 lines folded
+
+@@ src/Lilac/Parse.hs @@ 2 lines folded
+
+@@ test/Lilac/ParseSpec.hs @@ 8 lines folded
+
+@@ test/Lilac/ParseSpec.hs @@ 2 lines folded
+
+commit 5 of 5: f4cd494
+    1  plan: mark the two broken rules as done
+    2  
+    3  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+    4  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ plan.org @@
+   41    41  problem. ~lilac weave~ could print the HTML files in the output directory that it
+   42    42  did not write, or get a flag to delete them.
+   43    43  
+   44       -** TODO tangle, weave: check the paths of an archive
+         44 +** DONE tangle, weave: check the paths of an archive
+   45    45  
+   46    46  An archive that someone edited by hand can make ~lilac tangle~ and ~lilac weave~
+   47    47  write outside of ~--out-dir~. The parser checks tangle paths, and ~lilac archive~
+
+@@ plan.org @@
+   57    57  the directory of the project, link to it with ~#+type: figure~ and ~../~, and check
+   58    58  that ~lilac weave~ prints a warning and copies nothing.
+   59    59  
+   60       -** TODO parse: fail for keywords with text for the page
+         60 +** DONE parse: fail for keywords with text for the page
+   61    61  
+   62    62  Lilac drops an ~#+html:~ or ~#+latex:~ line at the top of a document, or right above
+   63    63  a table, without a word. The [[id:6a29dba0-3abf-46a5-8aad-84769f28924d][Invariants]] mark this rule as broken.

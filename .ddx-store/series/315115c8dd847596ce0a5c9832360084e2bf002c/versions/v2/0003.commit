@@ -1,0 +1,25 @@
+tree c0d10f27fb405390b4ad37fe4d9cbe6785d09e5d
+parent 3d22b85f4846205c3cd2866e4f7ca7562760e5d9
+author Linus Arver <linus@ucla.edu> 1798124971 +1100
+committer Linus Arver <linus@ucla.edu> 1798125069 +1100
+change-id lrsvvmssqoqxpykmupunnzqyyxmtmutu
+
+parse: fail for keywords with text for one export format
+
+Orgmode puts the text of an "#+html:" line onto the page as it is. Lilac
+can't do that. But at the top of a document or right above a cell, it
+took the line as a keyword that it has no use for. So the text was
+missing from the page, and nothing said why.
+
+Fail for these keywords, as we already do for "#+html_head:" and for
+export snippets such as "@@html:<b>@@". We took the list of keywords from
+the source of Orgmode's exporters (ox-*.el, from Emacs 31.1). The only
+one we left out is "#+koma-letter:", because we already fail for the "-"
+in it.
+
+This means that a document with such a line, even a harmless "#+latex:"
+one, doesn't compile until somebody takes the line out.
+
+The invariants had this rule marked as broken. Take the mark off.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

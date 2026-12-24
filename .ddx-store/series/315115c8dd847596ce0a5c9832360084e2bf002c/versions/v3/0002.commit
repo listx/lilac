@@ -1,0 +1,29 @@
+tree 391ff08eaeed18632b0496983719d693bc5548e6
+parent 774255969d5f68018ff4ea36812c5276a35385bf
+author Linus Arver <linus@ucla.edu> 1798124896 +0000
+committer Linus Arver <linus@ucla.edu> 1798124896 +0000
+
+tangle, weave: refuse an archive that leads outside of --out-dir
+
+An archive is a JSON file, so anybody can edit one by hand. If we change
+the tangle path "hello.txt" in one to "../hello.txt", then
+
+    lilac tangle edited.larc --out-dir out
+
+writes next to "out" instead of into it. "lilac weave" does the same if
+we change the path of an object. This means that an archive from someone
+else could replace any file that you are allowed to write.
+
+We already refuse such paths when we compile a document and when we make
+an archive. Check them again when we read the archive, and fail with
+
+    Found paths in "edited.larc" that lead outside of --out-dir:
+      ../hello.txt (tangle path in foo.lobj)
+
+before we write anything. "lilac lint" reads its archive in the same way,
+so it refuses these archives too. It doesn't write any files itself.
+
+The invariants had this rule marked as broken. Take the mark off.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>

@@ -1,0 +1,243 @@
+From 23c8f45c3375326e8f4ca8a084547811c5c3ab11 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Fri, 25 Dec 2026 02:09:31 +1100
+Subject: [PATCH] parse: fail for keywords with text for one export format
+
+Orgmode puts the text of an "#+html:" line onto the page as it is. Lilac
+can't do that. But at the top of a document or right above a cell, it
+took the line as a keyword that it has no use for. So the text was
+missing from the page, and nothing said why.
+
+Fail for these keywords, as we already do for "#+html_head:" and for
+export snippets such as "@@html:<b>@@". We took the list of keywords from
+the source of Orgmode's exporters (ox-*.el, from Emacs 31.1). The only
+one we left out is "#+koma-letter:", because we already fail for the "-"
+in it.
+
+This means that a document with such a line, even a harmless "#+latex:"
+one, doesn't compile until somebody takes the line out.
+
+The invariants had this rule marked as broken. Take the mark off.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ user-manual.org         |  4 ++++
+ parse.org               | 41 ++++++++++++++++++++++++++++++++++++++++-
+ living/invariants.org   |  8 ++++----
+ src/Lilac/Parse.hs      | 13 ++++++++++++-
+ test/Lilac/ParseSpec.hs | 13 +++++++++++++
+ 5 files changed, 73 insertions(+), 6 deletions(-)
+
+diff --git a/user-manual.org b/user-manual.org
+index 68a057a3..180c487a 100644
+--- a/user-manual.org
++++ b/user-manual.org
+@@ -517,10 +517,14 @@ The features below are not supported (and are not planned to be supported).
+   - ~#+html_head:~ and ~#+html_head_extra:~ lines, which Orgmode puts into the
+     ~<head>~ of the page. These fail to compile. Use the ~htmlHead~ setting of
+     ~Lilac.toml~ (see [[tbl:project-configuration]]) instead, which goes into every
+     page.
+ 
++  - ~#+html:~ lines, whose text Orgmode puts onto the page as it is, and the same
++    kind of line for its other export formats, such as ~#+latex:~ or ~#+ascii:~.
++    These fail to compile, so that their text is not left out without a word.
++
+   - [[https://orgmode.org/manual/Evaluating-Code-Blocks.html][Running blocks]], as with a ~#+call:~ line, and the ~#+results:~ of blocks. These
+     fail to compile. Lilac only tangles and weaves blocks.
+ 
+   - ~#+toc:~ lines, which fail to compile. Lilac puts the table of contents of
+     each page in its sidebar.
+diff --git a/parse.org b/parse.org
+index fdc226fb..3f8235c2 100644
+--- a/parse.org
++++ b/parse.org
+@@ -1847,10 +1847,19 @@ failIfUnsupportedKeyword offset key =
+           ("select_tags", tagsReason),
+           ("macro", "Lilac doesn't expand macros"), -- (ref:f:failIfUnsupportedKeyword-macro)
+           ("link", "Lilac doesn't expand link abbreviations; write the whole link instead"), -- (ref:f:failIfUnsupportedKeyword-link)
+           ("html_head", htmlHeadReason), -- (ref:f:failIfUnsupportedKeyword-html-head)
+           ("html_head_extra", htmlHeadReason),
++          ("html", exportReason), -- (ref:f:failIfUnsupportedKeyword-export)
++          ("ascii", exportReason),
++          ("beamer", exportReason),
++          ("latex", exportReason),
++          ("man", exportReason),
++          ("markdown", exportReason),
++          ("md", exportReason),
++          ("odt", exportReason),
++          ("texinfo", exportReason),
+           ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), -- (ref:f:failIfUnsupportedKeyword-dynamic-block)
+           ("call", "Lilac doesn't run blocks"), -- (ref:f:failIfUnsupportedKeyword-babel)
+           ("results", resultsReason),
+           ("result", resultsReason),
+           ("toc", "Lilac puts the table of contents of a page in its sidebar"),
+@@ -1860,17 +1869,19 @@ failIfUnsupportedKeyword offset key =
+           ("resname", spellingOf "name"),
+           ("source", spellingOf "name"),
+           ("srcname", spellingOf "name"),
+           ("tblname", spellingOf "name")
+         ]
+-    fileReason, tagsReason, resultsReason, htmlHeadReason :: String
++    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason :: String
+     fileReason = "Lilac only reads the content of the document itself"
+     tagsReason = "Lilac weaves every heading, whatever its tags"
+     resultsReason =
+       "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
+     htmlHeadReason =
+       "Lilac doesn't put it into the <head> of the page; use the \"injection\" of the \"htmlHead\" table of Lilac.toml instead, which goes into every page"
++    exportReason =
++      "Lilac has no use for text that is written for one export format, such as raw HTML; leave out the line, or write its text in Org instead"
+     spellingOf :: String -> String
+     spellingOf newKey =
+       "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
+ #+end_src
+ 
+@@ -1916,10 +1927,37 @@ it "0002-doc-metadata-link" $ do
+   forM_ ["#+HTML_HEAD: <style>p { color: red; }</style>", "#+html_head_extra: <meta name=\"x\">"] $ \line ->
+     L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines [line, "", "text"])
+       `shouldSatisfy` either (T.isInfixOf "is not supported, because Lilac doesn't put it into the <head> of the page") (const False)
+ #+end_src
+ 
++Each exporter of Orgmode also has a keyword for text that only it should use
++[[(f:failIfUnsupportedKeyword-export)]]. For example, Orgmode puts the text of an
++~#+html:~ line onto the page as it is, and the text of a ~#+latex:~ line into the
++LaTeX file. Lilac can do neither, because it weaves the text of a document as it
++is. This is also why it fails for export snippets, such as ~@@html:<b>@@~ (see
++[[f:exportSnippetParser]]). Without a check, these lines would be missing from the
++page, without a word, if they were at the top of a document or right above a
++cell. You may think that dropping a ~#+latex:~ line does no harm, because Orgmode
++leaves it out of a web page too. But Lilac only makes web pages, so such a line
++could never do anything. See [[t:0002-meta-export-formats]].
++
++#+name: t:0002-meta-export-formats
++#+begin_src haskell
++it "0002-meta-export-formats" $ do
++  let failsFor :: Text -> Either Text a -> Bool
++      failsFor key =
++        either
++          (T.isInfixOf $ "#+" <> key <> " is not supported, because Lilac has no use for text that is written for one export format")
++          (const False)
++      doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
++  forM_ ["html", "ascii", "beamer", "latex", "man", "markdown", "md", "odt", "texinfo"] $ \key -> do
++    let line = "#+" <> T.toUpper key <> ": <b>x</b>"
++    doc [line, "", "text"] `shouldSatisfy` failsFor key
++    doc ["text", "", line, "| a |"] `shouldSatisfy` failsFor key
++    doc ["text", "", line, "", "more"] `shouldSatisfy` failsFor key
++#+end_src
++
+ Orgmode also reads a few old spellings of keywords
+ [[(f:failIfUnsupportedKeyword-spellings)]]: ~#+headers:~ is ~#+header:~, and
+ ~#+tblname:~, ~#+srcname:~, and the others are ~#+name:~. Without a check, Lilac
+ would take them as keywords that it has no use for. So we would not tangle a
+ block with ~#+headers: :tangle x.txt~, without a word. See [[t:0002-meta-babel-and-spellings]].
+@@ -21132,10 +21170,11 @@ Below are all of the individual test cases.
+ <<t:0002-doc-metadata-language>>
+ <<t:0002-meta-include>>
+ <<t:0002-doc-metadata-exclude-tags>>
+ <<t:0002-meta-babel-and-spellings>>
+ <<t:0002-doc-metadata-link>>
++<<t:0002-meta-export-formats>>
+ <<t:0004-headings>>
+ <<t:0004-headings-20>>
+ <<t:0004-headings-extension-before-title>>
+ <<t:0004-headings-extension-spelling>>
+ <<t:0004-headings-unlimited>>
+diff --git a/living/invariants.org b/living/invariants.org
+index 80aaeaa1..a2a3fee5 100644
+--- a/living/invariants.org
++++ b/living/invariants.org
+@@ -216,14 +216,14 @@ such syntax, or weaves it as plain text, where the author can see it. The
+ 
+   - It fails for a block header that it doesn't know
+     ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:blockMetaEntryParser][f:blockMetaEntryParser]]), checked by
+     [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0007-blocks-header-unknown-key][t:0007-blocks-header-unknown-key]].
+ 
+-  - It fails for a keyword with text for the page, such as ~#+html:~. This rule
+-    is /broken/. Lilac accepts any keyword that it has no use for at the top of a
+-    document ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]]) or right above a table, and leaves
+-    it out of the page without a word.
++  - It fails for a keyword with text for one export format, such as ~#+html:~
++    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfUnsupportedKeyword][f:failIfUnsupportedKeyword]]), because it accepts any other
++    keyword that it has no use for, and leaves it out of the page. The test
++    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-export-formats][t:0002-meta-export-formats]] checks this.
+ 
+ Comments are not part of this promise, because leaving them out is what they are
+ for. Neither are keywords that only hold settings, such as ~#+startup:~.
+ 
+ ** An archive depends only on its objects
+diff --git a/src/Lilac/Parse.hs b/src/Lilac/Parse.hs
+index 5c337eff..2b504877 100644
+--- a/src/Lilac/Parse.hs
++++ b/src/Lilac/Parse.hs
+@@ -613,10 +613,19 @@ failIfUnsupportedKeyword offset key =
+           ("select_tags", tagsReason),
+           ("macro", "Lilac doesn't expand macros"), --
+           ("link", "Lilac doesn't expand link abbreviations; write the whole link instead"), --
+           ("html_head", htmlHeadReason), --
+           ("html_head_extra", htmlHeadReason),
++          ("html", exportReason), --
++          ("ascii", exportReason),
++          ("beamer", exportReason),
++          ("latex", exportReason),
++          ("man", exportReason),
++          ("markdown", exportReason),
++          ("md", exportReason),
++          ("odt", exportReason),
++          ("texinfo", exportReason),
+           ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), --
+           ("call", "Lilac doesn't run blocks"), --
+           ("results", resultsReason),
+           ("result", resultsReason),
+           ("toc", "Lilac puts the table of contents of a page in its sidebar"),
+@@ -626,17 +635,19 @@ failIfUnsupportedKeyword offset key =
+           ("resname", spellingOf "name"),
+           ("source", spellingOf "name"),
+           ("srcname", spellingOf "name"),
+           ("tblname", spellingOf "name")
+         ]
+-    fileReason, tagsReason, resultsReason, htmlHeadReason :: String
++    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason :: String
+     fileReason = "Lilac only reads the content of the document itself"
+     tagsReason = "Lilac weaves every heading, whatever its tags"
+     resultsReason =
+       "Lilac doesn't run blocks, and Orgmode leaves the results of a block out of what it exports by default"
+     htmlHeadReason =
+       "Lilac doesn't put it into the <head> of the page; use the \"injection\" of the \"htmlHead\" table of Lilac.toml instead, which goes into every page"
++    exportReason =
++      "Lilac has no use for text that is written for one export format, such as raw HTML; leave out the line, or write its text in Org instead"
+     spellingOf :: String -> String
+     spellingOf newKey =
+       "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
+ 
+ failIfHeaderArgs :: Int -> Text -> OrgParser ()
+diff --git a/test/Lilac/ParseSpec.hs b/test/Lilac/ParseSpec.hs
+index 331d42ab..d0d42311 100644
+--- a/test/Lilac/ParseSpec.hs
++++ b/test/Lilac/ParseSpec.hs
+@@ -450,10 +450,23 @@ spec = do
+       `shouldSatisfy` either (T.isInfixOf "#+link is not supported, because Lilac doesn't expand link abbreviations; write the whole link instead") (const False)
+     forM_ ["#+HTML_HEAD: <style>p { color: red; }</style>", "#+html_head_extra: <meta name=\"x\">"] $ \line ->
+       L.parseOrgDoc (nilOidOrgDocPrefix <> T.unlines [line, "", "text"])
+         `shouldSatisfy` either (T.isInfixOf "is not supported, because Lilac doesn't put it into the <head> of the page") (const False)
+ 
++  it "0002-meta-export-formats" $ do
++    let failsFor :: Text -> Either Text a -> Bool
++        failsFor key =
++          either
++            (T.isInfixOf $ "#+" <> key <> " is not supported, because Lilac has no use for text that is written for one export format")
++            (const False)
++        doc ls = L.parseOrgDoc $ nilOidOrgDocPrefix <> T.unlines ls
++    forM_ ["html", "ascii", "beamer", "latex", "man", "markdown", "md", "odt", "texinfo"] $ \key -> do
++      let line = "#+" <> T.toUpper key <> ": <b>x</b>"
++      doc [line, "", "text"] `shouldSatisfy` failsFor key
++      doc ["text", "", line, "| a |"] `shouldSatisfy` failsFor key
++      doc ["text", "", line, "", "more"] `shouldSatisfy` failsFor key
++
+   shouldFailWithMessage
+     "0004-headings"
+     "found 4 asterisks for this heading, but lilac_maxHeadingLevel = 3"
+     19
+ 
+-- 
+2.56.1
+
