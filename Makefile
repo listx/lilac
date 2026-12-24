@@ -44,6 +44,15 @@ test: tangle
 	cabal test $(CABAL_FLAGS) --test-show-details=direct --test-option=--format=progress
 	touch test
 
+BENCH_AGAINST ?=
+BENCH_CABAL_FLAGS := --enable-optimization --builddir=dist-newstyle/bench
+
+bench: tangle
+	lilac-git-version
+	cabal build exe:lilac $(BENCH_CABAL_FLAGS)
+	./bench.sh $(BENCH_AGAINST) "$$(cabal list-bin exe:lilac $(BENCH_CABAL_FLAGS))"
+.PHONY: bench
+
 lint: $(archive_file) tangle weave #
 	$(LILAC) lint $(archive_file)
 	pre-commit run --all-files
