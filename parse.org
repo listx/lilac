@@ -18997,13 +18997,17 @@ parseCaption :: Int -> Text -> OrgParser Prose
 parseCaption valueOffset caption = do
   pState <- get
   case MP.runParser (runStateT captionParser pState) "" caption of
-    Right (prose, pStateNew) -> prose <$ put pStateNew
+    Right (prose, pStateNew) -> compressProse prose <$ put pStateNew -- (ref:f:parseCaption-compressProse)
     Left bundle -> do
       forM_ (MP.bundleErrors bundle) $ \err ->
         MP.registerParseError -- (ref:f:parseCaption-registerParseError)
           $ MP.setErrorOffset (valueOffset + MP.errorOffset err) err -- (ref:f:parseCaption-setErrorOffset)
       pure $ Prose []
 #+end_src
+
+As for any other prose, we join neighboring tokens of the same style with
+[[f:compressProse]] [[(f:parseCaption-compressProse)]]. Otherwise, the object would
+have a token for every single word of the caption.
 
 #+name: t:0012-tables-caption-error
 #+begin_src haskell
@@ -19603,8 +19607,7 @@ shouldParseWithState
         caption =
           Prose
             [ ptext "Bold" [Bold],
-              ptext "." [],
-              ptext " " [],
+              ptext ". " [],
               PTokenLink
                 Link
                   { name =
@@ -19617,8 +19620,7 @@ shouldParseWithState
                         LinkOid {oid = nilOid, name = "tbl:famous-eqs"}
                   }
                 1,
-              ptext "." [],
-              ptext " " [],
+              ptext ". " [],
               PTokenMathFragment
                 MathFragment
                   { parentOid = nilOid,

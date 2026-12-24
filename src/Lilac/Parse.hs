@@ -3467,7 +3467,7 @@ parseCaption :: Int -> Text -> OrgParser Prose
 parseCaption valueOffset caption = do
   pState <- get
   case MP.runParser (runStateT captionParser pState) "" caption of
-    Right (prose, pStateNew) -> prose <$ put pStateNew
+    Right (prose, pStateNew) -> compressProse prose <$ put pStateNew --
     Left bundle -> do
       forM_ (MP.bundleErrors bundle) $ \err ->
         MP.registerParseError --
