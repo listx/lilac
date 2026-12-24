@@ -3,7 +3,7 @@
 :END:
 #+title: Data and State
 
-Freshness: 2c859f6d1ec5eae5d75246546b685a7a39de4106 (2026-12-23)
+Freshness: d470f42aaac86ad0b8e2cb03c198b130e996f911 (2026-12-24)
 
 * Entities
 
@@ -115,8 +115,15 @@ These files are the project. An author commits them.
 These are build outputs, which the ~.gitignore~ of ~lilac init~ leaves out of Git.
 Anyone can make them again from the shared files.
 
-  - Objects (~.lobj~): One next to each document. An object stays when its
-    document is renamed or removed, until someone deletes it.
+  - Objects (~.lobj~): One next to each document. ~lilac compile~ refuses two
+    documents that would have the same object, such as ~a.org~ and ~a.txt~
+    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(lilacCompile-shared-objects)][(lilacCompile-shared-objects)]]). An object stays when its document is
+    renamed or removed, until someone deletes it.
+
+  - The list of objects (~.objects~): Written by the ~Makefile~, not by Lilac. It
+    names the objects of the last build, so that ~make~ builds the archive again
+    when a document is gone ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:List of objects][make:List of objects]]). The
+    ~Makefile~ of ~lilac init~ has it too.
 
   - The archive (~.larc~): Wherever ~--out-file~ says. Its paths to objects,
     bibliographies, and images are relative to the directory where ~lilac
@@ -131,13 +138,16 @@ Anyone can make them again from the shared files.
     of these, in the directory where it belongs ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:prepareWrite][f:prepareWrite]]). They
     are gone when a subcommand ends, even if it fails. Only a run that is
     killed on the spot, or a crash of the machine, leaves them behind. The
-    ~.gitignore~ doesn't cover them, so ~git status~ then shows them.
+    ~.gitignore~ of ~lilac init~ covers them, so ~git status~ doesn't show them.
 
   - Lilac's own build: The ~Makefile~ of this repository also keeps sentinel
     files ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::gitignore:Makefile sentinels][gitignore:Makefile sentinels]]) and the
     ~.lilac-git-version~ file ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:gitVersionFile][f:gitVersionFile]]). For the site at
     [[https://lilac.funloop.org][lilac.funloop.org]], ~site~ is a Git repository of its own, whose ~gh-pages~
-    branch ~make publish~ pushes ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Publish][make:Publish]]).
+    branch ~make publish~ pushes ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Publish][make:Publish]]). In CI, it pushes to
+    a repository on the runner instead ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::(GHA-publish-local-remote)][(GHA-publish-local-remote)]]). A
+    second job then pushes that branch to GitHub, because only that job has a
+    token that can write ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::(GHA-publish-write)][(GHA-publish-write)]]).
 
 ** Only in memory
 
