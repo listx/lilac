@@ -624,6 +624,7 @@ failIfUnsupportedKeyword offset key =
           ("md", exportReason),
           ("odt", exportReason),
           ("texinfo", exportReason),
+          ("attr_html", attrHtmlReason), --
           ("begin", "Lilac doesn't support dynamic blocks, such as \"#+begin: clocktable\""), --
           ("call", "Lilac doesn't run blocks"), --
           ("results", resultsReason),
@@ -637,7 +638,7 @@ failIfUnsupportedKeyword offset key =
           ("srcname", spellingOf "name"),
           ("tblname", spellingOf "name")
         ]
-    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason :: String
+    fileReason, tagsReason, resultsReason, htmlHeadReason, exportReason, attrHtmlReason :: String
     fileReason = "Lilac only reads the content of the document itself"
     tagsReason = "Lilac weaves every heading, whatever its tags"
     resultsReason =
@@ -646,6 +647,8 @@ failIfUnsupportedKeyword offset key =
       "Lilac doesn't put it into the <head> of the page; use the \"injection\" of the \"htmlHead\" table of Lilac.toml instead, which goes into every page"
     exportReason =
       "Lilac has no use for text that is written for one export format, such as raw HTML; leave out the line, or write its text in Org instead"
+    attrHtmlReason =
+      "Lilac doesn't put HTML attributes onto the page; for a figure, use \"#+width:\" and \"#+height:\" for its size, and \"#+caption:\" for its alt text"
     spellingOf :: String -> String
     spellingOf newKey =
       "it is an old spelling of \"#+" <> newKey <> ":\"; write that instead"
