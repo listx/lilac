@@ -7,6 +7,8 @@ Freshness: 4bbc5e7f4d3207cc06127076aa4e645278bc1eee (2026-12-24)
 
 * Invariants
 
+Audited: 604b303a4042961ef01ef788698d94275c070346
+
 An invariant is a promise that Lilac makes to its users. Many pieces of code
 keep it together, so a change can break it without failing any one test.
 Breaking one hurts the people who use Lilac, not just a test. Each invariant
@@ -93,6 +95,35 @@ would write with what is on disk.
     an object alone when it is the same" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-compile][t:cli-compile]], and "leaves
     the archive alone..." in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-archive][t:cli-archive]], check this.
 
+** Tangling and weaving only write under ~--out-dir~
+
+Documents can come from someone else, such as those of a repository that you have
+just cloned. If a document could name any path, tangling it could replace any
+file that you are allowed to write.
+
+  - A tangle path can't be absolute, or go up with ~..~
+    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(blockMetaEntryParser-leavesOutDir)][(blockMetaEntryParser-leavesOutDir)]]). The tests
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0007-blocks-tangle-path-absolute][t:0007-blocks-tangle-path-absolute]] and
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0007-blocks-tangle-path-parent][t:0007-blocks-tangle-path-parent]] check this.
+
+  - ~lilac weave~ puts each page at the path of its object, so ~lilac archive~
+    refuses an object outside of the current directory
+    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:readObjectPath][f:readObjectPath]]). The test "refuses an object outside of the
+    current directory" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-archive][t:cli-archive]] checks this.
+
+  - The image of a figure isn't copied into the site if it is outside of the
+    current directory ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]]). We only print a
+    warning, and the page still links to it. This rule is /unchecked/.
+
+  - An archive can't name a path outside of ~--out-dir~ either. This rule is
+    /broken/. The checks above run before the archive is written, and
+    ~lilac tangle~ and ~lilac weave~ don't repeat them. So an archive that someone
+    edited by hand can still write anywhere.
+
+The promise is about the paths that Lilac reads. If you put a symbolic link into
+~--out-dir~ yourself, Lilac follows it
+([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:prepareWrite-link)][(f:prepareWrite-link)]]).
+
 ** Within an archive, every ~id:~ link and Noweb reference resolves
 
 Once ~lilac archive~ succeeds, tangling and weaving follow these links without
@@ -159,6 +190,41 @@ character, such as Make with its tabs, or Python with its indentation.
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacTangle-shared)][(f:lilacTangle-shared)]]). The test "fails for two tangle paths that lead
     to the same file" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this.
 
+** Lilac never drops the text of a document without saying so
+
+Lilac doesn't support all of Orgmode's syntax. Someone who is used to Orgmode
+will write some that it doesn't. If their text were missing from the page or from
+a tangled file, they may not notice for a long time. So Lilac either fails for
+such syntax, or weaves it as plain text, where the author can see it. The
+[[id:75bea01b-b487-4709-978b-2156f4233ebb][User Manual]] lists which is which.
+
+  - Lilac fails for a keyword that would pull in, generate, or leave out content,
+    such as ~#+include:~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfUnsupportedKeyword][f:failIfUnsupportedKeyword]]). The tests
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-doc-metadata-include][t:0002-doc-metadata-include]],
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-babel-and-spellings][t:0002-meta-babel-and-spellings]], and
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-doc-metadata-exclude-tags][t:0002-doc-metadata-exclude-tags]] check this.
+
+  - It fails for markup that Orgmode replaces with something else, such as a
+    macro or an export snippet. The tests
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0005-styled-strings-macro][t:0005-styled-strings-macro]] and
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0005-styled-strings-targets-and-snippets][t:0005-styled-strings-targets-and-snippets]] check this.
+
+  - It fails for a heading that Orgmode leaves out, such as one that starts with
+    ~COMMENT~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfLeftOutHeading][f:failIfLeftOutHeading]]), because its text would show
+    up on the page. The test [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0004-headings-left-out][t:0004-headings-left-out]] checks this.
+
+  - It fails for a block header that it doesn't know
+    ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:blockMetaEntryParser][f:blockMetaEntryParser]]), checked by
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0007-blocks-header-unknown-key][t:0007-blocks-header-unknown-key]].
+
+  - It fails for a keyword with text for the page, such as ~#+html:~. This rule
+    is /broken/. Lilac accepts any keyword that it has no use for at the top of a
+    document ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]]) or right above a table, and leaves
+    it out of the page without a word.
+
+Comments are not part of this promise, because leaving them out is what they are
+for. Neither are keywords that only hold settings, such as ~#+startup:~.
+
 ** An archive depends only on its objects
 
 A project can tangle the files that its documents need, such as a bibliography,
@@ -177,8 +243,13 @@ Links between pages, backlinks, and the frontend all find an element by its
 ~id~. If two elements had the same one, a link would land on the wrong one, and
 nothing would say so.
 
-  - The weaver makes each ~id~ from a tag for the kind of element and an
-    escaped name ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:encodeHtmlIdPart][f:encodeHtmlIdPart]]), and weaves copies of
+  - The weaver makes each ~id~ from a tag for the kind of element, and either a
+    number or an escaped name ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getLinkAnchor][f:getLinkAnchor]],
+    [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:encodeHtmlIdPart][f:encodeHtmlIdPart]]). The text of a heading or a glossary term is
+    not escaped, only cleaned up ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:toSafeHtmlId][f:toSafeHtmlId]]), so two of them can
+    end up the same. That is why their IDs have a section number or a cell
+    index too. A few elements that a page has only once, such as its title, have
+    a fixed ~id~ without a tag. The weaver also weaves copies of
     elements, such as those in the table of contents, without IDs
     ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:withoutHtmlIds][f:withoutHtmlIds]]). Every weave test checks the page that it
     weaves with [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveExpect][f:weaveExpect]]).
@@ -213,6 +284,8 @@ can hold anything.
     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-serve][t:cli-serve]] checks both.
 
 * Sharp edges
+
+Audited: 604b303a4042961ef01ef788698d94275c070346
 
   - A new directory of Org files needs two changes: The ~Makefile~ only
     compiles the Org files at the top level and in the directories that
@@ -275,10 +348,14 @@ can hold anything.
 
   - The parser has shortcuts for plain text: [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:startsPlainLine][f:startsPlainLine]],
     [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:plainWordsParser][f:plainWordsParser]], and [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:plainBlockTextParser][f:plainBlockTextParser]] each accept
-    text without trying the parsers for special syntax, because no such syntax
-    can start with the characters that they accept. If you add syntax that can,
-    such as a line that starts with a keyword made of letters, change them too.
-    Otherwise the parser takes it for plain text, and reports no error.
+    text without trying the parsers for special syntax. The first takes a line
+    that starts with a letter as more of the paragraph above it. The second takes
+    whole words of letters, digits, commas, periods, and apostrophes. The third
+    takes everything on a line of a block up to the next ~<~, ~@~, or space with a
+    ~(~ after it. If you add syntax that can start inside any of this, change
+    them too. In a block, that is syntax that starts with almost any other
+    character. Otherwise the parser takes it for plain text, and reports no
+    error.
 
   - ~lilac weave~ runs where ~lilac archive~ ran: The paths of objects,
     bibliographies, and images in an archive are relative to that directory
