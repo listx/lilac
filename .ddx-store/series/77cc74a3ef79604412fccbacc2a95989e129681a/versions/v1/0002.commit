@@ -1,0 +1,23 @@
+tree 54b7341a3b187736b06480f0d1d18ec90929b086
+parent bd2ccfa4ff57eeafc25f61a5bf75e29b280f6a3a
+author Linus Arver <linus@ucla.edu> 1798185592 +1100
+committer Linus Arver <linus@ucla.edu> 1798185592 +1100
+change-id rnylksruvtzvlunvkmtzyyntkvkmqlmy
+
+weave: fail for two documents with the same page
+
+If an archive has both a.lobj and a.obj, "lilac weave" writes one of
+them to a.html, and drops the other without a word. "lilac compile"
+never makes an object without the .lobj extension, so this only happens
+to someone who renames one, or who has a symbolic link in --out-dir. But
+a document that is missing from a site is easy to overlook.
+
+Fail before writing anything, as "lilac compile" and "lilac tangle"
+already do for two inputs with the same output. The error names both
+documents:
+
+    Found documents that have the same page:
+      /tmp/x/out/index.html: index.lobj, index.obj
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>

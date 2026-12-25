@@ -1,0 +1,28 @@
+tree 3bee2f12b191f8f628ea5e14608bce550326f33f
+parent 9deb006d4155102e392024e9d24afb17010ea803
+author Linus Arver <linus@ucla.edu> 1798185511 +1100
+committer Linus Arver <linus@ucla.edu> 1798185511 +1100
+change-id yyrlkvntzklxwpwsrqplosrlyyzwrqoz
+
+init: refuse to replace an existing vendor directory
+
+"lilac init --only-local-imports" could delete files of the user's. In a
+directory with a vendor/source-fonts or a vendor/package of its own, it
+exited with 0, and those two directories were gone.
+
+The problem is that the vendoring scripts replace the directories that
+they download into. f742e0c9 (init: leave the site and the other
+generated files alone, 2026-11-23) looked at vendor, but said that the
+scripts only add what is missing. That was already wrong for MathJax,
+since 86a34acc (build: verify the vendored downloads, 2026-11-16). Since
+a1a09648 (build: don't take a failed font download for a finished one,
+2026-12-24), it's wrong for the fonts too.
+
+Check vendor with the other files that the bootstrap makes, but only if
+we would download into it.
+
+An audit of the living docs found this. They promise that "lilac init"
+writes nothing if any of its files is already there.
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>

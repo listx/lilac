@@ -1,0 +1,571 @@
+series 77cc74a3ef79604412fccbacc2a95989e129681a
+author noreply@anthropic.com
+
+v1 on 9deb006
+  cover letter:
+    lilac: keep three promises that an audit found broken
+    
+    An audit of the living docs at 9deb006d (Merge series 221181e: tests:
+    find lilac when PATH has a relative directory, 2026-12-25) compared
+    every section with the code. In three cases the doc was right, and the
+    code was wrong. I reproduced each one before fixing it, and each fix
+    comes with a test that failed before.
+    
+    [patch 1] matters most, because users could lose files. [patch 2] and
+    [patch 3] fix failures that are unlikely, but that leave a site or a
+    project in a state that nobody asked for.
+    
+    Look hardest at [patch 3]. It adds a last step to the function that
+    every subcommand writes its files with. The other subcommands pass no
+    such step, so nothing should change for them.
+    
+    [patch 1] refuses any vendor directory, and not only one with the names
+    that we download into. So "lilac init --only-local-imports" stops
+    working in, for example, a Go project that vendors its dependencies.
+    Without the option, it still works there.
+    
+    The audit's corrections to the living docs are a series of their own.
+    Neither needs the other. I also merged the two for a trial, and all of
+    the checks passed.
+    
+    Living docs:
+      architecture: "Every subcommand writes its output through
+        writeFilesRobustly" is off for "lilac tangle", which calls
+        writeFilesRobustlyThen ([patch 3])
+      architecture: "lilac weave" also checks that no two documents have the
+        same page, in step 5 of its flow ([patch 2])
+      conventions: a step that can fail after the writes goes into
+        writeFilesRobustlyThen ([patch 3])
+      invariants: "A failed subcommand leaves the files on disk as they
+        were" holds in one more case, when a script can't be made
+        executable. It could get a rule for that ([patch 3])
+      invariants: the rule that "lilac init" writes nothing if any of its
+        files is already there also holds for vendor ([patch 1])
+      invariants: "Lilac never drops the text of a document without saying
+        so" could get a rule about shared pages ([patch 2])
+      invariants: "Lilac only rewrites a file whose contents changed" still
+        holds, because making a script executable leaves its modification
+        time alone, and the test for that still passes ([patch 3])
+    
+    Release notes:
+      "lilac init --only-local-imports" doesn't replace files in an existing
+        vendor directory anymore. It stops before writing anything
+        ([patch 1])
+      "lilac weave" fails for two documents that have the same page, instead
+        of dropping one ([patch 2])
+      "lilac tangle" changes nothing if it can't make a script executable
+        ([patch 3])
+    
+      [patch 1] init: refuse to replace an existing vendor directory
+      [patch 2] weave: fail for two documents with the same page
+      [patch 3] tangle: change nothing if a script can't be made executable
+      [patch 4] plan: note the shared pages, and a question about "lilac serve"
+  1 bd2ccfa
+  2 bb3130d
+  3 f7e3735
+  4 76359fc
+
+v1 of 77cc74a, by noreply@anthropic.com
+
+cover letter
+    1  lilac: keep three promises that an audit found broken
+    2  
+    3  An audit of the living docs at 9deb006d (Merge series 221181e: tests:
+    4  find lilac when PATH has a relative directory, 2026-12-25) compared
+    5  every section with the code. In three cases the doc was right, and the
+    6  code was wrong. I reproduced each one before fixing it, and each fix
+    7  comes with a test that failed before.
+    8  
+    9  [patch 1] matters most, because users could lose files. [patch 2] and
+   10  [patch 3] fix failures that are unlikely, but that leave a site or a
+   11  project in a state that nobody asked for.
+   12  
+   13  Look hardest at [patch 3]. It adds a last step to the function that
+   14  every subcommand writes its files with. The other subcommands pass no
+   15  such step, so nothing should change for them.
+   16  
+   17  [patch 1] refuses any vendor directory, and not only one with the names
+   18  that we download into. So "lilac init --only-local-imports" stops
+   19  working in, for example, a Go project that vendors its dependencies.
+   20  Without the option, it still works there.
+   21  
+   22  The audit's corrections to the living docs are a series of their own.
+   23  Neither needs the other. I also merged the two for a trial, and all of
+   24  the checks passed.
+   25  
+   26  Living docs:
+   27    architecture: "Every subcommand writes its output through
+   28      writeFilesRobustly" is off for "lilac tangle", which calls
+   29      writeFilesRobustlyThen ([patch 3])
+   30    architecture: "lilac weave" also checks that no two documents have the
+   31      same page, in step 5 of its flow ([patch 2])
+   32    conventions: a step that can fail after the writes goes into
+   33      writeFilesRobustlyThen ([patch 3])
+   34    invariants: "A failed subcommand leaves the files on disk as they
+   35      were" holds in one more case, when a script can't be made
+   36      executable. It could get a rule for that ([patch 3])
+   37    invariants: the rule that "lilac init" writes nothing if any of its
+   38      files is already there also holds for vendor ([patch 1])
+   39    invariants: "Lilac never drops the text of a document without saying
+   40      so" could get a rule about shared pages ([patch 2])
+   41    invariants: "Lilac only rewrites a file whose contents changed" still
+   42      holds, because making a script executable leaves its modification
+   43      time alone, and the test for that still passes ([patch 3])
+   44  
+   45  Release notes:
+   46    "lilac init --only-local-imports" doesn't replace files in an existing
+   47      vendor directory anymore. It stops before writing anything
+   48      ([patch 1])
+   49    "lilac weave" fails for two documents that have the same page, instead
+   50      of dropping one ([patch 2])
+   51    "lilac tangle" changes nothing if it can't make a script executable
+   52      ([patch 3])
+   53  
+   54    [patch 1] init: refuse to replace an existing vendor directory
+   55    [patch 2] weave: fail for two documents with the same page
+   56    [patch 3] tangle: change nothing if a script can't be made executable
+   57    [patch 4] plan: note the shared pages, and a question about "lilac serve"
+
+commit 1 of 4: bd2ccfa
+    1  init: refuse to replace an existing vendor directory
+    2  
+    3  "lilac init --only-local-imports" could delete files of the user's. In a
+    4  directory with a vendor/source-fonts or a vendor/package of its own, it
+    5  exited with 0, and those two directories were gone.
+    6  
+    7  The problem is that the vendoring scripts replace the directories that
+    8  they download into. f742e0c9 (init: leave the site and the other
+    9  generated files alone, 2026-11-23) looked at vendor, but said that the
+   10  scripts only add what is missing. That was already wrong for MathJax,
+   11  since 86a34acc (build: verify the vendored downloads, 2026-11-16). Since
+   12  a1a09648 (build: don't take a failed font download for a finished one,
+   13  2026-12-24), it's wrong for the fonts too.
+   14  
+   15  Check vendor with the other files that the bootstrap makes, but only if
+   16  we would download into it.
+   17  
+   18  An audit of the living docs found this. They promise that "lilac init"
+   19  writes nothing if any of its files is already there.
+   20  
+   21  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+   22  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ cli.org @@
+ 2586  2586  again). So we check these paths too
+ 2587  2587  [[(f:lilacInit-generatedPaths)]]. If we only checked the files above, ~lilac init~
+ 2588  2588  in a directory with a ~site~ of its own would overwrite its ~index.html~, and
+ 2589       -delete its ~vendor~ directory. The vendoring scripts of
+ 2590       -~--only-local-imports~ write into ~vendor~ too, but they only add to it what is
+ 2591       -missing, so a ~vendor~ directory that is already there is fine.
+       2589 +delete its ~vendor~ directory.
+       2590 +
+       2591 +With ~--only-local-imports~, we check ~vendor~ too
+       2592 +[[(f:lilacInit-vendor)]], because the vendoring scripts write into it. They
+       2593 +replace the directories in it that have the same names as theirs, such as
+       2594 +~vendor/source-fonts~. You may think that we could only check for those. However,
+       2595 +the new ~Makefile~ copies all of ~vendor~ into the site, so anything else in it
+       2596 +would get published along with the fonts. Without the option we don't download
+       2597 +anything, so a ~vendor~ directory that is already there is fine. See
+       2598 +[[(t:cli-init-vendor)]].
+ 2592  2599  
+ 2593  2600  #+name: f:lilacInit
+ 2594  2601  #+begin_src haskell
+
+@@ cli.org @@
+ 2606  2613              then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
+ 2607  2614              else []
+ 2608  2615        generatedPaths :: [FilePath]
+ 2609       -      generatedPaths = ["index.lobj", "hello-world.larc", ".objects", "site"] -- (ref:f:lilacInit-generatedPaths)
+       2616 +      generatedPaths =
+       2617 +        ["index.lobj", "hello-world.larc", ".objects", "site"] -- (ref:f:lilacInit-generatedPaths)
+       2618 +          <> ["vendor" | initOpts.onlyLocalImports] -- (ref:f:lilacInit-vendor)
+ 2610  2619    existingFiles <-
+ 2611  2620      filterM (D.doesPathExist . P.unsafeEncodeUtf) $ filesToWrite <> generatedPaths
+ 2612  2621    unless (null existingFiles) -- (ref:f:lilacInit-check-existing)
+
+@@ cli.org @@
+ 4177  4186      toString output `shouldContain` "\n  .objects"
+ 4178  4187      listDirectory fresh `shouldReturn` [".objects"]
+ 4179  4188      readFileBS (fresh </> ".objects") `shouldReturn` "mine"
+       4189 +  it "refuses to overwrite a vendor directory if it would download into it" $ \dir -> do
+       4190 +    let fresh = dir </> "fresh" -- (ref:t:cli-init-vendor)
+       4191 +        mine = fresh </> "vendor" </> "source-fonts" </> "mine.txt"
+       4192 +    createDirectoryIfMissing True $ fresh </> "vendor" </> "source-fonts"
+       4193 +    writeFileText mine "mine"
+       4194 +    (exitCode, output) <- runIn fresh "lilac" ["init", "--only-local-imports"]
+       4195 +    exitCode `shouldBe` ExitFailure 1
+       4196 +    toString output `shouldContain` "\n  vendor"
+       4197 +    listDirectory fresh `shouldReturn` ["vendor"]
+       4198 +    readFileBS mine `shouldReturn` "mine"
+       4199 +    runInOk fresh "lilac" ["init"]
+       4200 +    readFileBS mine `shouldReturn` "mine"
+ 4180  4201    it "says that make failed, without a backtrace" $ \dir -> do
+ 4181  4202      let fresh = dir </> "fresh"
+ 4182  4203      createDirectory fresh
+
+@@ bin/Main.hs @@ 4 lines folded
+
+@@ test/Lilac/CliSpec.hs @@ 12 lines folded
+
+commit 2 of 4: bb3130d
+    1  weave: fail for two documents with the same page
+    2  
+    3  If an archive has both a.lobj and a.obj, "lilac weave" writes one of
+    4  them to a.html, and drops the other without a word. "lilac compile"
+    5  never makes an object without the .lobj extension, so this only happens
+    6  to someone who renames one, or who has a symbolic link in --out-dir. But
+    7  a document that is missing from a site is easy to overlook.
+    8  
+    9  Fail before writing anything, as "lilac compile" and "lilac tangle"
+   10  already do for two inputs with the same output. The error names both
+   11  documents:
+   12  
+   13      Found documents that have the same page:
+   14        /tmp/x/out/index.html: index.lobj, index.obj
+   15  
+   16  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+   17  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ cli.org @@
+ 2014  2014  this is a bug in Lilac. Keeping all pages in memory at once is fine, because
+ 2015  2015  they are only a few hundred kilobytes each.
+ 2016  2016  
+       2017 +Two documents can also have the same page. ~lilac compile~ always makes an object
+       2018 +that ends with ~.lobj~, but someone can rename it, and ~lilac archive~ takes a file
+       2019 +with any name. The page of both ~a.lobj~ and ~a.obj~ is ~a.html~. Two different
+       2020 +paths can lead to the same page through a symbolic link in ~--out-dir~, too. We
+       2021 +would then write only one of the two pages, and the other document would be
+       2022 +missing from the site without a word. So we fail for them
+       2023 +[[(f:lilacWeave-shared-pages)]], with [[f:dieForSharedPaths]], as [[f:lilacTangle]]
+       2024 +does for its files. See [[(t:cli-weave-shared-pages)]].
+       2025 +
+ 2017  2026  #+name: f:lilacWeave
+ 2018  2027  #+begin_src haskell
+ 2019  2028  lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
+
+@@ cli.org @@
+ 2044  2053      $ [path | (path, _) <- assets]
+ 2045  2054      <> [outPath | (_, outPath, _) <- pages]
+ 2046  2055      <> [destPath | (_, destPath) <- images]
+       2056 +  sharedPages <- forM pages $ \(pageFp, outPath, _) ->
+       2057 +    (,) <$> D.canonicalizePath outPath <*> P.encodeUtf pageFp
+       2058 +  dieForSharedPaths "Found documents that have the same page:" sharedPages -- (ref:f:lilacWeave-shared-pages)
+ 2047  2059    imageFiles <- readFigureImages images -- (ref:f:lilacWeave-readFigureImages)
+ 2048  2060    changed <- -- (ref:f:lilacWeave-changedFiles)
+ 2049  2061      LU.changedFiles
+
+@@ cli.org @@
+ 4710  4722      toString output `shouldContain` "  out/img/a.svg: is a directory\n"
+ 4711  4723      doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
+ 4712  4724      doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
+       4725 +  it "fails for two documents with the same page before writing anything" $ \dir -> do
+       4726 +    writeFooOrg dir helloBlock
+       4727 +    buildFoo dir
+       4728 +    writeFileBS (dir </> "index.obj") =<< readFileBS (dir </> "foo.lobj") -- (ref:t:cli-weave-shared-pages)
+       4729 +    runInOk dir "lilac" ["archive", "index.lobj", "index.obj", "--out-file", "project.larc"]
+       4730 +    (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+       4731 +    exitCode `shouldBe` ExitFailure 1
+       4732 +    toString output `shouldContain` "Found documents that have the same page:\n"
+       4733 +    toString output `shouldContain` "out/index.html: index.lobj, index.obj"
+       4734 +    doesDirectoryExist (dir </> "out") `shouldReturn` False
+ 4713  4735    it "writes no page when a page has an HTML id twice" $ \dir -> do
+ 4714  4736      writeFooOrg dir $ helloBlock <> "\n#+name: other\n#+begin_src txt\nx\n#+end_src\n"
+ 4715  4737      buildFoo dir
+
+@@ bin/Main.hs @@ 3 lines folded
+
+@@ test/Lilac/CliSpec.hs @@ 10 lines folded
+
+commit 3 of 4: f7e3735
+    1  tangle: change nothing if a script can't be made executable
+    2  
+    3  If "lilac tangle" can't make a script executable, it fails after it has
+    4  already written all of the other files. It also shows the exception as
+    5  it is:
+    6  
+    7      lilac: Uncaught exception ghc-internal:GHC.Internal.IO.Exception.IOException:
+    8  
+    9      ./out/z.sh: setPermissions:setFileMode: permission denied (Operation not permitted)
+   10  
+   11  This happens for a script that isn't executable and belongs to someone
+   12  else, such as one that a symbolic link leads to.
+   13  
+   14  2c9353b6 (tangle: make a file with a shebang executable, 2026-11-22)
+   15  changed the modes after all of the writes. 96a94642 (write all of the
+   16  output of a subcommand, or none of it, 2026-12-23) then made the writes
+   17  all or nothing, but left the modes out.
+   18  
+   19  Change the modes as the last step of the write, while we can still put
+   20  the old files back. Also name the script in the error, without a
+   21  backtrace.
+   22  
+   23  An audit of the living docs found this. They promise that a failed
+   24  subcommand leaves the files on disk as they were.
+   25  
+   26  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+   27  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ cli.org @@
+ 3686  3705  If we just wrote one file after another, a full disk would leave us with some new
+ 3687  3706  files, some old ones, and one that is cut off in the middle. No run of Lilac
+ 3688  3707  would have made such a set of files, and ~make~ could take some of them to be up to
+ 3689       -date. So we do it in two steps:
+       3708 +date. The work is in [[f:writeFilesRobustlyThen]], which has two steps:
+ 3690  3709  
+ 3691  3710    1) Write each file under a temporary name, next to where it belongs
+ 3692  3711       [[(f:writeFilesRobustly-prepare)]]. If one of these writes fails, we remove
+
+@@ cli.org @@
+ 3705  3724  undo the others with [[f:undoReplacements]] [[(f:writeFilesRobustly-undo)]].
+ 3706  3725  Otherwise we remove the old files at the end [[(f:writeFilesRobustly-old-files)]].
+ 3707  3726  
+       3727 +A subcommand may have more to do that can fail, such as [[f:tangle]], which makes
+       3728 +scripts executable. It gives that to [[f:writeFilesRobustlyThen]] as ~lastStep~, and
+       3729 +we run it while we still have the old files
+       3730 +[[(f:writeFilesRobustly-last-step)]]. So if it fails, we put them back as well. The
+       3731 +last step has to undo its own changes itself, because we don't know what it did.
+       3732 +
+ 3708  3733  This is not perfect. If the machine crashes between two of the renames, only some
+ 3709  3734  of the files are new, and the temporary files stay behind. We can't rule this out,
+ 3710  3735  because no filesystem call renames several files at once. If we fail, the
+
+@@ cli.org @@
+ 3719  3744  #+name: f:writeFilesRobustly
+ 3720  3745  #+begin_src haskell
+ 3721  3746  writeFilesRobustly :: [(OsPath, ByteString)] -> IO ()
+ 3722       -writeFilesRobustly files = do
+       3747 +writeFilesRobustly = writeFilesRobustlyThen $ pure ()
+       3748 +#+end_src
+       3749 +
+       3750 +#+name: f:writeFilesRobustlyThen
+       3751 +#+begin_src haskell
+       3752 +writeFilesRobustlyThen :: IO () -> [(OsPath, ByteString)] -> IO ()
+       3753 +writeFilesRobustlyThen lastStep files = do
+ 3723  3754    temporaryPaths <- newIORef []
+ 3724  3755    replacements <- newIORef []
+ 3725  3756    let removeFiles :: [OsPath] -> IO ()
+
+@@ cli.org @@
+ 3730  3761    ( do
+ 3731  3762        finishers <- mapM (prepareWrite temporaryPaths replacements) $ zip [0 ..] files -- (ref:f:writeFilesRobustly-prepare)
+ 3732  3763        sequence_ finishers -- (ref:f:writeFilesRobustly-finish)
+       3764 +      lastStep -- (ref:f:writeFilesRobustly-last-step)
+ 3733  3765      )
+ 3734  3766      `onException` cleanUp
+ 3735  3767    removeFiles . mapMaybe (.oldFile) =<< readIORef replacements -- (ref:f:writeFilesRobustly-old-files)
+
+@@ cli.org @@
+ 1535  1536  tangle globalOpts tangleOpts archive blocks = do
+ 1536  1537    putStrLn' $ "Blocks to process: " <> (show $ length blocks)
+ 1537  1538    changed <- LU.changedFiles $ map (second TE.encodeUtf8) blocks -- (ref:f:tangle-changedFiles)
+ 1538       -  LU.writeFilesRobustly changed -- (ref:f:tangle-writeFilesRobustly)
+       1539 +  let scripts = LT.scriptPaths archive tangleOpts.outDir
+       1540 +  LU.writeFilesRobustlyThen (makeExecutable scripts) changed -- (ref:f:tangle-writeFilesRobustly)
+ 1539  1541    putStrLn' $ "Tangled: " <> (show $ length changed)
+ 1540  1542    mapM_ (printTangled . fst) changed
+ 1541  1543    putStrLn' $ "Skipped: " <> (show $ length blocks - length changed)
+ 1542       -  mapM_ makeExecutable $ LT.scriptPaths archive tangleOpts.outDir -- (ref:f:tangle-makeExecutable)
+ 1543  1544    where
+ 1544  1545      printTangled :: OsPath -> IO ()
+ 1545  1546      printTangled path = do
+
+@@ cli.org @@
+ 1557  1558  tangled paths are printed, because otherwise the output can be overly verbose.
+ 1558  1559  
+ 1559  1560  After writing the files, [[f:tangle]] makes each file with a shebang line
+ 1560       -executable [[(f:tangle-makeExecutable)]] (see
+       1561 +executable, with [[f:makeExecutable]] (see
+ 1561  1562  [[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:scriptPaths][f:scriptPaths]]). We do this for the files that were already there too. A file
+ 1562  1563  that an older version of Lilac tangled, or that someone copied without its
+ 1563  1564  mode, has the same contents, so we don't write it again. [[f:makeExecutable]] only
+
+@@ cli.org @@
+ 1566  1567  anything.
+ 1567  1568  
+ 1568  1569  The ~directory~ package only lets us set the executable bit of the owner of the
+ 1569       -file. That is the bit that Git records, and the user who tangles a file owns it,
+ 1570       -so this is enough to run it, and to commit it as an executable file.
+       1570 +file. That is the bit that Git records, and the user who tangles a file usually
+       1571 +owns it, so this is enough to run it, and to commit it as an executable file.
+ 1571  1572  
+ 1572  1573  #+name: f:makeExecutable
+ 1573  1574  #+begin_src haskell
+ 1574       -makeExecutable :: OsPath -> IO ()
+ 1575       -makeExecutable path = do
+ 1576       -  permissions <- D.getPermissions path
+ 1577       -  unless (D.executable permissions)
+ 1578       -    . D.setPermissions path
+ 1579       -    $ D.setOwnerExecutable True permissions
+       1575 +makeExecutable :: [OsPath] -> IO ()
+       1576 +makeExecutable paths = do
+       1577 +  oldPermissions <- newIORef []
+       1578 +  let makeOneExecutable :: OsPath -> IO ()
+       1579 +      makeOneExecutable path = do
+       1580 +        permissions <- D.getPermissions path
+       1581 +        unless (D.executable permissions) $ do
+       1582 +          modifyIORef' oldPermissions ((path, permissions) :)
+       1583 +          D.setPermissions path $ D.setOwnerExecutable True permissions
+       1584 +      failFor :: OsPath -> IOException -> IO ()
+       1585 +      failFor path e = die $ "could not make " <> show path <> " executable: " <> show e -- (ref:f:makeExecutable-failFor)
+       1586 +      undo = mapM_ (try @IOException . uncurry D.setPermissions) =<< readIORef oldPermissions -- (ref:f:makeExecutable-undo)
+       1587 +  forM_ paths (\path -> makeOneExecutable path `catch` failFor path) `onException` undo
+ 1580  1588  #+end_src
+ 1581  1589  
+       1590 +Only the owner of a file can change its mode. So this fails for a script that is
+       1591 +there already, isn't executable, and belongs to someone else. A tangle path can
+       1592 +lead to such a file through a symbolic link, for example. We then name the file
+       1593 +[[(f:makeExecutable-failFor)]], and take the executable bit away again from the
+       1594 +scripts that we gave it to [[(f:makeExecutable-undo)]]. [[f:tangle]] runs all of this
+       1595 +as the last step of [[f:writeFilesRobustlyThen]], which puts back the files that
+       1596 +we wrote. This way, a failure here changes nothing on disk either. See
+       1597 +[[(t:cli-tangle-chmod-fails)]].
+       1598 +
+ 1582  1599  ** Linting tangled paths
+ 1583  1600  :PROPERTIES:
+ 1584  1601  :ID:       a0b8abe5-5b1c-4dc4-b482-5dbd4b233471
+
+This test relies on not running as root, like the ones that use
+makeReadOnly(). If someone does run it as root, the change of the mode
+succeeds, so the test fails, and /dev/null of that machine stays
+executable for its owner. I couldn't find another file that is sure to
+exist, belongs to someone else, and can be written to.
+
+@@ cli.org @@
+ 4410  4442  write the file again. So its modification time stays the same
+ 4411  4443  [[(t:cli-tangle-executable-time)]], and ~make~ doesn't take it for a new file.
+ 4412  4444  
+       4445 +To see what happens if a script can't be made executable, a test needs a script
+       4446 +that belongs to someone else. ~/dev/null~ never belongs to an ordinary user, so we
+       4447 +make the path of the script a symbolic link to it
+       4448 +[[(t:cli-tangle-chmod-fails)]]. Another script comes before it, and has to lose
+       4449 +its executable bit again. As with [[f:makeReadOnly]], this only works if the user who
+       4450 +runs the tests isn't root.
+       4451 +
+ 4413  4452  #+name: t:cli-tangle
+ 4414  4453  #+begin_src haskell
+ 4415  4454  describe "lilac tangle" $ do
+
+@@ cli.org @@
+ 4583  4622      runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
+ 4584  4623      isExecutable (dir </> "hello.sh") `shouldReturn` True
+ 4585  4624      getModificationTime (dir </> "hello.sh") `shouldReturn` oldTime
+       4625 +  it "changes no file when it can't make one of them executable" $ \dir -> do
+       4626 +    let build text = do
+       4627 +          writeFooOrg dir
+       4628 +            $ "#+header: :tangle out/a.txt\n#+begin_src txt\n"
+       4629 +            <> text
+       4630 +            <> "\n#+end_src\n"
+       4631 +            <> T.concat
+       4632 +              [ "\n#+header: :tangle out/" <> name <> "\n#+header: :shebang #!/bin/sh\n#+begin_src sh\n:\n#+end_src\n"
+       4633 +              | name <- ["b.sh", "z.sh"]
+       4634 +              ]
+       4635 +          buildFoo dir
+       4636 +        script = dir </> "out" </> "b.sh"
+       4637 +    build "old"
+       4638 +    runInOk dir "lilac" ["tangle", "project.larc"]
+       4639 +    permissions <- getPermissions script
+       4640 +    setPermissions script $ setOwnerExecutable False permissions
+       4641 +    removeFile (dir </> "out" </> "z.sh")
+       4642 +    createFileLink "/dev/null" (dir </> "out" </> "z.sh") -- (ref:t:cli-tangle-chmod-fails)
+       4643 +    build "new"
+       4644 +    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+       4645 +    exitCode `shouldBe` ExitFailure 1
+       4646 +    toString output `shouldContain` "could not make \"./out/z.sh\" executable: "
+       4647 +    toString output `shouldNotContain` "Uncaught exception"
+       4648 +    toString output `shouldNotContain` "Tangled:"
+       4649 +    readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
+       4650 +    isExecutable script `shouldReturn` False
+       4651 +    (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "b.sh", "z.sh"]
+ 4586  4652  #+end_src
+ 4587  4653  
+ 4588  4654  ** ~lilac weave~
+
+@@ cli.org @@
+   27    27    ( newBroadcastTChanIO,
+   28    28      newTVarIO,
+   29    29    )
+   30       -import Control.Exception (SomeException, catch, evaluate, finally, throwIO, try)
+         30 +import Control.Exception (SomeException, catch, evaluate, finally, onException, throwIO, try)
+   31    31  import Data.Aeson (FromJSON, Value, eitherDecodeStrictText, encode)
+   32    32  import Data.ByteString.Lazy.Char8 qualified as LBS
+   33    33  import Data.FileEmbed (embedFile)
+
+@@ cli.org @@
+  206   206      mapMaybe,
+  207   207      maybe,
+  208   208      mempty,
+        209 +    modifyIORef',
+  209   210      newEmptyMVar,
+  210   211      newIORef,
+  211   212      newMVar,
+
+@@ cli.org @@
+ 3532  3549      readBytesOrDie,
+ 3533  3550      changedFiles,
+ 3534  3551      writeFilesRobustly,
+       3552 +    writeFilesRobustlyThen,
+ 3535  3553    )
+ 3536  3554  where
+ 3537  3555  
+
+@@ cli.org @@
+ 3594  3612  <<f:readBytesOrDie>>
+ 3595  3613  <<f:changedFiles>>
+ 3596  3614  <<f:writeFilesRobustly>>
+       3615 +<<f:writeFilesRobustlyThen>>
+ 3597  3616  <<data:Replacement>>
+ 3598  3617  <<f:undoReplacements>>
+ 3599  3618  <<f:prepareWrite>>
+
+@@ bin/Main.hs @@ 2 lines folded
+
+@@ bin/Main.hs @@ 1 lines folded
+
+@@ bin/Main.hs @@ 4 lines folded
+
+@@ bin/Main.hs @@ 19 lines folded
+
+@@ src/Lilac/Util.hs @@ 1 lines folded
+
+@@ src/Lilac/Util.hs @@ 5 lines folded
+
+@@ src/Lilac/Util.hs @@ 1 lines folded
+
+@@ test/Lilac/CliSpec.hs @@ 27 lines folded
+
+commit 4 of 4: 76359fc
+    1  plan: note the shared pages, and a question about "lilac serve"
+    2  
+    3  The audit of the living docs couldn't decide whether another website can
+    4  read what "lilac serve" shows. That needs a test in a browser, so add an
+    5  item for it.
+    6  
+    7  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+    8  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ plan.org @@
+   92    92  The first user would be a map of the repository at the end of a living docs
+   93    93  overview.
+   94    94  
+   95       -** TODO weave: fail for two documents that have the same page
+         95 +** DONE weave: fail for two documents that have the same page
+   96    96  
+   97    97  The page of ~a.lobj~ is ~a.html~, and so is that of ~a.obj~. If an archive has both,
+   98    98  ~lilac weave~ writes only one of the pages, and says nothing about the other. ~lilac
+
+@@ plan.org @@
+  105   105  ~unexpected space~. A space after any of the later semicolons is fine.
+  106   106  [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:citationParser][f:citationParser]] should skip the space after the first one too.
+  107   107  
+        108 +** TODO serve: check the ~Host~ header of a request
+        109 +
+        110 +~lilac serve~ promises to [[id:110f32c7-b8f8-4f7d-acf9-c7742f9f9e62][show the directory only to this machine]]. But it answers a
+        111 +request with any ~Host~ header, such as ~Host: evil.example~. So a website that you
+        112 +visit might be able to read the directory through your browser, if it makes its own
+        113 +name lead to ~127.0.0.1~ after the page has loaded. This is called DNS rebinding. We
+        114 +have not tried it in a browser. If it works, the server should refuse a request for
+        115 +a host that is neither the one from ~--host~ nor a name of this machine.
+        116 +
+  108   117  * Icebox
+  109   118  :PROPERTIES:
+  110   119  :ID:       dcfbeff2-5a2e-4a84-bdb7-dae80e867838

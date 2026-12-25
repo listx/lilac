@@ -1,0 +1,33 @@
+tree f17e2313de4c466b4c70237458a2c92e2cbac3d0
+parent bb3130dc172792a01be9b59add98952418f6d526
+author Linus Arver <linus@ucla.edu> 1798185761 +1100
+committer Linus Arver <linus@ucla.edu> 1798185761 +1100
+change-id wnsqsrqvzllnwmooxlwmozwyxqslouro
+
+tangle: change nothing if a script can't be made executable
+
+If "lilac tangle" can't make a script executable, it fails after it has
+already written all of the other files. It also shows the exception as
+it is:
+
+    lilac: Uncaught exception ghc-internal:GHC.Internal.IO.Exception.IOException:
+
+    ./out/z.sh: setPermissions:setFileMode: permission denied (Operation not permitted)
+
+This happens for a script that isn't executable and belongs to someone
+else, such as one that a symbolic link leads to.
+
+2c9353b6 (tangle: make a file with a shebang executable, 2026-11-22)
+changed the modes after all of the writes. 96a94642 (write all of the
+output of a subcommand, or none of it, 2026-12-23) then made the writes
+all or nothing, but left the modes out.
+
+Change the modes as the last step of the write, while we can still put
+the old files back. Also name the script in the error, without a
+backtrace.
+
+An audit of the living docs found this. They promise that a failed
+subcommand leaves the files on disk as they were.
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>

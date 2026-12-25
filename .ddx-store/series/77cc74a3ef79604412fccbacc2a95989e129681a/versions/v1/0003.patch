@@ -1,0 +1,446 @@
+From f7e3735ee97371c3a01e1c31183bc2d2b2c0e17e Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Fri, 25 Dec 2026 19:02:41 +1100
+Subject: [PATCH] tangle: change nothing if a script can't be made executable
+
+If "lilac tangle" can't make a script executable, it fails after it has
+already written all of the other files. It also shows the exception as
+it is:
+
+    lilac: Uncaught exception ghc-internal:GHC.Internal.IO.Exception.IOException:
+
+    ./out/z.sh: setPermissions:setFileMode: permission denied (Operation not permitted)
+
+This happens for a script that isn't executable and belongs to someone
+else, such as one that a symbolic link leads to.
+
+2c9353b6 (tangle: make a file with a shebang executable, 2026-11-22)
+changed the modes after all of the writes. 96a94642 (write all of the
+output of a subcommand, or none of it, 2026-12-23) then made the writes
+all or nothing, but left the modes out.
+
+Change the modes as the last step of the write, while we can still put
+the old files back. Also name the script in the error, without a
+backtrace.
+
+An audit of the living docs found this. They promise that a failed
+subcommand leaves the files on disk as they were.
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ cli.org               | 94 ++++++++++++++++++++++++++++++++++++-------
+ bin/Main.hs           | 26 +++++++-----
+ src/Lilac/Util.hs     |  7 +++-
+ test/Lilac/CliSpec.hs | 27 +++++++++++++
+ 4 files changed, 130 insertions(+), 24 deletions(-)
+
+diff --git a/cli.org b/cli.org
+index 6e036eb6..bd8ec3b8 100644
+--- a/cli.org
++++ b/cli.org
+@@ -25,11 +25,11 @@ import Control.Concurrent (forkIO, myThreadId, throwTo)
+ import Control.Concurrent.Async (mapConcurrently)
+ import Control.Concurrent.STM
+   ( newBroadcastTChanIO,
+     newTVarIO,
+   )
+-import Control.Exception (SomeException, catch, evaluate, finally, throwIO, try)
++import Control.Exception (SomeException, catch, evaluate, finally, onException, throwIO, try)
+ import Data.Aeson (FromJSON, Value, eitherDecodeStrictText, encode)
+ import Data.ByteString.Lazy.Char8 qualified as LBS
+ import Data.FileEmbed (embedFile)
+ import Data.Map.Strict qualified as M
+ import Data.Set qualified as Set
+@@ -204,10 +204,11 @@ import Relude
+     mapM,
+     mapM_,
+     mapMaybe,
+     maybe,
+     mempty,
++    modifyIORef',
+     newEmptyMVar,
+     newIORef,
+     newMVar,
+     not,
+     null,
+@@ -1533,15 +1534,15 @@ fails, we never claim to have tangled anything.
+ #+begin_src haskell
+ tangle :: GlobalOpts -> TangleOpts -> Archive -> [(OsPath, Text)] -> IO ()
+ tangle globalOpts tangleOpts archive blocks = do
+   putStrLn' $ "Blocks to process: " <> (show $ length blocks)
+   changed <- LU.changedFiles $ map (second TE.encodeUtf8) blocks -- (ref:f:tangle-changedFiles)
+-  LU.writeFilesRobustly changed -- (ref:f:tangle-writeFilesRobustly)
++  let scripts = LT.scriptPaths archive tangleOpts.outDir
++  LU.writeFilesRobustlyThen (makeExecutable scripts) changed -- (ref:f:tangle-writeFilesRobustly)
+   putStrLn' $ "Tangled: " <> (show $ length changed)
+   mapM_ (printTangled . fst) changed
+   putStrLn' $ "Skipped: " <> (show $ length blocks - length changed)
+-  mapM_ makeExecutable $ LT.scriptPaths archive tangleOpts.outDir -- (ref:f:tangle-makeExecutable)
+   where
+     printTangled :: OsPath -> IO ()
+     printTangled path = do
+       fp <- P.decodeUtf path
+       putStrLn $ "  " <> fp
+@@ -1555,32 +1556,48 @@ Most of the heavy lifting around determining /what/ to tangle is done by
+ [[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:expandRootBlocks][f:expandRootBlocks]], which [[f:lilacTangle]] calls before [[f:tangle]]. We sort the
+ paths so that the output is less confusing. Only
+ tangled paths are printed, because otherwise the output can be overly verbose.
+ 
+ After writing the files, [[f:tangle]] makes each file with a shebang line
+-executable [[(f:tangle-makeExecutable)]] (see
++executable, with [[f:makeExecutable]] (see
+ [[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:scriptPaths][f:scriptPaths]]). We do this for the files that were already there too. A file
+ that an older version of Lilac tangled, or that someone copied without its
+ mode, has the same contents, so we don't write it again. [[f:makeExecutable]] only
+ changes the mode of a file that isn't executable yet. Changing the mode doesn't
+ change the modification time of the file, so it doesn't make ~make~ rebuild
+ anything.
+ 
+ The ~directory~ package only lets us set the executable bit of the owner of the
+-file. That is the bit that Git records, and the user who tangles a file owns it,
+-so this is enough to run it, and to commit it as an executable file.
++file. That is the bit that Git records, and the user who tangles a file usually
++owns it, so this is enough to run it, and to commit it as an executable file.
+ 
+ #+name: f:makeExecutable
+ #+begin_src haskell
+-makeExecutable :: OsPath -> IO ()
+-makeExecutable path = do
+-  permissions <- D.getPermissions path
+-  unless (D.executable permissions)
+-    . D.setPermissions path
+-    $ D.setOwnerExecutable True permissions
++makeExecutable :: [OsPath] -> IO ()
++makeExecutable paths = do
++  oldPermissions <- newIORef []
++  let makeOneExecutable :: OsPath -> IO ()
++      makeOneExecutable path = do
++        permissions <- D.getPermissions path
++        unless (D.executable permissions) $ do
++          modifyIORef' oldPermissions ((path, permissions) :)
++          D.setPermissions path $ D.setOwnerExecutable True permissions
++      failFor :: OsPath -> IOException -> IO ()
++      failFor path e = die $ "could not make " <> show path <> " executable: " <> show e -- (ref:f:makeExecutable-failFor)
++      undo = mapM_ (try @IOException . uncurry D.setPermissions) =<< readIORef oldPermissions -- (ref:f:makeExecutable-undo)
++  forM_ paths (\path -> makeOneExecutable path `catch` failFor path) `onException` undo
+ #+end_src
+ 
++Only the owner of a file can change its mode. So this fails for a script that is
++there already, isn't executable, and belongs to someone else. A tangle path can
++lead to such a file through a symbolic link, for example. We then name the file
++[[(f:makeExecutable-failFor)]], and take the executable bit away again from the
++scripts that we gave it to [[(f:makeExecutable-undo)]]. [[f:tangle]] runs all of this
++as the last step of [[f:writeFilesRobustlyThen]], which puts back the files that
++we wrote. This way, a failure here changes nothing on disk either. See
++[[(t:cli-tangle-chmod-fails)]].
++
+ ** Linting tangled paths
+ :PROPERTIES:
+ :ID:       a0b8abe5-5b1c-4dc4-b482-5dbd4b233471
+ :END:
+ 
+@@ -3530,10 +3547,11 @@ module Lilac.Util
+     readFrom,
+     readFileOrDie,
+     readBytesOrDie,
+     changedFiles,
+     writeFilesRobustly,
++    writeFilesRobustlyThen,
+   )
+ where
+ 
+ import Control.Exception (IOException, catch, onException, try)
+ import Data.Kind (Type)
+@@ -3592,10 +3610,11 @@ import System.Posix.Process (getProcessID)
+ <<f:readFrom>>
+ <<f:readFileOrDie>>
+ <<f:readBytesOrDie>>
+ <<f:changedFiles>>
+ <<f:writeFilesRobustly>>
++<<f:writeFilesRobustlyThen>>
+ <<data:Replacement>>
+ <<f:undoReplacements>>
+ <<f:prepareWrite>>
+ #+end_src
+ 
+@@ -3684,11 +3703,11 @@ changedFiles = filterM $ \(path, bytes) -> do
+ 
+ [[f:writeFilesRobustly]] writes all of the output of a subcommand, or none of it.
+ If we just wrote one file after another, a full disk would leave us with some new
+ files, some old ones, and one that is cut off in the middle. No run of Lilac
+ would have made such a set of files, and ~make~ could take some of them to be up to
+-date. So we do it in two steps:
++date. The work is in [[f:writeFilesRobustlyThen]], which has two steps:
+ 
+   1) Write each file under a temporary name, next to where it belongs
+      [[(f:writeFilesRobustly-prepare)]]. If one of these writes fails, we remove
+      the temporary files again [[(f:writeFilesRobustly-cleanup)]], and no output has
+      changed.
+@@ -3703,10 +3722,16 @@ under a short name, so it doesn't notice if the real name is longer than the
+ filesystem allows. A file can also be a mount point, which can't be replaced. So
+ we keep the old files until all of the renames are done. If one of them fails, we
+ undo the others with [[f:undoReplacements]] [[(f:writeFilesRobustly-undo)]].
+ Otherwise we remove the old files at the end [[(f:writeFilesRobustly-old-files)]].
+ 
++A subcommand may have more to do that can fail, such as [[f:tangle]], which makes
++scripts executable. It gives that to [[f:writeFilesRobustlyThen]] as ~lastStep~, and
++we run it while we still have the old files
++[[(f:writeFilesRobustly-last-step)]]. So if it fails, we put them back as well. The
++last step has to undo its own changes itself, because we don't know what it did.
++
+ This is not perfect. If the machine crashes between two of the renames, only some
+ of the files are new, and the temporary files stay behind. We can't rule this out,
+ because no filesystem call renames several files at once. If we fail, the
+ directories that step 1 made stay behind too. We also can't take back what we
+ wrote into a device or a pipe. And the disk needs room for the old and the new
+@@ -3717,21 +3742,28 @@ instead, ~lilac tangle~ (or ~lilac weave~) would report success, and a build too
+ GNU Make would then go on with stale files.
+ 
+ #+name: f:writeFilesRobustly
+ #+begin_src haskell
+ writeFilesRobustly :: [(OsPath, ByteString)] -> IO ()
+-writeFilesRobustly files = do
++writeFilesRobustly = writeFilesRobustlyThen $ pure ()
++#+end_src
++
++#+name: f:writeFilesRobustlyThen
++#+begin_src haskell
++writeFilesRobustlyThen :: IO () -> [(OsPath, ByteString)] -> IO ()
++writeFilesRobustlyThen lastStep files = do
+   temporaryPaths <- newIORef []
+   replacements <- newIORef []
+   let removeFiles :: [OsPath] -> IO ()
+       removeFiles = mapM_ $ try @IOException . D.removeFile
+       cleanUp = do
+         undoReplacements =<< readIORef replacements -- (ref:f:writeFilesRobustly-undo)
+         removeFiles =<< readIORef temporaryPaths -- (ref:f:writeFilesRobustly-cleanup)
+   ( do
+       finishers <- mapM (prepareWrite temporaryPaths replacements) $ zip [0 ..] files -- (ref:f:writeFilesRobustly-prepare)
+       sequence_ finishers -- (ref:f:writeFilesRobustly-finish)
++      lastStep -- (ref:f:writeFilesRobustly-last-step)
+     )
+     `onException` cleanUp
+   removeFiles . mapMaybe (.oldFile) =<< readIORef replacements -- (ref:f:writeFilesRobustly-old-files)
+ #+end_src
+ 
+@@ -4408,10 +4440,17 @@ gone after a run that succeeds [[(t:cli-tangle-no-old-files)]].
+ 
+ If a script lost its executable bit, ~lilac tangle~ gives it back, but doesn't
+ write the file again. So its modification time stays the same
+ [[(t:cli-tangle-executable-time)]], and ~make~ doesn't take it for a new file.
+ 
++To see what happens if a script can't be made executable, a test needs a script
++that belongs to someone else. ~/dev/null~ never belongs to an ordinary user, so we
++make the path of the script a symbolic link to it
++[[(t:cli-tangle-chmod-fails)]]. Another script comes before it, and has to lose
++its executable bit again. As with [[f:makeReadOnly]], this only works if the user who
++runs the tests isn't root.
++
+ #+name: t:cli-tangle
+ #+begin_src haskell
+ describe "lilac tangle" $ do
+   it "writes each root block to its file" $ \dir -> do
+     writeFooOrg dir helloBlock
+@@ -4581,10 +4620,37 @@ describe "lilac tangle" $ do
+     setPermissions (dir </> "hello.sh") $ setOwnerExecutable False permissions
+     oldTime <- getModificationTime (dir </> "hello.sh") -- (ref:t:cli-tangle-executable-time)
+     runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
+     isExecutable (dir </> "hello.sh") `shouldReturn` True
+     getModificationTime (dir </> "hello.sh") `shouldReturn` oldTime
++  it "changes no file when it can't make one of them executable" $ \dir -> do
++    let build text = do
++          writeFooOrg dir
++            $ "#+header: :tangle out/a.txt\n#+begin_src txt\n"
++            <> text
++            <> "\n#+end_src\n"
++            <> T.concat
++              [ "\n#+header: :tangle out/" <> name <> "\n#+header: :shebang #!/bin/sh\n#+begin_src sh\n:\n#+end_src\n"
++              | name <- ["b.sh", "z.sh"]
++              ]
++          buildFoo dir
++        script = dir </> "out" </> "b.sh"
++    build "old"
++    runInOk dir "lilac" ["tangle", "project.larc"]
++    permissions <- getPermissions script
++    setPermissions script $ setOwnerExecutable False permissions
++    removeFile (dir </> "out" </> "z.sh")
++    createFileLink "/dev/null" (dir </> "out" </> "z.sh") -- (ref:t:cli-tangle-chmod-fails)
++    build "new"
++    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
++    exitCode `shouldBe` ExitFailure 1
++    toString output `shouldContain` "could not make \"./out/z.sh\" executable: "
++    toString output `shouldNotContain` "Uncaught exception"
++    toString output `shouldNotContain` "Tangled:"
++    readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
++    isExecutable script `shouldReturn` False
++    (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "b.sh", "z.sh"]
+ #+end_src
+ 
+ ** ~lilac weave~
+ 
+ The weaver should never make a page that has an HTML ~id~ twice, so no Org file can
+diff --git a/bin/Main.hs b/bin/Main.hs
+index 569befc0..4c2ea4a0 100644
+--- a/bin/Main.hs
++++ b/bin/Main.hs
+@@ -5,11 +5,11 @@ import Control.Concurrent (forkIO, myThreadId, throwTo)
+ import Control.Concurrent.Async (mapConcurrently)
+ import Control.Concurrent.STM
+   ( newBroadcastTChanIO,
+     newTVarIO,
+   )
+-import Control.Exception (SomeException, catch, evaluate, finally, throwIO, try)
++import Control.Exception (SomeException, catch, evaluate, finally, onException, throwIO, try)
+ import Data.Aeson (FromJSON, Value, eitherDecodeStrictText, encode)
+ import Data.ByteString.Lazy.Char8 qualified as LBS
+ import Data.FileEmbed (embedFile)
+ import Data.Map.Strict qualified as M
+ import Data.Set qualified as Set
+@@ -184,10 +184,11 @@ import Relude
+     mapM,
+     mapM_,
+     mapMaybe,
+     maybe,
+     mempty,
++    modifyIORef',
+     newEmptyMVar,
+     newIORef,
+     newMVar,
+     not,
+     null,
+@@ -871,31 +872,38 @@ dieForOutputPathsInTheWay paths = do
+ 
+ tangle :: GlobalOpts -> TangleOpts -> Archive -> [(OsPath, Text)] -> IO ()
+ tangle globalOpts tangleOpts archive blocks = do
+   putStrLn' $ "Blocks to process: " <> (show $ length blocks)
+   changed <- LU.changedFiles $ map (second TE.encodeUtf8) blocks --
+-  LU.writeFilesRobustly changed --
++  let scripts = LT.scriptPaths archive tangleOpts.outDir
++  LU.writeFilesRobustlyThen (makeExecutable scripts) changed --
+   putStrLn' $ "Tangled: " <> (show $ length changed)
+   mapM_ (printTangled . fst) changed
+   putStrLn' $ "Skipped: " <> (show $ length blocks - length changed)
+-  mapM_ makeExecutable $ LT.scriptPaths archive tangleOpts.outDir --
+   where
+     printTangled :: OsPath -> IO ()
+     printTangled path = do
+       fp <- P.decodeUtf path
+       putStrLn $ "  " <> fp
+     putStrLn' =
+       if globalOpts.color
+         then putStrLnColor boldWhite
+         else putStrLn
+ 
+-makeExecutable :: OsPath -> IO ()
+-makeExecutable path = do
+-  permissions <- D.getPermissions path
+-  unless (D.executable permissions)
+-    . D.setPermissions path
+-    $ D.setOwnerExecutable True permissions
++makeExecutable :: [OsPath] -> IO ()
++makeExecutable paths = do
++  oldPermissions <- newIORef []
++  let makeOneExecutable :: OsPath -> IO ()
++      makeOneExecutable path = do
++        permissions <- D.getPermissions path
++        unless (D.executable permissions) $ do
++          modifyIORef' oldPermissions ((path, permissions) :)
++          D.setPermissions path $ D.setOwnerExecutable True permissions
++      failFor :: OsPath -> IOException -> IO ()
++      failFor path e = die $ "could not make " <> show path <> " executable: " <> show e --
++      undo = mapM_ (try @IOException . uncurry D.setPermissions) =<< readIORef oldPermissions --
++  forM_ paths (\path -> makeOneExecutable path `catch` failFor path) `onException` undo
+ 
+ lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
+ lilacWeave globalOpts weaveOpts = do
+   when (isNothing weaveOpts.input && not (weaveOpts.writeCss || weaveOpts.writeJs)) --
+     $ die "Nothing to do: give an archive, --write-css, or --write-js."
+diff --git a/src/Lilac/Util.hs b/src/Lilac/Util.hs
+index 8f2c2a8e..a4bda144 100644
+--- a/src/Lilac/Util.hs
++++ b/src/Lilac/Util.hs
+@@ -3,10 +3,11 @@ module Lilac.Util
+     readFrom,
+     readFileOrDie,
+     readBytesOrDie,
+     changedFiles,
+     writeFilesRobustly,
++    writeFilesRobustlyThen,
+   )
+ where
+ 
+ import Control.Exception (IOException, catch, onException, try)
+ import Data.Kind (Type)
+@@ -89,21 +90,25 @@ changedFiles = filterM $ \(path, bytes) -> do
+   if isRegular == Right True --
+     then either (const True) (/= bytes) <$> try @IOException (P.IO.readFile' path)
+     else pure True
+ 
+ writeFilesRobustly :: [(OsPath, ByteString)] -> IO ()
+-writeFilesRobustly files = do
++writeFilesRobustly = writeFilesRobustlyThen $ pure ()
++
++writeFilesRobustlyThen :: IO () -> [(OsPath, ByteString)] -> IO ()
++writeFilesRobustlyThen lastStep files = do
+   temporaryPaths <- newIORef []
+   replacements <- newIORef []
+   let removeFiles :: [OsPath] -> IO ()
+       removeFiles = mapM_ $ try @IOException . D.removeFile
+       cleanUp = do
+         undoReplacements =<< readIORef replacements --
+         removeFiles =<< readIORef temporaryPaths --
+   ( do
+       finishers <- mapM (prepareWrite temporaryPaths replacements) $ zip [0 ..] files --
+       sequence_ finishers --
++      lastStep --
+     )
+     `onException` cleanUp
+   removeFiles . mapMaybe (.oldFile) =<< readIORef replacements --
+ 
+ type Replacement :: Type
+diff --git a/test/Lilac/CliSpec.hs b/test/Lilac/CliSpec.hs
+index b5b17c42..8e17f72f 100644
+--- a/test/Lilac/CliSpec.hs
++++ b/test/Lilac/CliSpec.hs
+@@ -482,10 +482,37 @@ spec = around withProject $ do
+       setPermissions (dir </> "hello.sh") $ setOwnerExecutable False permissions
+       oldTime <- getModificationTime (dir </> "hello.sh") --
+       runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
+       isExecutable (dir </> "hello.sh") `shouldReturn` True
+       getModificationTime (dir </> "hello.sh") `shouldReturn` oldTime
++    it "changes no file when it can't make one of them executable" $ \dir -> do
++      let build text = do
++            writeFooOrg dir
++              $ "#+header: :tangle out/a.txt\n#+begin_src txt\n"
++              <> text
++              <> "\n#+end_src\n"
++              <> T.concat
++                [ "\n#+header: :tangle out/" <> name <> "\n#+header: :shebang #!/bin/sh\n#+begin_src sh\n:\n#+end_src\n"
++                | name <- ["b.sh", "z.sh"]
++                ]
++            buildFoo dir
++          script = dir </> "out" </> "b.sh"
++      build "old"
++      runInOk dir "lilac" ["tangle", "project.larc"]
++      permissions <- getPermissions script
++      setPermissions script $ setOwnerExecutable False permissions
++      removeFile (dir </> "out" </> "z.sh")
++      createFileLink "/dev/null" (dir </> "out" </> "z.sh") --
++      build "new"
++      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
++      exitCode `shouldBe` ExitFailure 1
++      toString output `shouldContain` "could not make \"./out/z.sh\" executable: "
++      toString output `shouldNotContain` "Uncaught exception"
++      toString output `shouldNotContain` "Tangled:"
++      readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
++      isExecutable script `shouldReturn` False
++      (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "b.sh", "z.sh"]
+ 
+   describe "lilac weave" $ do
+     it "works with any locale" $ \dir -> do
+       let inC args = runIn dir "sh" ["-c", "LC_ALL=C lilac " <> args] --
+       writeFooOrg dir "#+header: :tangle caf\233.txt\n#+begin_src txt\nx\n#+end_src\n"
+-- 
+2.56.1
+

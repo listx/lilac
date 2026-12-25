@@ -1,0 +1,148 @@
+From bd2ccfa4ff57eeafc25f61a5bf75e29b280f6a3a Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Fri, 25 Dec 2026 18:58:31 +1100
+Subject: [PATCH] init: refuse to replace an existing vendor directory
+
+"lilac init --only-local-imports" could delete files of the user's. In a
+directory with a vendor/source-fonts or a vendor/package of its own, it
+exited with 0, and those two directories were gone.
+
+The problem is that the vendoring scripts replace the directories that
+they download into. f742e0c9 (init: leave the site and the other
+generated files alone, 2026-11-23) looked at vendor, but said that the
+scripts only add what is missing. That was already wrong for MathJax,
+since 86a34acc (build: verify the vendored downloads, 2026-11-16). Since
+a1a09648 (build: don't take a failed font download for a finished one,
+2026-12-24), it's wrong for the fonts too.
+
+Check vendor with the other files that the bootstrap makes, but only if
+we would download into it.
+
+An audit of the living docs found this. They promise that "lilac init"
+writes nothing if any of its files is already there.
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ cli.org               | 29 +++++++++++++++++++++++++----
+ bin/Main.hs           |  4 +++-
+ test/Lilac/CliSpec.hs | 12 ++++++++++++
+ 3 files changed, 40 insertions(+), 5 deletions(-)
+
+diff --git a/cli.org b/cli.org
+index a4e9b00a..9aa55b6f 100644
+--- a/cli.org
++++ b/cli.org
+@@ -2584,13 +2584,20 @@ The bootstrap writes more than these files: the object and the archive of the
+ new ~index.org~, the list of objects that ~make~ keeps in ~.objects~, and the site,
+ which ~make weave~ writes into ~site~ (and whose ~site/vendor~ it deletes and copies
+ again). So we check these paths too
+ [[(f:lilacInit-generatedPaths)]]. If we only checked the files above, ~lilac init~
+ in a directory with a ~site~ of its own would overwrite its ~index.html~, and
+-delete its ~vendor~ directory. The vendoring scripts of
+-~--only-local-imports~ write into ~vendor~ too, but they only add to it what is
+-missing, so a ~vendor~ directory that is already there is fine.
++delete its ~vendor~ directory.
++
++With ~--only-local-imports~, we check ~vendor~ too
++[[(f:lilacInit-vendor)]], because the vendoring scripts write into it. They
++replace the directories in it that have the same names as theirs, such as
++~vendor/source-fonts~. You may think that we could only check for those. However,
++the new ~Makefile~ copies all of ~vendor~ into the site, so anything else in it
++would get published along with the fonts. Without the option we don't download
++anything, so a ~vendor~ directory that is already there is fine. See
++[[(t:cli-init-vendor)]].
+ 
+ #+name: f:lilacInit
+ #+begin_src haskell
+ lilacInit :: GlobalOpts -> InitOpts -> IO ()
+ lilacInit globalOpts initOpts = do
+@@ -2604,11 +2611,13 @@ lilacInit globalOpts initOpts = do
+         ]
+           <> if initOpts.onlyLocalImports
+             then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
+             else []
+       generatedPaths :: [FilePath]
+-      generatedPaths = ["index.lobj", "hello-world.larc", ".objects", "site"] -- (ref:f:lilacInit-generatedPaths)
++      generatedPaths =
++        ["index.lobj", "hello-world.larc", ".objects", "site"] -- (ref:f:lilacInit-generatedPaths)
++          <> ["vendor" | initOpts.onlyLocalImports] -- (ref:f:lilacInit-vendor)
+   existingFiles <-
+     filterM (D.doesPathExist . P.unsafeEncodeUtf) $ filesToWrite <> generatedPaths
+   unless (null existingFiles) -- (ref:f:lilacInit-check-existing)
+     . die
+     . intercalate "\n"
+@@ -4175,10 +4184,22 @@ describe "lilac init" $ do
+     (exitCode, output) <- runIn fresh "lilac" ["init"]
+     exitCode `shouldBe` ExitFailure 1
+     toString output `shouldContain` "\n  .objects"
+     listDirectory fresh `shouldReturn` [".objects"]
+     readFileBS (fresh </> ".objects") `shouldReturn` "mine"
++  it "refuses to overwrite a vendor directory if it would download into it" $ \dir -> do
++    let fresh = dir </> "fresh" -- (ref:t:cli-init-vendor)
++        mine = fresh </> "vendor" </> "source-fonts" </> "mine.txt"
++    createDirectoryIfMissing True $ fresh </> "vendor" </> "source-fonts"
++    writeFileText mine "mine"
++    (exitCode, output) <- runIn fresh "lilac" ["init", "--only-local-imports"]
++    exitCode `shouldBe` ExitFailure 1
++    toString output `shouldContain` "\n  vendor"
++    listDirectory fresh `shouldReturn` ["vendor"]
++    readFileBS mine `shouldReturn` "mine"
++    runInOk fresh "lilac" ["init"]
++    readFileBS mine `shouldReturn` "mine"
+   it "says that make failed, without a backtrace" $ \dir -> do
+     let fresh = dir </> "fresh"
+     createDirectory fresh
+     writeFileText (fresh </> "notes.org") "Some notes.\n" -- (ref:t:cli-init-make-fails)
+     (exitCode, output) <- runIn fresh "lilac" ["init"]
+diff --git a/bin/Main.hs b/bin/Main.hs
+index 14ead598..531b4f3e 100644
+--- a/bin/Main.hs
++++ b/bin/Main.hs
+@@ -1153,11 +1153,13 @@ lilacInit globalOpts initOpts = do
+         ]
+           <> if initOpts.onlyLocalImports
+             then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
+             else []
+       generatedPaths :: [FilePath]
+-      generatedPaths = ["index.lobj", "hello-world.larc", ".objects", "site"] --
++      generatedPaths =
++        ["index.lobj", "hello-world.larc", ".objects", "site"] --
++          <> ["vendor" | initOpts.onlyLocalImports] --
+   existingFiles <-
+     filterM (D.doesPathExist . P.unsafeEncodeUtf) $ filesToWrite <> generatedPaths
+   unless (null existingFiles) --
+     . die
+     . intercalate "\n"
+diff --git a/test/Lilac/CliSpec.hs b/test/Lilac/CliSpec.hs
+index bf6cd231..5917b383 100644
+--- a/test/Lilac/CliSpec.hs
++++ b/test/Lilac/CliSpec.hs
+@@ -131,10 +131,22 @@ spec = around withProject $ do
+       (exitCode, output) <- runIn fresh "lilac" ["init"]
+       exitCode `shouldBe` ExitFailure 1
+       toString output `shouldContain` "\n  .objects"
+       listDirectory fresh `shouldReturn` [".objects"]
+       readFileBS (fresh </> ".objects") `shouldReturn` "mine"
++    it "refuses to overwrite a vendor directory if it would download into it" $ \dir -> do
++      let fresh = dir </> "fresh" --
++          mine = fresh </> "vendor" </> "source-fonts" </> "mine.txt"
++      createDirectoryIfMissing True $ fresh </> "vendor" </> "source-fonts"
++      writeFileText mine "mine"
++      (exitCode, output) <- runIn fresh "lilac" ["init", "--only-local-imports"]
++      exitCode `shouldBe` ExitFailure 1
++      toString output `shouldContain` "\n  vendor"
++      listDirectory fresh `shouldReturn` ["vendor"]
++      readFileBS mine `shouldReturn` "mine"
++      runInOk fresh "lilac" ["init"]
++      readFileBS mine `shouldReturn` "mine"
+     it "says that make failed, without a backtrace" $ \dir -> do
+       let fresh = dir </> "fresh"
+       createDirectory fresh
+       writeFileText (fresh </> "notes.org") "Some notes.\n" --
+       (exitCode, output) <- runIn fresh "lilac" ["init"]
+
+base-commit: 9deb006d4155102e392024e9d24afb17010ea803
+-- 
+2.56.1
+

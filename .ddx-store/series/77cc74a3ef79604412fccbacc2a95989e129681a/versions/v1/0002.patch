@@ -1,0 +1,131 @@
+From bb3130dc172792a01be9b59add98952418f6d526 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Fri, 25 Dec 2026 18:59:52 +1100
+Subject: [PATCH] weave: fail for two documents with the same page
+
+If an archive has both a.lobj and a.obj, "lilac weave" writes one of
+them to a.html, and drops the other without a word. "lilac compile"
+never makes an object without the .lobj extension, so this only happens
+to someone who renames one, or who has a symbolic link in --out-dir. But
+a document that is missing from a site is easy to overlook.
+
+Fail before writing anything, as "lilac compile" and "lilac tangle"
+already do for two inputs with the same output. The error names both
+documents:
+
+    Found documents that have the same page:
+      /tmp/x/out/index.html: index.lobj, index.obj
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ cli.org               | 22 ++++++++++++++++++++++
+ bin/Main.hs           |  3 +++
+ test/Lilac/CliSpec.hs | 10 ++++++++++
+ 3 files changed, 35 insertions(+)
+
+diff --git a/cli.org b/cli.org
+index 9aa55b6f..6e036eb6 100644
+--- a/cli.org
++++ b/cli.org
+@@ -2012,10 +2012,19 @@ for HTML ~id~ values that appear more than once [[(f:lilacWeave-duplicate-ids)]]
+ [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]]). If there are any, we fail without writing any HTML.
+ The way the weaver makes IDs should rule this out, so the message says that
+ this is a bug in Lilac. Keeping all pages in memory at once is fine, because
+ they are only a few hundred kilobytes each.
+ 
++Two documents can also have the same page. ~lilac compile~ always makes an object
++that ends with ~.lobj~, but someone can rename it, and ~lilac archive~ takes a file
++with any name. The page of both ~a.lobj~ and ~a.obj~ is ~a.html~. Two different
++paths can lead to the same page through a symbolic link in ~--out-dir~, too. We
++would then write only one of the two pages, and the other document would be
++missing from the site without a word. So we fail for them
++[[(f:lilacWeave-shared-pages)]], with [[f:dieForSharedPaths]], as [[f:lilacTangle]]
++does for its files. See [[(t:cli-weave-shared-pages)]].
++
+ #+name: f:lilacWeave
+ #+begin_src haskell
+ lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
+ lilacWeave globalOpts weaveOpts = do
+   when (isNothing weaveOpts.input && not (weaveOpts.writeCss || weaveOpts.writeJs)) -- (ref:f:lilacWeave-nothing-to-do)
+@@ -2042,10 +2051,13 @@ lilacWeave globalOpts weaveOpts = do
+         weaveOpts.input
+   dieForOutputPathsInTheWay -- (ref:f:lilacWeave-in-the-way)
+     $ [path | (path, _) <- assets]
+     <> [outPath | (_, outPath, _) <- pages]
+     <> [destPath | (_, destPath) <- images]
++  sharedPages <- forM pages $ \(pageFp, outPath, _) ->
++    (,) <$> D.canonicalizePath outPath <*> P.encodeUtf pageFp
++  dieForSharedPaths "Found documents that have the same page:" sharedPages -- (ref:f:lilacWeave-shared-pages)
+   imageFiles <- readFigureImages images -- (ref:f:lilacWeave-readFigureImages)
+   changed <- -- (ref:f:lilacWeave-changedFiles)
+     LU.changedFiles
+       $ [(path, TE.encodeUtf8 content) | (path, content) <- assets]
+       <> [(outPath, TE.encodeUtf8 html) | (_, outPath, html) <- pages]
+@@ -4708,10 +4720,20 @@ describe "lilac weave" $ do
+     (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+     exitCode `shouldBe` ExitFailure 1
+     toString output `shouldContain` "  out/img/a.svg: is a directory\n"
+     doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
+     doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
++  it "fails for two documents with the same page before writing anything" $ \dir -> do
++    writeFooOrg dir helloBlock
++    buildFoo dir
++    writeFileBS (dir </> "index.obj") =<< readFileBS (dir </> "foo.lobj") -- (ref:t:cli-weave-shared-pages)
++    runInOk dir "lilac" ["archive", "index.lobj", "index.obj", "--out-file", "project.larc"]
++    (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
++    exitCode `shouldBe` ExitFailure 1
++    toString output `shouldContain` "Found documents that have the same page:\n"
++    toString output `shouldContain` "out/index.html: index.lobj, index.obj"
++    doesDirectoryExist (dir </> "out") `shouldReturn` False
+   it "writes no page when a page has an HTML id twice" $ \dir -> do
+     writeFooOrg dir $ helloBlock <> "\n#+name: other\n#+begin_src txt\nx\n#+end_src\n"
+     buildFoo dir
+     archive <- readFileBS (dir </> "project.larc")
+     writeFileText (dir </> "project.larc")
+diff --git a/bin/Main.hs b/bin/Main.hs
+index 531b4f3e..569befc0 100644
+--- a/bin/Main.hs
++++ b/bin/Main.hs
+@@ -921,10 +921,13 @@ lilacWeave globalOpts weaveOpts = do
+         weaveOpts.input
+   dieForOutputPathsInTheWay --
+     $ [path | (path, _) <- assets]
+     <> [outPath | (_, outPath, _) <- pages]
+     <> [destPath | (_, destPath) <- images]
++  sharedPages <- forM pages $ \(pageFp, outPath, _) ->
++    (,) <$> D.canonicalizePath outPath <*> P.encodeUtf pageFp
++  dieForSharedPaths "Found documents that have the same page:" sharedPages --
+   imageFiles <- readFigureImages images --
+   changed <- --
+     LU.changedFiles
+       $ [(path, TE.encodeUtf8 content) | (path, content) <- assets]
+       <> [(outPath, TE.encodeUtf8 html) | (_, outPath, html) <- pages]
+diff --git a/test/Lilac/CliSpec.hs b/test/Lilac/CliSpec.hs
+index 5917b383..b5b17c42 100644
+--- a/test/Lilac/CliSpec.hs
++++ b/test/Lilac/CliSpec.hs
+@@ -606,10 +606,20 @@ spec = around withProject $ do
+       (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+       exitCode `shouldBe` ExitFailure 1
+       toString output `shouldContain` "  out/img/a.svg: is a directory\n"
+       doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
+       doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
++    it "fails for two documents with the same page before writing anything" $ \dir -> do
++      writeFooOrg dir helloBlock
++      buildFoo dir
++      writeFileBS (dir </> "index.obj") =<< readFileBS (dir </> "foo.lobj") --
++      runInOk dir "lilac" ["archive", "index.lobj", "index.obj", "--out-file", "project.larc"]
++      (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
++      exitCode `shouldBe` ExitFailure 1
++      toString output `shouldContain` "Found documents that have the same page:\n"
++      toString output `shouldContain` "out/index.html: index.lobj, index.obj"
++      doesDirectoryExist (dir </> "out") `shouldReturn` False
+     it "writes no page when a page has an HTML id twice" $ \dir -> do
+       writeFooOrg dir $ helloBlock <> "\n#+name: other\n#+begin_src txt\nx\n#+end_src\n"
+       buildFoo dir
+       archive <- readFileBS (dir </> "project.larc")
+       writeFileText (dir </> "project.larc")
+-- 
+2.56.1
+
