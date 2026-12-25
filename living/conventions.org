@@ -7,7 +7,7 @@ Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
 
 * Literate programming
 
-Audited: 604b303a4042961ef01ef788698d94275c070346
+Audited: 9deb006d4155102e392024e9d24afb17010ea803
 
   - Every source file comes from a block: Change the Org block, never the
     tangled file, because the next ~make tangle~ overwrites it. Create a new
@@ -37,7 +37,7 @@ Audited: 604b303a4042961ef01ef788698d94275c070346
 
 * Haskell
 
-Audited: 604b303a4042961ef01ef788698d94275c070346
+Audited: 9deb006d4155102e392024e9d24afb17010ea803
 
   - Style: [[https://github.com/tweag/ormolu][Ormolu]] formats all Haskell code, as one of the linters
     ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run linters][make:Run linters]]). We build with ~-Weverything~
@@ -54,9 +54,12 @@ Audited: 604b303a4042961ef01ef788698d94275c070346
     type that goes into an object or an archive derives ~FromJSON~ with
     ~deriving anyclass~, but ~ToJSON~ with ~deriving (ToJSON) via Generically~. This
     is because ~deriving anyclass~ gives a slow ~ToJSON~, which builds a tree of
-    JSON values before it writes any text. A type that is a single string in
-    JSON, such as [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]] or [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::newtype:GPath][newtype:GPath]], has
-    instances that we write by hand. We also write the instances of
+    JSON values before it writes any text. A type that is the key of a map,
+    such as [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]] or [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::newtype:GPath][newtype:GPath]], needs instances of
+    ~ToJSONKey~ and ~FromJSONKey~ that we write by hand, if the map should be an
+    object in JSON ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::instance:ToJSONKey GPath][instance:ToJSONKey GPath]]). With derived ones, as
+    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::newtype:OID][newtype:OID]] has, the map becomes a list of pairs. ~LinkOid~ and
+    ~GPath~ have a ~FromJSON~ written by hand too. We also write the instances of
     [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]] by hand, so that they can work on its objects in
     parallel ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:ToJSON Archive][instance:ToJSON Archive]]). Records use ~OverloadedRecordDot~, so write
     ~obj.orgDoc.cells~, not a selector function. The full list of language
@@ -141,7 +144,7 @@ Audited: 604b303a4042961ef01ef788698d94275c070346
 
 * Tests
 
-Audited: 604b303a4042961ef01ef788698d94275c070346
+Audited: 9deb006d4155102e392024e9d24afb17010ea803
 
   - Next to the code: Put a test right after the code that it tests, or under
     a "Tests" heading at the end of its section. Only the test module that
@@ -173,7 +176,7 @@ Audited: 604b303a4042961ef01ef788698d94275c070346
 
 * Other languages
 
-Audited: 604b303a4042961ef01ef788698d94275c070346
+Audited: 9deb006d4155102e392024e9d24afb17010ea803
 
   - ClojureScript: [[https://github.com/eraserhd/parinfer-rust][parinfer-rust]] checks the indentation of the frontend
     ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run linters][make:Run linters]]). After a change to [[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::ns:lilac.core][fe.org]],

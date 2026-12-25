@@ -7,7 +7,7 @@ Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
 
 * Invariants
 
-Audited: 604b303a4042961ef01ef788698d94275c070346
+Audited: 9deb006d4155102e392024e9d24afb17010ea803
 
 An invariant is a promise that Lilac makes to its users. Many pieces of code
 keep it together, so a change can break it without failing any one test.
@@ -143,8 +143,9 @@ file with a hole in it, and a broken ~id:~ link would give a page with a dead
 link. ~file:~ links are not part of this promise, because ~lilac weave~ checks them
 ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenFileLinks][f:findBrokenFileLinks]]).
 
-  - Every ~id:~ link resolves to a document, a heading, a block, or a line label
-    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenLinks][f:findBrokenLinks]]). The tests [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0401-broken-links-noweb][t:0401-broken-links-noweb]]
+  - Every ~id:~ link resolves to a document, a heading, a line label, or a cell
+    with a name, such as a block, a table, or a figure
+    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenLinks][f:findBrokenLinks]], [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkSymbols][f:mkSymbols]]). The tests [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0401-broken-links-noweb][t:0401-broken-links-noweb]]
     and the other ~t:0401-*~ tests check this.
 
   - Every Noweb reference names a block that exists
@@ -247,7 +248,17 @@ such syntax, or weaves it as plain text, where the author can see it. The
     [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-attr-html][t:0002-meta-attr-html]] checks this.
 
 Comments are not part of this promise, because leaving them out is what they are
-for. Neither are keywords that only hold settings, such as ~#+startup:~.
+for. Neither is any other keyword that Lilac has no use for
+([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]], [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:metaEntryParser][f:metaEntryParser]]). Org files have many
+harmless ones, such as ~#+startup:~, so Lilac ignores them all. It can't tell a
+misspelled keyword from a harmless one, so the text of a ~#+captoin:~ line goes
+missing without a word.
+
+Lilac also hides two things on purpose. An ~index~ block isn't woven unless it has
+~:hidden false~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:blockStartParser-hide-index-block)][(f:blockStartParser-hide-index-block)]]), because the site
+contents already show what is in it. A row of a table that starts with a marking
+character such as ~!~ isn't woven either ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getWovenRows][f:getWovenRows]]), because
+Orgmode hides it too.
 
 ** An archive depends only on its objects
 
@@ -311,7 +322,7 @@ can hold anything.
 
 * Sharp edges
 
-Audited: 604b303a4042961ef01ef788698d94275c070346
+Audited: 9deb006d4155102e392024e9d24afb17010ea803
 
   - A new directory of Org files needs two changes: The ~Makefile~ only
     compiles the Org files at the top level and in the directories that
