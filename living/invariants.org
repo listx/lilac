@@ -3,7 +3,7 @@
 :END:
 #+title: Invariants and Sharp Edges
 
-Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+Freshness: 9e166bfb0af167e558fef0df6c6af14faada7de9 (2026-12-25)
 
 * Invariants
 
@@ -53,11 +53,15 @@ stale output for an up-to-date one.
 
   - ~lilac init~ writes nothing if any of its files is already there
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]]). This includes the files that its build makes, such as
-    ~.objects~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacInit-generatedPaths)][(f:lilacInit-generatedPaths)]]). The tests "refuses to
-    overwrite an existing project", "...a site that is already there", and "...a
-    .objects file that is already there" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-init][t:cli-init]] check
-    this. The one exception to the promise is the build that it runs afterwards.
-    If that fails, the new files stay, because they are what the author has to fix
+    ~.objects~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacInit-generatedPaths)][(f:lilacInit-generatedPaths)]]). With
+    ~--only-local-imports~, it includes ~vendor~ too
+    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacInit-vendor)][(f:lilacInit-vendor)]]), because the scripts that download into it
+    replace directories there. The tests "refuses to overwrite an existing
+    project", "...a site that is already there", "...a .objects file that is
+    already there", and "...a vendor directory if it would download into it" in
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-init][t:cli-init]] check this. The one exception to the promise is the build that
+    it runs afterwards. If that fails, the new files stay, because they are what
+    the author has to fix
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]]).
 
   - If a write fails, such as on a full disk, no file changes
@@ -69,6 +73,13 @@ stale output for an up-to-date one.
     we put back the ones that we already replaced
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:undoReplacements][f:undoReplacements]]). The test "puts the files that it replaced
     back when it can't replace one of them" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this.
+
+  - If ~lilac tangle~ can't make a script executable, such as one that belongs to
+    someone else, we put the old files back too
+    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:writeFilesRobustly-last-step)][(f:writeFilesRobustly-last-step)]]). The scripts that we already made
+    executable get their old modes back ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:makeExecutable-undo)][(f:makeExecutable-undo)]]).
+    The test "changes no file when it can't make one of them executable" in
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this.
 
 ** Lilac only rewrites a file whose contents changed
 :PROPERTIES:
@@ -247,6 +258,12 @@ such syntax, or weaves it as plain text, where the author can see it. The
     for the reader ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:failIfUnsupportedKeyword-attr-html)][(f:failIfUnsupportedKeyword-attr-html)]]). The test
     [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-attr-html][t:0002-meta-attr-html]] checks this.
 
+  - ~lilac weave~ fails for two documents that have the same page, such as
+    those of ~a.lobj~ and ~a.obj~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacWeave-shared-pages)][(f:lilacWeave-shared-pages)]]).
+    Otherwise one of the two would be missing from the site. The test "fails for
+    two documents with the same page before writing anything" in
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-weave][t:cli-weave]] checks this.
+
 Comments are not part of this promise, because leaving them out is what they are
 for. Neither is any other keyword that Lilac has no use for
 ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]], [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:metaEntryParser][f:metaEntryParser]]). Org files have many
@@ -372,9 +389,10 @@ Audited: 9deb006d4155102e392024e9d24afb17010ea803
     under temporary names, and then rename them one after another
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:writeFilesRobustly-finish)][(f:writeFilesRobustly-finish)]]). No filesystem call renames several
     files at once, so a crash between two renames leaves only some of them new.
-    If a rename fails, we normally put the old files back. But we keep them as
-    hard links ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:prepareWrite-createLink)][(f:prepareWrite-createLink)]]), so on a filesystem without
-    those, the files that we already replaced stay new.
+    If a rename fails, or the last step after them, we normally put the old files
+    back. But we keep them as hard links
+    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:prepareWrite-createLink)][(f:prepareWrite-createLink)]]), so on a filesystem without those,
+    the files that we already replaced stay new.
 
   - Objects outlive their documents: The object of a renamed or removed
     document stays on disk, and one from an older version of Lilac can fail to
