@@ -133,6 +133,18 @@ spec = around withProject $ do
       toString output `shouldContain` "\n  .objects"
       listDirectory fresh `shouldReturn` [".objects"]
       readFileBS (fresh </> ".objects") `shouldReturn` "mine"
+    it "refuses to overwrite a vendor directory if it would download into it" $ \dir -> do
+      let fresh = dir </> "fresh" --
+          mine = fresh </> "vendor" </> "source-fonts" </> "mine.txt"
+      createDirectoryIfMissing True $ fresh </> "vendor" </> "source-fonts"
+      writeFileText mine "mine"
+      (exitCode, output) <- runIn fresh "lilac" ["init", "--only-local-imports"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "\n  vendor"
+      listDirectory fresh `shouldReturn` ["vendor"]
+      readFileBS mine `shouldReturn` "mine"
+      runInOk fresh "lilac" ["init"]
+      readFileBS mine `shouldReturn` "mine"
     it "says that make failed, without a backtrace" $ \dir -> do
       let fresh = dir </> "fresh"
       createDirectory fresh
@@ -472,6 +484,33 @@ spec = around withProject $ do
       runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
       isExecutable (dir </> "hello.sh") `shouldReturn` True
       getModificationTime (dir </> "hello.sh") `shouldReturn` oldTime
+    it "changes no file when it can't make one of them executable" $ \dir -> do
+      let build text = do
+            writeFooOrg dir
+              $ "#+header: :tangle out/a.txt\n#+begin_src txt\n"
+              <> text
+              <> "\n#+end_src\n"
+              <> T.concat
+                [ "\n#+header: :tangle out/" <> name <> "\n#+header: :shebang #!/bin/sh\n#+begin_src sh\n:\n#+end_src\n"
+                | name <- ["b.sh", "z.sh"]
+                ]
+            buildFoo dir
+          script = dir </> "out" </> "b.sh"
+      build "old"
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      permissions <- getPermissions script
+      setPermissions script $ setOwnerExecutable False permissions
+      removeFile (dir </> "out" </> "z.sh")
+      createFileLink "/dev/null" (dir </> "out" </> "z.sh") --
+      build "new"
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "could not make \"./out/z.sh\" executable: "
+      toString output `shouldNotContain` "Uncaught exception"
+      toString output `shouldNotContain` "Tangled:"
+      readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
+      isExecutable script `shouldReturn` False
+      (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "b.sh", "z.sh"]
 
   describe "lilac weave" $ do
     it "works with any locale" $ \dir -> do
@@ -596,6 +635,16 @@ spec = around withProject $ do
       toString output `shouldContain` "  out/img/a.svg: is a directory\n"
       doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
       doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
+    it "fails for two documents with the same page before writing anything" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      writeFileBS (dir </> "index.obj") =<< readFileBS (dir </> "foo.lobj") --
+      runInOk dir "lilac" ["archive", "index.lobj", "index.obj", "--out-file", "project.larc"]
+      (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "Found documents that have the same page:\n"
+      toString output `shouldContain` "out/index.html: index.lobj, index.obj"
+      doesDirectoryExist (dir </> "out") `shouldReturn` False
     it "writes no page when a page has an HTML id twice" $ \dir -> do
       writeFooOrg dir $ helloBlock <> "\n#+name: other\n#+begin_src txt\nx\n#+end_src\n"
       buildFoo dir

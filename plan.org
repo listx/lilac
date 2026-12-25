@@ -92,7 +92,7 @@ The header should work as follows:
 The first user would be a map of the repository at the end of a living docs
 overview.
 
-** TODO weave: fail for two documents that have the same page
+** DONE weave: fail for two documents that have the same page
 
 The page of ~a.lobj~ is ~a.html~, and so is that of ~a.obj~. If an archive has both,
 ~lilac weave~ writes only one of the pages, and says nothing about the other. ~lilac
@@ -104,6 +104,15 @@ with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForSharedPaths][f:dieForSha
 ~[cite:see;also @key]~ works, but ~[cite:see; also @key]~ fails to compile with
 ~unexpected space~. A space after any of the later semicolons is fine.
 [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:citationParser][f:citationParser]] should skip the space after the first one too.
+
+** TODO serve: check the ~Host~ header of a request
+
+~lilac serve~ promises to [[id:110f32c7-b8f8-4f7d-acf9-c7742f9f9e62][show the directory only to this machine]]. But it answers a
+request with any ~Host~ header, such as ~Host: evil.example~. So a website that you
+visit might be able to read the directory through your browser, if it makes its own
+name lead to ~127.0.0.1~ after the page has loaded. This is called DNS rebinding. We
+have not tried it in a browser. If it works, the server should refuse a request for
+a host that is neither the one from ~--host~ nor a name of this machine.
 
 * Icebox
 :PROPERTIES:

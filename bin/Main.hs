@@ -7,7 +7,7 @@ import Control.Concurrent.STM
   ( newBroadcastTChanIO,
     newTVarIO,
   )
-import Control.Exception (SomeException, catch, evaluate, finally, throwIO, try)
+import Control.Exception (SomeException, catch, evaluate, finally, onException, throwIO, try)
 import Data.Aeson (FromJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
@@ -186,6 +186,7 @@ import Relude
     mapMaybe,
     maybe,
     mempty,
+    modifyIORef',
     newEmptyMVar,
     newIORef,
     newMVar,
@@ -873,11 +874,11 @@ tangle :: GlobalOpts -> TangleOpts -> Archive -> [(OsPath, Text)] -> IO ()
 tangle globalOpts tangleOpts archive blocks = do
   putStrLn' $ "Blocks to process: " <> (show $ length blocks)
   changed <- LU.changedFiles $ map (second TE.encodeUtf8) blocks --
-  LU.writeFilesRobustly changed --
+  let scripts = LT.scriptPaths archive tangleOpts.outDir
+  LU.writeFilesRobustlyThen (makeExecutable scripts) changed --
   putStrLn' $ "Tangled: " <> (show $ length changed)
   mapM_ (printTangled . fst) changed
   putStrLn' $ "Skipped: " <> (show $ length blocks - length changed)
-  mapM_ makeExecutable $ LT.scriptPaths archive tangleOpts.outDir --
   where
     printTangled :: OsPath -> IO ()
     printTangled path = do
@@ -888,12 +889,19 @@ tangle globalOpts tangleOpts archive blocks = do
         then putStrLnColor boldWhite
         else putStrLn
 
-makeExecutable :: OsPath -> IO ()
-makeExecutable path = do
-  permissions <- D.getPermissions path
-  unless (D.executable permissions)
-    . D.setPermissions path
-    $ D.setOwnerExecutable True permissions
+makeExecutable :: [OsPath] -> IO ()
+makeExecutable paths = do
+  oldPermissions <- newIORef []
+  let makeOneExecutable :: OsPath -> IO ()
+      makeOneExecutable path = do
+        permissions <- D.getPermissions path
+        unless (D.executable permissions) $ do
+          modifyIORef' oldPermissions ((path, permissions) :)
+          D.setPermissions path $ D.setOwnerExecutable True permissions
+      failFor :: OsPath -> IOException -> IO ()
+      failFor path e = die $ "could not make " <> show path <> " executable: " <> show e --
+      undo = mapM_ (try @IOException . uncurry D.setPermissions) =<< readIORef oldPermissions --
+  forM_ paths (\path -> makeOneExecutable path `catch` failFor path) `onException` undo
 
 lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
 lilacWeave globalOpts weaveOpts = do
@@ -923,6 +931,9 @@ lilacWeave globalOpts weaveOpts = do
     $ [path | (path, _) <- assets]
     <> [outPath | (_, outPath, _) <- pages]
     <> [destPath | (_, destPath) <- images]
+  sharedPages <- forM pages $ \(pageFp, outPath, _) ->
+    (,) <$> D.canonicalizePath outPath <*> P.encodeUtf pageFp
+  dieForSharedPaths "Found documents that have the same page:" sharedPages --
   imageFiles <- readFigureImages images --
   changed <- --
     LU.changedFiles
@@ -1155,7 +1166,9 @@ lilacInit globalOpts initOpts = do
             then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
             else []
       generatedPaths :: [FilePath]
-      generatedPaths = ["index.lobj", "hello-world.larc", ".objects", "site"] --
+      generatedPaths =
+        ["index.lobj", "hello-world.larc", ".objects", "site"] --
+          <> ["vendor" | initOpts.onlyLocalImports] --
   existingFiles <-
     filterM (D.doesPathExist . P.unsafeEncodeUtf) $ filesToWrite <> generatedPaths
   unless (null existingFiles) --

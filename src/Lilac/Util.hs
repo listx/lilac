@@ -5,6 +5,7 @@ module Lilac.Util
     readBytesOrDie,
     changedFiles,
     writeFilesRobustly,
+    writeFilesRobustlyThen,
   )
 where
 
@@ -91,7 +92,10 @@ changedFiles = filterM $ \(path, bytes) -> do
     else pure True
 
 writeFilesRobustly :: [(OsPath, ByteString)] -> IO ()
-writeFilesRobustly files = do
+writeFilesRobustly = writeFilesRobustlyThen $ pure ()
+
+writeFilesRobustlyThen :: IO () -> [(OsPath, ByteString)] -> IO ()
+writeFilesRobustlyThen lastStep files = do
   temporaryPaths <- newIORef []
   replacements <- newIORef []
   let removeFiles :: [OsPath] -> IO ()
@@ -102,6 +106,7 @@ writeFilesRobustly files = do
   ( do
       finishers <- mapM (prepareWrite temporaryPaths replacements) $ zip [0 ..] files --
       sequence_ finishers --
+      lastStep --
     )
     `onException` cleanUp
   removeFiles . mapMaybe (.oldFile) =<< readIORef replacements --

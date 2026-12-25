@@ -27,7 +27,7 @@ import Control.Concurrent.STM
   ( newBroadcastTChanIO,
     newTVarIO,
   )
-import Control.Exception (SomeException, catch, evaluate, finally, throwIO, try)
+import Control.Exception (SomeException, catch, evaluate, finally, onException, throwIO, try)
 import Data.Aeson (FromJSON, Value, eitherDecodeStrictText, encode)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.FileEmbed (embedFile)
@@ -206,6 +206,7 @@ import Relude
     mapMaybe,
     maybe,
     mempty,
+    modifyIORef',
     newEmptyMVar,
     newIORef,
     newMVar,
@@ -1535,11 +1536,11 @@ tangle :: GlobalOpts -> TangleOpts -> Archive -> [(OsPath, Text)] -> IO ()
 tangle globalOpts tangleOpts archive blocks = do
   putStrLn' $ "Blocks to process: " <> (show $ length blocks)
   changed <- LU.changedFiles $ map (second TE.encodeUtf8) blocks -- (ref:f:tangle-changedFiles)
-  LU.writeFilesRobustly changed -- (ref:f:tangle-writeFilesRobustly)
+  let scripts = LT.scriptPaths archive tangleOpts.outDir
+  LU.writeFilesRobustlyThen (makeExecutable scripts) changed -- (ref:f:tangle-writeFilesRobustly)
   putStrLn' $ "Tangled: " <> (show $ length changed)
   mapM_ (printTangled . fst) changed
   putStrLn' $ "Skipped: " <> (show $ length blocks - length changed)
-  mapM_ makeExecutable $ LT.scriptPaths archive tangleOpts.outDir -- (ref:f:tangle-makeExecutable)
   where
     printTangled :: OsPath -> IO ()
     printTangled path = do
@@ -1557,7 +1558,7 @@ paths so that the output is less confusing. Only
 tangled paths are printed, because otherwise the output can be overly verbose.
 
 After writing the files, [[f:tangle]] makes each file with a shebang line
-executable [[(f:tangle-makeExecutable)]] (see
+executable, with [[f:makeExecutable]] (see
 [[id:ae65f87f-a236-48ed-aa63-8cc7bc5fa7ba::f:scriptPaths][f:scriptPaths]]). We do this for the files that were already there too. A file
 that an older version of Lilac tangled, or that someone copied without its
 mode, has the same contents, so we don't write it again. [[f:makeExecutable]] only
@@ -1566,18 +1567,34 @@ change the modification time of the file, so it doesn't make ~make~ rebuild
 anything.
 
 The ~directory~ package only lets us set the executable bit of the owner of the
-file. That is the bit that Git records, and the user who tangles a file owns it,
-so this is enough to run it, and to commit it as an executable file.
+file. That is the bit that Git records, and the user who tangles a file usually
+owns it, so this is enough to run it, and to commit it as an executable file.
 
 #+name: f:makeExecutable
 #+begin_src haskell
-makeExecutable :: OsPath -> IO ()
-makeExecutable path = do
-  permissions <- D.getPermissions path
-  unless (D.executable permissions)
-    . D.setPermissions path
-    $ D.setOwnerExecutable True permissions
+makeExecutable :: [OsPath] -> IO ()
+makeExecutable paths = do
+  oldPermissions <- newIORef []
+  let makeOneExecutable :: OsPath -> IO ()
+      makeOneExecutable path = do
+        permissions <- D.getPermissions path
+        unless (D.executable permissions) $ do
+          modifyIORef' oldPermissions ((path, permissions) :)
+          D.setPermissions path $ D.setOwnerExecutable True permissions
+      failFor :: OsPath -> IOException -> IO ()
+      failFor path e = die $ "could not make " <> show path <> " executable: " <> show e -- (ref:f:makeExecutable-failFor)
+      undo = mapM_ (try @IOException . uncurry D.setPermissions) =<< readIORef oldPermissions -- (ref:f:makeExecutable-undo)
+  forM_ paths (\path -> makeOneExecutable path `catch` failFor path) `onException` undo
 #+end_src
+
+Only the owner of a file can change its mode. So this fails for a script that is
+there already, isn't executable, and belongs to someone else. A tangle path can
+lead to such a file through a symbolic link, for example. We then name the file
+[[(f:makeExecutable-failFor)]], and take the executable bit away again from the
+scripts that we gave it to [[(f:makeExecutable-undo)]]. [[f:tangle]] runs all of this
+as the last step of [[f:writeFilesRobustlyThen]], which puts back the files that
+we wrote. This way, a failure here changes nothing on disk either. See
+[[(t:cli-tangle-chmod-fails)]].
 
 ** Linting tangled paths
 :PROPERTIES:
@@ -2014,6 +2031,15 @@ The way the weaver makes IDs should rule this out, so the message says that
 this is a bug in Lilac. Keeping all pages in memory at once is fine, because
 they are only a few hundred kilobytes each.
 
+Two documents can also have the same page. ~lilac compile~ always makes an object
+that ends with ~.lobj~, but someone can rename it, and ~lilac archive~ takes a file
+with any name. The page of both ~a.lobj~ and ~a.obj~ is ~a.html~. Two different
+paths can lead to the same page through a symbolic link in ~--out-dir~, too. We
+would then write only one of the two pages, and the other document would be
+missing from the site without a word. So we fail for them
+[[(f:lilacWeave-shared-pages)]], with [[f:dieForSharedPaths]], as [[f:lilacTangle]]
+does for its files. See [[(t:cli-weave-shared-pages)]].
+
 #+name: f:lilacWeave
 #+begin_src haskell
 lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
@@ -2044,6 +2070,9 @@ lilacWeave globalOpts weaveOpts = do
     $ [path | (path, _) <- assets]
     <> [outPath | (_, outPath, _) <- pages]
     <> [destPath | (_, destPath) <- images]
+  sharedPages <- forM pages $ \(pageFp, outPath, _) ->
+    (,) <$> D.canonicalizePath outPath <*> P.encodeUtf pageFp
+  dieForSharedPaths "Found documents that have the same page:" sharedPages -- (ref:f:lilacWeave-shared-pages)
   imageFiles <- readFigureImages images -- (ref:f:lilacWeave-readFigureImages)
   changed <- -- (ref:f:lilacWeave-changedFiles)
     LU.changedFiles
@@ -2586,9 +2615,16 @@ which ~make weave~ writes into ~site~ (and whose ~site/vendor~ it deletes and co
 again). So we check these paths too
 [[(f:lilacInit-generatedPaths)]]. If we only checked the files above, ~lilac init~
 in a directory with a ~site~ of its own would overwrite its ~index.html~, and
-delete its ~vendor~ directory. The vendoring scripts of
-~--only-local-imports~ write into ~vendor~ too, but they only add to it what is
-missing, so a ~vendor~ directory that is already there is fine.
+delete its ~vendor~ directory.
+
+With ~--only-local-imports~, we check ~vendor~ too
+[[(f:lilacInit-vendor)]], because the vendoring scripts write into it. They
+replace the directories in it that have the same names as theirs, such as
+~vendor/source-fonts~. You may think that we could only check for those. However,
+the new ~Makefile~ copies all of ~vendor~ into the site, so anything else in it
+would get published along with the fonts. Without the option we don't download
+anything, so a ~vendor~ directory that is already there is fine. See
+[[(t:cli-init-vendor)]].
 
 #+name: f:lilacInit
 #+begin_src haskell
@@ -2606,7 +2642,9 @@ lilacInit globalOpts initOpts = do
             then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
             else []
       generatedPaths :: [FilePath]
-      generatedPaths = ["index.lobj", "hello-world.larc", ".objects", "site"] -- (ref:f:lilacInit-generatedPaths)
+      generatedPaths =
+        ["index.lobj", "hello-world.larc", ".objects", "site"] -- (ref:f:lilacInit-generatedPaths)
+          <> ["vendor" | initOpts.onlyLocalImports] -- (ref:f:lilacInit-vendor)
   existingFiles <-
     filterM (D.doesPathExist . P.unsafeEncodeUtf) $ filesToWrite <> generatedPaths
   unless (null existingFiles) -- (ref:f:lilacInit-check-existing)
@@ -3511,6 +3549,7 @@ module Lilac.Util
     readBytesOrDie,
     changedFiles,
     writeFilesRobustly,
+    writeFilesRobustlyThen,
   )
 where
 
@@ -3573,6 +3612,7 @@ import System.Posix.Process (getProcessID)
 <<f:readBytesOrDie>>
 <<f:changedFiles>>
 <<f:writeFilesRobustly>>
+<<f:writeFilesRobustlyThen>>
 <<data:Replacement>>
 <<f:undoReplacements>>
 <<f:prepareWrite>>
@@ -3665,7 +3705,7 @@ changedFiles = filterM $ \(path, bytes) -> do
 If we just wrote one file after another, a full disk would leave us with some new
 files, some old ones, and one that is cut off in the middle. No run of Lilac
 would have made such a set of files, and ~make~ could take some of them to be up to
-date. So we do it in two steps:
+date. The work is in [[f:writeFilesRobustlyThen]], which has two steps:
 
   1) Write each file under a temporary name, next to where it belongs
      [[(f:writeFilesRobustly-prepare)]]. If one of these writes fails, we remove
@@ -3684,6 +3724,12 @@ we keep the old files until all of the renames are done. If one of them fails, w
 undo the others with [[f:undoReplacements]] [[(f:writeFilesRobustly-undo)]].
 Otherwise we remove the old files at the end [[(f:writeFilesRobustly-old-files)]].
 
+A subcommand may have more to do that can fail, such as [[f:tangle]], which makes
+scripts executable. It gives that to [[f:writeFilesRobustlyThen]] as ~lastStep~, and
+we run it while we still have the old files
+[[(f:writeFilesRobustly-last-step)]]. So if it fails, we put them back as well. The
+last step has to undo its own changes itself, because we don't know what it did.
+
 This is not perfect. If the machine crashes between two of the renames, only some
 of the files are new, and the temporary files stay behind. We can't rule this out,
 because no filesystem call renames several files at once. If we fail, the
@@ -3698,7 +3744,13 @@ GNU Make would then go on with stale files.
 #+name: f:writeFilesRobustly
 #+begin_src haskell
 writeFilesRobustly :: [(OsPath, ByteString)] -> IO ()
-writeFilesRobustly files = do
+writeFilesRobustly = writeFilesRobustlyThen $ pure ()
+#+end_src
+
+#+name: f:writeFilesRobustlyThen
+#+begin_src haskell
+writeFilesRobustlyThen :: IO () -> [(OsPath, ByteString)] -> IO ()
+writeFilesRobustlyThen lastStep files = do
   temporaryPaths <- newIORef []
   replacements <- newIORef []
   let removeFiles :: [OsPath] -> IO ()
@@ -3709,6 +3761,7 @@ writeFilesRobustly files = do
   ( do
       finishers <- mapM (prepareWrite temporaryPaths replacements) $ zip [0 ..] files -- (ref:f:writeFilesRobustly-prepare)
       sequence_ finishers -- (ref:f:writeFilesRobustly-finish)
+      lastStep -- (ref:f:writeFilesRobustly-last-step)
     )
     `onException` cleanUp
   removeFiles . mapMaybe (.oldFile) =<< readIORef replacements -- (ref:f:writeFilesRobustly-old-files)
@@ -4177,6 +4230,18 @@ describe "lilac init" $ do
     toString output `shouldContain` "\n  .objects"
     listDirectory fresh `shouldReturn` [".objects"]
     readFileBS (fresh </> ".objects") `shouldReturn` "mine"
+  it "refuses to overwrite a vendor directory if it would download into it" $ \dir -> do
+    let fresh = dir </> "fresh" -- (ref:t:cli-init-vendor)
+        mine = fresh </> "vendor" </> "source-fonts" </> "mine.txt"
+    createDirectoryIfMissing True $ fresh </> "vendor" </> "source-fonts"
+    writeFileText mine "mine"
+    (exitCode, output) <- runIn fresh "lilac" ["init", "--only-local-imports"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "\n  vendor"
+    listDirectory fresh `shouldReturn` ["vendor"]
+    readFileBS mine `shouldReturn` "mine"
+    runInOk fresh "lilac" ["init"]
+    readFileBS mine `shouldReturn` "mine"
   it "says that make failed, without a backtrace" $ \dir -> do
     let fresh = dir </> "fresh"
     createDirectory fresh
@@ -4377,6 +4442,13 @@ If a script lost its executable bit, ~lilac tangle~ gives it back, but doesn't
 write the file again. So its modification time stays the same
 [[(t:cli-tangle-executable-time)]], and ~make~ doesn't take it for a new file.
 
+To see what happens if a script can't be made executable, a test needs a script
+that belongs to someone else. ~/dev/null~ never belongs to an ordinary user, so we
+make the path of the script a symbolic link to it
+[[(t:cli-tangle-chmod-fails)]]. Another script comes before it, and has to lose
+its executable bit again. As with [[f:makeReadOnly]], this only works if the user who
+runs the tests isn't root.
+
 #+name: t:cli-tangle
 #+begin_src haskell
 describe "lilac tangle" $ do
@@ -4550,6 +4622,33 @@ describe "lilac tangle" $ do
     runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
     isExecutable (dir </> "hello.sh") `shouldReturn` True
     getModificationTime (dir </> "hello.sh") `shouldReturn` oldTime
+  it "changes no file when it can't make one of them executable" $ \dir -> do
+    let build text = do
+          writeFooOrg dir
+            $ "#+header: :tangle out/a.txt\n#+begin_src txt\n"
+            <> text
+            <> "\n#+end_src\n"
+            <> T.concat
+              [ "\n#+header: :tangle out/" <> name <> "\n#+header: :shebang #!/bin/sh\n#+begin_src sh\n:\n#+end_src\n"
+              | name <- ["b.sh", "z.sh"]
+              ]
+          buildFoo dir
+        script = dir </> "out" </> "b.sh"
+    build "old"
+    runInOk dir "lilac" ["tangle", "project.larc"]
+    permissions <- getPermissions script
+    setPermissions script $ setOwnerExecutable False permissions
+    removeFile (dir </> "out" </> "z.sh")
+    createFileLink "/dev/null" (dir </> "out" </> "z.sh") -- (ref:t:cli-tangle-chmod-fails)
+    build "new"
+    (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "could not make \"./out/z.sh\" executable: "
+    toString output `shouldNotContain` "Uncaught exception"
+    toString output `shouldNotContain` "Tangled:"
+    readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
+    isExecutable script `shouldReturn` False
+    (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "b.sh", "z.sh"]
 #+end_src
 
 ** ~lilac weave~
@@ -4689,6 +4788,16 @@ describe "lilac weave" $ do
     toString output `shouldContain` "  out/img/a.svg: is a directory\n"
     doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
     doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
+  it "fails for two documents with the same page before writing anything" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    writeFileBS (dir </> "index.obj") =<< readFileBS (dir </> "foo.lobj") -- (ref:t:cli-weave-shared-pages)
+    runInOk dir "lilac" ["archive", "index.lobj", "index.obj", "--out-file", "project.larc"]
+    (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "Found documents that have the same page:\n"
+    toString output `shouldContain` "out/index.html: index.lobj, index.obj"
+    doesDirectoryExist (dir </> "out") `shouldReturn` False
   it "writes no page when a page has an HTML id twice" $ \dir -> do
     writeFooOrg dir $ helloBlock <> "\n#+name: other\n#+begin_src txt\nx\n#+end_src\n"
     buildFoo dir
