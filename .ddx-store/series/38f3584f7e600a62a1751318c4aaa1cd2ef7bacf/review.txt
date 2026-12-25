@@ -1,0 +1,329 @@
+series 38f3584f7e600a62a1751318c4aaa1cd2ef7bacf
+author noreply@anthropic.com
+
+v1 on 9e166bf
+  cover letter:
+    living: refresh the docs for 9e166bfb
+    
+    This brings the living docs up to date with 9e166bfb, the tip of "next",
+    as a candidate for the next release. The last refresh was at e3216d2e.
+    Since then, "next" gained a fix for the tests (221181e), three fixes for
+    promises that an audit found broken (77cc74a), and the corrections to the
+    docs from that audit (6688bcf).
+    
+    The series is based on "next" and not on "main", because it describes
+    the code there. The "Freshness" lines name 9e166bfb, which isn't on
+    GitHub yet. Push "next" before or along with this series, or nobody else
+    can look that commit up.
+    
+    Look hardest at [patch 3]. It changes no promise, but it adds two rules
+    and extends a third. [patch 1] and [patch 2] follow the same three fixes
+    through the flows and the conventions.
+    
+    I compared every linked block that changed in the range with the claims
+    next to it, and found no invariant that the code breaks. One rule still
+    has no test: that we don't copy the image of a figure from outside of
+    the project. It has a TODO in the plan already. The "Audited" lines stay
+    as they are, because this wasn't an audit.
+    
+    Living docs: this series is the refresh.
+    
+      [patch 1] living: refresh the architecture for 9e166bfb
+      [patch 2] living: refresh the conventions for 9e166bfb
+      [patch 3] living: refresh the invariants for 9e166bfb
+      [patch 4] living: bump the freshness of the unchanged docs
+  1 a1f6429
+  2 9008a90
+  3 c45babd
+  4 1ef02f7
+
+v1 of 38f3584, by noreply@anthropic.com
+
+cover letter
+    1  living: refresh the docs for 9e166bfb
+    2  
+    3  This brings the living docs up to date with 9e166bfb, the tip of "next",
+    4  as a candidate for the next release. The last refresh was at e3216d2e.
+    5  Since then, "next" gained a fix for the tests (221181e), three fixes for
+    6  promises that an audit found broken (77cc74a), and the corrections to the
+    7  docs from that audit (6688bcf).
+    8  
+    9  The series is based on "next" and not on "main", because it describes
+   10  the code there. The "Freshness" lines name 9e166bfb, which isn't on
+   11  GitHub yet. Push "next" before or along with this series, or nobody else
+   12  can look that commit up.
+   13  
+   14  Look hardest at [patch 3]. It changes no promise, but it adds two rules
+   15  and extends a third. [patch 1] and [patch 2] follow the same three fixes
+   16  through the flows and the conventions.
+   17  
+   18  I compared every linked block that changed in the range with the claims
+   19  next to it, and found no invariant that the code breaks. One rule still
+   20  has no test: that we don't copy the image of a figure from outside of
+   21  the project. It has a TODO in the plan already. The "Audited" lines stay
+   22  as they are, because this wasn't an audit.
+   23  
+   24  Living docs: this series is the refresh.
+   25  
+   26    [patch 1] living: refresh the architecture for 9e166bfb
+   27    [patch 2] living: refresh the conventions for 9e166bfb
+   28    [patch 3] living: refresh the invariants for 9e166bfb
+   29    [patch 4] living: bump the freshness of the unchanged docs
+
+commit 1 of 4: a1f6429
+    1  living: refresh the architecture for 9e166bfb
+    2  
+    3  Two flows check more before they leave anything on disk:
+    4  
+    5    1) "lilac tangle" makes scripts executable as the last step of the
+    6       write, and puts the old files back if that fails. It has a function
+    7       of its own for this in "Lilac.Util". See f7e3735e (tangle: change
+    8       nothing if a script can't be made executable, 2026-12-25).
+    9  
+   10    2) "lilac weave" fails for two documents with the same page, since
+   11       bb3130dc (weave: fail for two documents with the same page,
+   12       2026-12-25).
+   13  
+   14  No module calls another one that it didn't call before, so the figures
+   15  stay the same.
+   16  
+   17  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+   18  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/architecture.org @@
+    3     3  :END:
+    4     4  #+title: Architecture
+    5     5  
+    6       -Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+          6 +Freshness: 9e166bfb0af167e558fef0df6c6af14faada7de9 (2026-12-25)
+    7     7  
+    8     8  * Words
+    9     9  :PROPERTIES:
+
+@@ living/architecture.org @@
+  143   143      errors that Lilac prints for them ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Lilac.Util][module:Lilac.Util]]).
+  144   144      Every subcommand writes its output through [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]],
+  145   145      which writes all of the files that it is given, or none of them. If it
+  146       -    can't replace one of them, it puts the old files back.
+        146 +    can't replace one of them, it puts the old files back. ~lilac tangle~ calls
+        147 +    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustlyThen][f:writeFilesRobustlyThen]] instead, which also puts them back if a
+        148 +    last step after the writes fails.
+  147   149      It also has [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:evaluateInParallel][f:evaluateInParallel]], with which the CLI,
+  148   150      ~Lilac.Types~, and ~Lilac.Weave~ spread pure work over all cores.
+  149   151  
+
+@@ living/architecture.org @@
+  304   306    3) It writes each file whose contents differ from the file on disk
+  305   307       ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]]). Then it makes the file of each root block with a
+  306   308       ~:shebang~ header executable ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:scriptPaths][f:scriptPaths]]).
+        309 +     This is the last step of the write, so if it fails, the CLI puts the old
+        310 +     files back ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeExecutable][f:makeExecutable]]).
+  307   311  
+  308   312  ** ~lilac weave~
+  309   313  
+
+@@ living/architecture.org @@
+  357   361  
+  358   362    5) The CLI checks every page for an HTML ~id~ that appears twice
+  359   363       ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]]), and checks that nothing on disk is
+  360       -     in the way of any output. It leaves out the image of a figure that is
+        364 +     in the way of any output. It also checks that no two documents have the
+        365 +     same page ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacWeave-shared-pages)][(f:lilacWeave-shared-pages)]]), because one page would
+        366 +     overwrite the other. It leaves out the image of a figure that is
+  361   367       outside of the current directory, which it finds with
+  362   368       [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:leavesDirectory][f:leavesDirectory]] too ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]]).
+  363   369  
+
+commit 2 of 4: 9008a90
+    1  living: refresh the conventions for 9e166bfb
+    2  
+    3  A step that can fail after a subcommand's writes needs the old files, or
+    4  we can't put them back. Since f7e3735e (tangle: change nothing if a
+    5  script can't be made executable, 2026-12-25), such a step goes into
+    6  writeFilesRobustlyThen(). Say so next to the convention about writing
+    7  all of the files at once.
+    8  
+    9  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+   10  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/conventions.org @@
+    3     3  :END:
+    4     4  #+title: Conventions
+    5     5  
+    6       -Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+          6 +Freshness: 9e166bfb0af167e558fef0df6c6af14faada7de9 (2026-12-25)
+    7     7  
+    8     8  * Literate programming
+    9     9  
+
+@@ living/conventions.org @@
+   86    86      then checks every output path with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForOutputPathsInTheWay][f:dieForOutputPathsInTheWay]],
+   87    87      and only then writes. Write all of the files with one call of
+   88    88      [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]], because it changes none of them if it
+   89       -    can't write or replace one of them. ~lilac init~ can't find all problems
+         89 +    can't write or replace one of them. If something after the writes can
+         90 +    fail too, pass it to [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustlyThen][f:writeFilesRobustlyThen]] as the last step, as
+         91 +    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] does to make scripts executable. A failure then puts the
+         92 +    old files back, but the last step has to undo its own changes, as
+         93 +    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeExecutable][f:makeExecutable]] does. ~lilac init~ can't find all problems
+   90    94      first, because it runs ~make~ on the files that it has just written
+   91    95      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]]).
+   92    96  
+
+commit 3 of 4: c45babd
+    1  living: refresh the invariants for 9e166bfb
+    2  
+    3  No promise changes here. But the code keeps two of them in more cases,
+    4  so they gain rules, or a rule gains code and a test:
+    5  
+    6    1) "lilac init --only-local-imports" refuses to replace an existing
+    7       vendor directory. See bd2ccfa4 (init: refuse to replace an existing
+    8       vendor directory, 2026-12-25).
+    9  
+   10    2) "lilac tangle" changes nothing if it can't make a script
+   11       executable. See f7e3735e (tangle: change nothing if a script can't
+   12       be made executable, 2026-12-25). It needs the old files for that,
+   13       so the sharp edge about filesystems without hard links covers it
+   14       too.
+   15  
+   16    3) "lilac weave" fails for two documents with the same page, instead
+   17       of dropping one. See bb3130dc (weave: fail for two documents with
+   18       the same page, 2026-12-25).
+   19  
+   20  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+   21  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/invariants.org @@
+    3     3  :END:
+    4     4  #+title: Invariants and Sharp Edges
+    5     5  
+    6       -Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+          6 +Freshness: 9e166bfb0af167e558fef0df6c6af14faada7de9 (2026-12-25)
+    7     7  
+    8     8  * Invariants
+    9     9  
+
+What is new here is the sentence about vendor, and the last of the four
+tests, since bd2ccfa4. The rest is reflow.
+
+@@ living/invariants.org @@
+   53    53  
+   54    54    - ~lilac init~ writes nothing if any of its files is already there
+   55    55      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacInit][f:lilacInit]]). This includes the files that its build makes, such as
+   56       -    ~.objects~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacInit-generatedPaths)][(f:lilacInit-generatedPaths)]]). The tests "refuses to
+   57       -    overwrite an existing project", "...a site that is already there", and "...a
+   58       -    .objects file that is already there" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-init][t:cli-init]] check
+   59       -    this. The one exception to the promise is the build that it runs afterwards.
+   60       -    If that fails, the new files stay, because they are what the author has to fix
+         56 +    ~.objects~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacInit-generatedPaths)][(f:lilacInit-generatedPaths)]]). With
+         57 +    ~--only-local-imports~, it includes ~vendor~ too
+         58 +    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacInit-vendor)][(f:lilacInit-vendor)]]), because the scripts that download into it
+         59 +    replace directories there. The tests "refuses to overwrite an existing
+         60 +    project", "...a site that is already there", "...a .objects file that is
+         61 +    already there", and "...a vendor directory if it would download into it" in
+         62 +    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-init][t:cli-init]] check this. The one exception to the promise is the build that
+         63 +    it runs afterwards. If that fails, the new files stay, because they are what
+         64 +    the author has to fix
+   61    65      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]]).
+   62    66  
+   63    67    - If a write fails, such as on a full disk, no file changes
+
+@@ living/invariants.org @@
+   70    74      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:undoReplacements][f:undoReplacements]]). The test "puts the files that it replaced
+   71    75      back when it can't replace one of them" in [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this.
+   72    76  
+         77 +  - If ~lilac tangle~ can't make a script executable, such as one that belongs to
+         78 +    someone else, we put the old files back too
+         79 +    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:writeFilesRobustly-last-step)][(f:writeFilesRobustly-last-step)]]). The scripts that we already made
+         80 +    executable get their old modes back ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:makeExecutable-undo)][(f:makeExecutable-undo)]]).
+         81 +    The test "changes no file when it can't make one of them executable" in
+         82 +    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-tangle][t:cli-tangle]] checks this.
+         83 +
+   73    84  ** Lilac only rewrites a file whose contents changed
+   74    85  :PROPERTIES:
+   75    86  :ID:       7fb37a08-7e0f-4c3a-af84-2af82be8fb2f
+
+@@ living/invariants.org @@
+  247   258      for the reader ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:failIfUnsupportedKeyword-attr-html)][(f:failIfUnsupportedKeyword-attr-html)]]). The test
+  248   259      [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-attr-html][t:0002-meta-attr-html]] checks this.
+  249   260  
+        261 +  - ~lilac weave~ fails for two documents that have the same page, such as
+        262 +    those of ~a.lobj~ and ~a.obj~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacWeave-shared-pages)][(f:lilacWeave-shared-pages)]]).
+        263 +    Otherwise one of the two would be missing from the site. The test "fails for
+        264 +    two documents with the same page before writing anything" in
+        265 +    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-weave][t:cli-weave]] checks this.
+        266 +
+  250   267  Comments are not part of this promise, because leaving them out is what they are
+  251   268  for. Neither is any other keyword that Lilac has no use for
+  252   269  ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]], [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:metaEntryParser][f:metaEntryParser]]). Org files have many
+
+The only change in meaning is "or the last step after them", since
+f7e3735e. I read this off the code: without hard links there is no old
+file to put back, whichever step fails. No test runs on such a
+filesystem.
+
+@@ living/invariants.org @@
+  372   389      under temporary names, and then rename them one after another
+  373   390      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:writeFilesRobustly-finish)][(f:writeFilesRobustly-finish)]]). No filesystem call renames several
+  374   391      files at once, so a crash between two renames leaves only some of them new.
+  375       -    If a rename fails, we normally put the old files back. But we keep them as
+  376       -    hard links ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:prepareWrite-createLink)][(f:prepareWrite-createLink)]]), so on a filesystem without
+  377       -    those, the files that we already replaced stay new.
+        392 +    If a rename fails, or the last step after them, we normally put the old files
+        393 +    back. But we keep them as hard links
+        394 +    ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:prepareWrite-createLink)][(f:prepareWrite-createLink)]]), so on a filesystem without those,
+        395 +    the files that we already replaced stay new.
+  378   396  
+  379   397    - Objects outlive their documents: The object of a renamed or removed
+  380   398      document stays on disk, and one from an older version of Lilac can fail to
+
+commit 4 of 4: 1ef02f7
+    1  living: bump the freshness of the unchanged docs
+    2  
+    3  The overview, data and state, the glossary, and the index of the ADRs
+    4  are still true at 9e166bfb. No commit since e3216d2e added or removed a
+    5  path that the map of the overview lists, or made a decision that needs
+    6  an ADR.
+    7  
+    8  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+    9  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/data.org @@
+    3     3  :END:
+    4     4  #+title: Data and State
+    5     5  
+    6       -Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+          6 +Freshness: 9e166bfb0af167e558fef0df6c6af14faada7de9 (2026-12-25)
+    7     7  
+    8     8  * Entities
+    9     9  
+
+@@ living/glossary.org @@
+    3     3  :END:
+    4     4  #+title: Glossary
+    5     5  
+    6       -Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+          6 +Freshness: 9e166bfb0af167e558fef0df6c6af14faada7de9 (2026-12-25)
+    7     7  
+    8     8  * Terms
+    9     9  
+
+@@ living/overview.org @@
+    3     3  :END:
+    4     4  #+title: Overview
+    5     5  
+    6       -Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+          6 +Freshness: 9e166bfb0af167e558fef0df6c6af14faada7de9 (2026-12-25)
+    7     7  
+    8     8  * What Lilac is
+    9     9  
+
+@@ living/decisions/index.org @@
+    3     3  :END:
+    4     4  #+title: Architectural Decisions
+    5     5  
+    6       -Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+          6 +Freshness: 9e166bfb0af167e558fef0df6c6af14faada7de9 (2026-12-25)
+    7     7  
+    8     8  #+name: index
+    9     9  #+begin_src txt

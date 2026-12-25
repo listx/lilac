@@ -1,0 +1,54 @@
+From 9008a906a017036258db733b8b4e5739ad93397f Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Sat, 26 Dec 2026 07:36:08 +1100
+Subject: [PATCH] living: refresh the conventions for 9e166bfb
+
+A step that can fail after a subcommand's writes needs the old files, or
+we can't put them back. Since f7e3735e (tangle: change nothing if a
+script can't be made executable, 2026-12-25), such a step goes into
+writeFilesRobustlyThen(). Say so next to the convention about writing
+all of the files at once.
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/conventions.org | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/living/conventions.org b/living/conventions.org
+index c43b76d2..dab7a64b 100644
+--- a/living/conventions.org
++++ b/living/conventions.org
+@@ -1,11 +1,11 @@
+ :PROPERTIES:
+ :ID:       423ee567-d1e3-4d40-a174-d50ffeca2898
+ :END:
+ #+title: Conventions
+ 
+-Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
++Freshness: 9e166bfb0af167e558fef0df6c6af14faada7de9 (2026-12-25)
+ 
+ * Literate programming
+ 
+ Audited: 9deb006d4155102e392024e9d24afb17010ea803
+ 
+@@ -84,11 +84,15 @@ Audited: 9deb006d4155102e392024e9d24afb17010ea803
+     before it writes any file, so that a failure leaves the files as they were.
+     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacTangle][f:lilacTangle]] is the example to copy: it expands every root block,
+     then checks every output path with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForOutputPathsInTheWay][f:dieForOutputPathsInTheWay]],
+     and only then writes. Write all of the files with one call of
+     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]], because it changes none of them if it
+-    can't write or replace one of them. ~lilac init~ can't find all problems
++    can't write or replace one of them. If something after the writes can
++    fail too, pass it to [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustlyThen][f:writeFilesRobustlyThen]] as the last step, as
++    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] does to make scripts executable. A failure then puts the
++    old files back, but the last step has to undo its own changes, as
++    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeExecutable][f:makeExecutable]] does. ~lilac init~ can't find all problems
+     first, because it runs ~make~ on the files that it has just written
+     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]]).
+ 
+   - Paths that decide where we write: Check a path from a document, an object,
+     or an archive with [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:leavesDirectory][f:leavesDirectory]] before you write to
+-- 
+2.56.1
+
