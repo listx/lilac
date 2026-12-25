@@ -3,7 +3,7 @@
 :END:
 #+title: Conventions
 
-Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+Freshness: 9e166bfb0af167e558fef0df6c6af14faada7de9 (2026-12-25)
 
 * Literate programming
 
@@ -86,7 +86,11 @@ Audited: 9deb006d4155102e392024e9d24afb17010ea803
     then checks every output path with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForOutputPathsInTheWay][f:dieForOutputPathsInTheWay]],
     and only then writes. Write all of the files with one call of
     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]], because it changes none of them if it
-    can't write or replace one of them. ~lilac init~ can't find all problems
+    can't write or replace one of them. If something after the writes can
+    fail too, pass it to [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustlyThen][f:writeFilesRobustlyThen]] as the last step, as
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]] does to make scripts executable. A failure then puts the
+    old files back, but the last step has to undo its own changes, as
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeExecutable][f:makeExecutable]] does. ~lilac init~ can't find all problems
     first, because it runs ~make~ on the files that it has just written
     ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:bootstrapLilac][f:bootstrapLilac]]).
 
