@@ -1,0 +1,27 @@
+tree f12ed47ef0ad7041091a2ec69b8446e6833057eb
+parent a87bee074680b81e5430e249b1532c2ead2651ff
+author Linus Arver <linus@ucla.edu> 1798186144 +1100
+committer Linus Arver <linus@ucla.edu> 1798186144 +1100
+change-id vssvumyuumkmlpmqkrvpvstyqywxukmn
+
+living: fix the invariants after an audit
+
+We checked each claim against the code at 9deb006d. Two were incomplete:
+
+  1) An "id:" link can also lead to a table, a figure, an equation, or a
+     rich block, if it has a name. The doc only listed blocks, since
+     c971f302 (living: add the invariants and sharp edges, 2026-12-19).
+
+  2) Lilac hides "index" blocks, and some rows of a table, without
+     saying so. Both are on purpose, so name them as exceptions to the
+     promise that no text goes missing. 28323150 (index blocks: hide
+     them by default, but let them optionally be visible, 2026-06-17)
+     is older than the promise.
+
+The audit also found that the code breaks two of the promises. "lilac
+init" can delete a vendor directory, and "lilac tangle" can fail halfway
+if it can't make a script executable. There the doc is right, so it
+stays as it is. Another series fixes the code.
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>

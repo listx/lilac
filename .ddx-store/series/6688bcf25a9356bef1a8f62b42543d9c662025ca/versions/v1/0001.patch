@@ -1,0 +1,56 @@
+From e6c02672663ca17773321e840f756b802a1a3f25 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Fri, 25 Dec 2026 19:06:29 +1100
+Subject: [PATCH] living: promise less about keywords that Lilac ignores
+
+We promised that Lilac never drops the text of a document without saying
+so, apart from comments and keywords that only hold settings. But Lilac
+ignores every keyword that it has no use for. A "#+captoin:" line above
+a table compiles, and its text is missing from the page. The same goes
+for "#+description:", which isn't a setting either. One of the rules
+even said so, which contradicted the promise. It was wrong from the
+start, in 2b10fe65 (living: promise to never drop text silently,
+2026-12-24).
+
+Now we only promise this for text that isn't in such a keyword.
+
+An alternative is to keep the promise, and make Lilac fail for a keyword
+that it doesn't know. But Org files have many harmless ones, and each of
+them would then stop a document from compiling. So the maintainer chose
+to change the promise.
+
+This affects authors who misspell a keyword. Nothing changes for them in
+the code, but the docs don't tell them anymore that Lilac would notice.
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/invariants.org | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/living/invariants.org b/living/invariants.org
+index c9b7ea89..96aec2e7 100644
+--- a/living/invariants.org
++++ b/living/invariants.org
+@@ -245,11 +245,15 @@ such syntax, or weaves it as plain text, where the author can see it. The
+   - It fails for ~#+attr_html:~, because an attribute such as ~:alt~ can hold text
+     for the reader ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:failIfUnsupportedKeyword-attr-html)][(f:failIfUnsupportedKeyword-attr-html)]]). The test
+     [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-attr-html][t:0002-meta-attr-html]] checks this.
+ 
+ Comments are not part of this promise, because leaving them out is what they are
+-for. Neither are keywords that only hold settings, such as ~#+startup:~.
++for. Neither is any other keyword that Lilac has no use for
++([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]], [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:metaEntryParser][f:metaEntryParser]]). Org files have many
++harmless ones, such as ~#+startup:~, so Lilac ignores them all. It can't tell a
++misspelled keyword from a harmless one, so the text of a ~#+captoin:~ line goes
++missing without a word.
+ 
+ ** An archive depends only on its objects
+ 
+ A project can tangle the files that its documents need, such as a bibliography,
+ or ~Lilac.toml~ itself. If ~lilac archive~ read those files, a change that adds
+
+base-commit: 9deb006d4155102e392024e9d24afb17010ea803
+-- 
+2.56.1
+

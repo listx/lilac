@@ -1,0 +1,422 @@
+series 6688bcf25a9356bef1a8f62b42543d9c662025ca
+author noreply@anthropic.com
+
+v1 on 9deb006
+  cover letter:
+    living: fix the docs after an audit at 9deb006d
+    
+    I audited every section of the living docs against the code at 9deb006d
+    (Merge series 221181e: tests: find lilac when PATH has a relative
+    directory, 2026-12-25). This series corrects what was wrong or missing
+    in the docs. Where the code was wrong instead, another series fixes it.
+    
+    Look hardest at [patch 1], because it makes a promise to our users
+    smaller. It has a commit of its own, so that a later refresh can tell
+    that we dropped this part on purpose. [patch 2] to [patch 4] are
+    corrections of one or two claims each.
+    
+    [patch 5] only updates the "Audited" lines of the docs that needed no
+    change. In the audit, I only spot-checked the examples that the
+    conventions name as the ones to copy. The "Freshness" lines stay as they
+    are, because this isn't a refresh.
+    
+    Living docs:
+      invariants: "Lilac never drops the text of a document without saying
+        so" gets smaller, with the maintainer's agreement ([patch 1])
+    
+      [patch 1] living: promise less about keywords that Lilac ignores
+      [patch 2] living: fix the conventions after an audit
+      [patch 3] living: say that woven pages use the network
+      [patch 4] living: fix the invariants after an audit
+      [patch 5] living: note the audit of the unchanged docs
+  1 e6c0267
+  2 cd1f090
+  3 a87bee0
+  4 8deb79f
+  5 001c0c7
+
+v1 of 6688bcf, by noreply@anthropic.com
+
+cover letter
+    1  living: fix the docs after an audit at 9deb006d
+    2  
+    3  I audited every section of the living docs against the code at 9deb006d
+    4  (Merge series 221181e: tests: find lilac when PATH has a relative
+    5  directory, 2026-12-25). This series corrects what was wrong or missing
+    6  in the docs. Where the code was wrong instead, another series fixes it.
+    7  
+    8  Look hardest at [patch 1], because it makes a promise to our users
+    9  smaller. It has a commit of its own, so that a later refresh can tell
+   10  that we dropped this part on purpose. [patch 2] to [patch 4] are
+   11  corrections of one or two claims each.
+   12  
+   13  [patch 5] only updates the "Audited" lines of the docs that needed no
+   14  change. In the audit, I only spot-checked the examples that the
+   15  conventions name as the ones to copy. The "Freshness" lines stay as they
+   16  are, because this isn't a refresh.
+   17  
+   18  Living docs:
+   19    invariants: "Lilac never drops the text of a document without saying
+   20      so" gets smaller, with the maintainer's agreement ([patch 1])
+   21  
+   22    [patch 1] living: promise less about keywords that Lilac ignores
+   23    [patch 2] living: fix the conventions after an audit
+   24    [patch 3] living: say that woven pages use the network
+   25    [patch 4] living: fix the invariants after an audit
+   26    [patch 5] living: note the audit of the unchanged docs
+
+commit 1 of 5: e6c0267
+    1  living: promise less about keywords that Lilac ignores
+    2  
+    3  We promised that Lilac never drops the text of a document without saying
+    4  so, apart from comments and keywords that only hold settings. But Lilac
+    5  ignores every keyword that it has no use for. A "#+captoin:" line above
+    6  a table compiles, and its text is missing from the page. The same goes
+    7  for "#+description:", which isn't a setting either. One of the rules
+    8  even said so, which contradicted the promise. It was wrong from the
+    9  start, in 2b10fe65 (living: promise to never drop text silently,
+   10  2026-12-24).
+   11  
+   12  Now we only promise this for text that isn't in such a keyword.
+   13  
+   14  An alternative is to keep the promise, and make Lilac fail for a keyword
+   15  that it doesn't know. But Org files have many harmless ones, and each of
+   16  them would then stop a document from compiling. So the maintainer chose
+   17  to change the promise.
+   18  
+   19  This affects authors who misspell a keyword. Nothing changes for them in
+   20  the code, but the docs don't tell them anymore that Lilac would notice.
+   21  
+   22  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+   23  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/invariants.org @@
+  247   247      [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::t:0002-meta-attr-html][t:0002-meta-attr-html]] checks this.
+  248   248  
+  249   249  Comments are not part of this promise, because leaving them out is what they are
+  250       -for. Neither are keywords that only hold settings, such as ~#+startup:~.
+        250 +for. Neither is any other keyword that Lilac has no use for
+        251 +([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]], [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:metaEntryParser][f:metaEntryParser]]). Org files have many
+        252 +harmless ones, such as ~#+startup:~, so Lilac ignores them all. It can't tell a
+        253 +misspelled keyword from a harmless one, so the text of a ~#+captoin:~ line goes
+        254 +missing without a word.
+  251   255  
+  252   256  ** An archive depends only on its objects
+  253   257  
+
+commit 2 of 5: cd1f090
+    1  living: fix the conventions after an audit
+    2  
+    3  The doc said that a type which is a single string in JSON has instances
+    4  that we write by hand. But an OID is a single string too, and derives
+    5  all of its instances. GPath only derives some of them. The claim came
+    6  from 07dffb1b (living: fix the conventions after an audit, 2026-12-24).
+    7  
+    8  What matters is whether the type is the key of a map. LinkOid and GPath
+    9  have key instances of their own, and so the symbols of an archive are an
+   10  object in JSON. The derived ones of OID turn its aliases into a list of
+   11  pairs. Say that instead.
+   12  
+   13  Every other claim that we checked holds at 9deb006d.
+   14  
+   15  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+   16  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/conventions.org @@
+   54    54      type that goes into an object or an archive derives ~FromJSON~ with
+   55    55      ~deriving anyclass~, but ~ToJSON~ with ~deriving (ToJSON) via Generically~. This
+   56    56      is because ~deriving anyclass~ gives a slow ~ToJSON~, which builds a tree of
+   57       -    JSON values before it writes any text. A type that is a single string in
+   58       -    JSON, such as [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]] or [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::newtype:GPath][newtype:GPath]], has
+   59       -    instances that we write by hand. We also write the instances of
+         57 +    JSON values before it writes any text. A type that is the key of a map,
+         58 +    such as [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]] or [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::newtype:GPath][newtype:GPath]], needs instances of
+         59 +    ~ToJSONKey~ and ~FromJSONKey~ that we write by hand, if the map should be an
+         60 +    object in JSON ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::instance:ToJSONKey GPath][instance:ToJSONKey GPath]]). With derived ones, as
+         61 +    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::newtype:OID][newtype:OID]] has, the map becomes a list of pairs. ~LinkOid~ and
+         62 +    ~GPath~ have a ~FromJSON~ written by hand too. We also write the instances of
+   60    63      [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]] by hand, so that they can work on its objects in
+   61    64      parallel ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:ToJSON Archive][instance:ToJSON Archive]]). Records use ~OverloadedRecordDot~, so write
+   62    65      ~obj.orgDoc.cells~, not a selector function. The full list of language
+
+@@ living/conventions.org @@
+    7     7  
+    8     8  * Literate programming
+    9     9  
+   10       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         10 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   11    11  
+   12    12    - Every source file comes from a block: Change the Org block, never the
+   13    13      tangled file, because the next ~make tangle~ overwrites it. Create a new
+
+@@ living/conventions.org @@
+   37    37  
+   38    38  * Haskell
+   39    39  
+   40       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         40 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   41    41  
+   42    42    - Style: [[https://github.com/tweag/ormolu][Ormolu]] formats all Haskell code, as one of the linters
+   43    43      ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run linters][make:Run linters]]). We build with ~-Weverything~
+
+@@ living/conventions.org @@
+  141   144  
+  142   145  * Tests
+  143   146  
+  144       -Audited: 604b303a4042961ef01ef788698d94275c070346
+        147 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+  145   148  
+  146   149    - Next to the code: Put a test right after the code that it tests, or under
+  147   150      a "Tests" heading at the end of its section. Only the test module that
+
+@@ living/conventions.org @@
+  173   176  
+  174   177  * Other languages
+  175   178  
+  176       -Audited: 604b303a4042961ef01ef788698d94275c070346
+        179 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+  177   180  
+  178   181    - ClojureScript: [[https://github.com/eraserhd/parinfer-rust][parinfer-rust]] checks the indentation of the frontend
+  179   182      ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run linters][make:Run linters]]). After a change to [[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::ns:lilac.core][fe.org]],
+
+commit 3 of 5: a87bee0
+    1  living: say that woven pages use the network
+    2  
+    3  The architecture only mentioned the copies of MathJax and the fonts that
+    4  "lilac init --only-local-imports" downloads. By default, though, every
+    5  page that we weave gets them from Google Fonts and jsDelivr. A reviewer
+    6  of a change to the <head> of a page has to know that, because it decides
+    7  whether a site works offline, and which other sites its readers contact.
+    8  
+    9  The code is older than the docs, so this was missing from the start. An
+   10  audit at 9deb006d found it. Everything else that we checked in this doc
+   11  holds.
+   12  
+   13  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+   14  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/architecture.org @@
+  120   120      ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]]), using [[https://hackage.haskell.org/package/lucid][Lucid]]. It reads settings and the
+  121   121      archive from a ~WeaveConf~ ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::data:WeaveConf][data:WeaveConf]]). It formats citations
+  122   122      with [[https://hackage.haskell.org/package/citeproc][Citeproc]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:prepareCitations][f:prepareCitations]]). ~Lilac.Weave.Css~ makes the CSS
+  123       -    of the site, with [[https://hackage.haskell.org/package/clay][Clay]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:genCss][f:genCss]]).
+        123 +    of the site, with [[https://hackage.haskell.org/package/clay][Clay]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:genCss][f:genCss]]). By default, a
+        124 +    page isn't complete without the network: the browser loads the fonts from
+        125 +    [[https://fonts.google.com/][Google Fonts]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::Google Fonts][Google Fonts]]), and [[https://www.mathjax.org][MathJax]], which draws the math,
+        126 +    from the [[https://www.jsdelivr.com/][jsDelivr]] CDN ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::MathJax script][MathJax script]]). If a project sets
+        127 +    ~onlyLocalImports~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(data:HtmlHead-onlyLocalImports)][(data:HtmlHead-onlyLocalImports)]]), its pages load
+        128 +    neither, and it has to serve copies of its own.
+  124   129  
+  125   130    - Frontend: The ClojureScript that makes the woven pages interactive
+  126   131      ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::ns:lilac.core][ns:lilac.core]]). We compile it to one JavaScript file,
+
+@@ living/architecture.org @@
+   10    10  :ID:       2896767c-5461-490c-bca3-17bca6f17b91
+   11    11  :END:
+   12    12  
+   13       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         13 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   14    14  
+   15    15  The rest of this document uses these words. The [[id:a84a785d-5910-473a-8995-1fbfa5ea05d0][global glossary]] has the others.
+   16    16  
+
+@@ living/architecture.org @@
+   53    53  :ID:       266d34fa-cf62-42b4-b332-87fce9507feb
+   54    54  :END:
+   55    55  
+   56       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         56 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   57    57  
+   58    58  Lilac is one Haskell program, a library and an executable. Each Haskell module
+   59    59  below is tangled from one Org file. The figure shows how the main modules call
+
+@@ living/architecture.org @@
+  154   159  :ID:       97d182c9-5e73-436f-bd66-fd357bc1f256
+  155   160  :END:
+  156   161  
+  157       -Audited: 604b303a4042961ef01ef788698d94275c070346
+        162 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+  158   163  
+  159   164  Each subcommand is one flow. A project runs ~compile~, ~archive~, and then
+  160   165  ~tangle~, ~weave~, or ~lint~, in that order, as the ~Makefile~ of ~lilac init~ does.
+
+commit 4 of 5: 8deb79f
+    1  living: fix the invariants after an audit
+    2  
+    3  We checked each claim against the code at 9deb006d. Two were incomplete:
+    4  
+    5    1) An "id:" link can also lead to a table, a figure, an equation, or a
+    6       rich block, if it has a name. The doc only listed blocks, since
+    7       c971f302 (living: add the invariants and sharp edges, 2026-12-19).
+    8  
+    9    2) Lilac hides "index" blocks, and some rows of a table, without
+   10       saying so. Both are on purpose, so name them as exceptions to the
+   11       promise that no text goes missing. 28323150 (index blocks: hide
+   12       them by default, but let them optionally be visible, 2026-06-17)
+   13       is older than the promise.
+   14  
+   15  The audit also found that the code breaks two of the promises. "lilac
+   16  init" can delete a vendor directory, and "lilac tangle" can fail halfway
+   17  if it can't make a script executable. There the doc is right, so it
+   18  stays as it is. Another series fixes the code.
+   19  
+   20  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+   21  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/invariants.org @@
+  143   143  link. ~file:~ links are not part of this promise, because ~lilac weave~ checks them
+  144   144  ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenFileLinks][f:findBrokenFileLinks]]).
+  145   145  
+  146       -  - Every ~id:~ link resolves to a document, a heading, a block, or a line label
+  147       -    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenLinks][f:findBrokenLinks]]). The tests [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0401-broken-links-noweb][t:0401-broken-links-noweb]]
+        146 +  - Every ~id:~ link resolves to a document, a heading, a line label, or a cell
+        147 +    with a name, such as a block, a table, or a figure
+        148 +    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenLinks][f:findBrokenLinks]], [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkSymbols][f:mkSymbols]]). The tests [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0401-broken-links-noweb][t:0401-broken-links-noweb]]
+  148   149      and the other ~t:0401-*~ tests check this.
+  149   150  
+  150   151    - Every Noweb reference names a block that exists
+
+@@ living/invariants.org @@
+  253   254  misspelled keyword from a harmless one, so the text of a ~#+captoin:~ line goes
+  254   255  missing without a word.
+  255   256  
+        257 +Lilac also hides two things on purpose. An ~index~ block isn't woven unless it has
+        258 +~:hidden false~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:blockStartParser-hide-index-block)][(f:blockStartParser-hide-index-block)]]), because the site
+        259 +contents already show what is in it. A row of a table that starts with a marking
+        260 +character such as ~!~ isn't woven either ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getWovenRows][f:getWovenRows]]), because
+        261 +Orgmode hides it too.
+        262 +
+  256   263  ** An archive depends only on its objects
+  257   264  
+  258   265  A project can tangle the files that its documents need, such as a bibliography,
+
+@@ living/invariants.org @@
+    7     7  
+    8     8  * Invariants
+    9     9  
+   10       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         10 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   11    11  
+   12    12  An invariant is a promise that Lilac makes to its users. Many pieces of code
+   13    13  keep it together, so a change can break it without failing any one test.
+
+@@ living/invariants.org @@
+  315   322  
+  316   323  * Sharp edges
+  317   324  
+  318       -Audited: 604b303a4042961ef01ef788698d94275c070346
+        325 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+  319   326  
+  320   327    - A new directory of Org files needs two changes: The ~Makefile~ only
+  321   328      compiles the Org files at the top level and in the directories that
+
+commit 5 of 5: 001c0c7
+    1  living: note the audit of the unchanged docs
+    2  
+    3  We found nothing wrong in the overview, data and state, the glossary,
+    4  and the two indexes at 9deb006d. The same goes for the ADRs, which don't
+    5  get an "Audited" line, because the body of an accepted ADR doesn't
+    6  change.
+    7  
+    8  Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+    9  Signed-off-by: Linus Arver <linus@ucla.edu>
+
+@@ living/data.org @@
+    7     7  
+    8     8  * Entities
+    9     9  
+   10       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         10 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   11    11  
+   12    12  An entity here is a kind of value that Lilac writes to disk, or that one
+   13    13  piece hands to another. This section covers the main ones. Most of the others
+
+@@ living/data.org @@
+   81    81  
+   82    82  * Where state lives
+   83    83  
+   84       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         84 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   85    85  
+   86    86  Lilac keeps no state between runs other than its files on disk. Each
+   87    87  subcommand reads its inputs, and writes its outputs, and nothing else. The
+
+@@ living/data.org @@
+  191   191  
+  192   192  * Lifecycle of a document's output
+  193   193  
+  194       -Audited: 604b303a4042961ef01ef788698d94275c070346
+        194 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+  195   195  
+  196   196  A document's output moves through the files below, one subcommand at a time.
+  197   197  Each box says where that file lives. ~make~ decides which steps to run from the
+
+@@ living/glossary.org @@
+    7     7  
+    8     8  * Terms
+    9     9  
+   10       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         10 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   11    11  
+   12    12  These are the words of Lilac's domain. They also appear in the
+   13    13  [[id:a84a785d-5910-473a-8995-1fbfa5ea05d0][global glossary]], along with the terms that the other documents define. Two
+
+@@ living/index.org @@
+   19    19  :ID:       350e5907-35af-4f41-947a-69c1becec9d8
+   20    20  :END:
+   21    21  
+   22       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         22 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   23    23  
+   24    24  The living docs describe the code as it is, as of the commit that each of them
+   25    25  names on its ~Freshness~ line. This sets them apart from the other documents.
+
+@@ living/index.org @@
+   62    62  :ID:       f7112a6e-5ce3-472d-ad70-f329c294f1d1
+   63    63  :END:
+   64    64  
+   65       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         65 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   66    66  
+   67    67  *Algorithm R* (Read the living docs). Given a task in Lilac, this tells you
+   68    68  which living docs to read, and in what order.
+
+@@ living/overview.org @@
+    7     7  
+    8     8  * What Lilac is
+    9     9  
+   10       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         10 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   11    11  
+   12    12  Lilac is a command-line tool for [[https://en.wikipedia.org/wiki/Literate_programming][literate programming]] with [[https://orgmode.org/][Orgmode]] documents.
+   13    13  You write a program as prose with source blocks in it. The blocks refer to each
+
+@@ living/overview.org @@
+   44    44  
+   45    45  * The problems it solves
+   46    46  
+   47       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         47 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   48    48  
+   49    49  Lilac solves these problems for an author:
+   50    50  
+
+@@ living/overview.org @@
+   84    84  
+   85    85  * Map of the repository
+   86    86  
+   87       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         87 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   88    88  
+   89    89  Each top-level Org file is one part of the program, and most other files are
+   90    90  tangled from them. Entries marked "(tangled)" come from an Org block, so change
+
+@@ living/decisions/index.org @@
+   22    22  accepted, its body only changes to correct or refine it, and the decision stays
+   23    23  the same. A reversed decision gets a new ADR, which supersedes the old one.
+   24    24  
+   25       -Audited: 604b303a4042961ef01ef788698d94275c070346
+         25 +Audited: 9deb006d4155102e392024e9d24afb17010ea803
+   26    26  
+   27    27  An ADR often records what a design doc decided. The [[id:3f6a37e2-2090-4941-a70d-5bd17997ad93][Design Docs]] list those.
+   28    28  

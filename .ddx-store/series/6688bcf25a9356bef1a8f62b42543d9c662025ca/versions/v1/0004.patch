@@ -1,0 +1,94 @@
+From 8deb79f7276b6bc911ac0b0e3f846db2c7ea9a05 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Fri, 25 Dec 2026 19:09:04 +1100
+Subject: [PATCH] living: fix the invariants after an audit
+
+We checked each claim against the code at 9deb006d. Two were incomplete:
+
+  1) An "id:" link can also lead to a table, a figure, an equation, or a
+     rich block, if it has a name. The doc only listed blocks, since
+     c971f302 (living: add the invariants and sharp edges, 2026-12-19).
+
+  2) Lilac hides "index" blocks, and some rows of a table, without
+     saying so. Both are on purpose, so name them as exceptions to the
+     promise that no text goes missing. 28323150 (index blocks: hide
+     them by default, but let them optionally be visible, 2026-06-17)
+     is older than the promise.
+
+The audit also found that the code breaks two of the promises. "lilac
+init" can delete a vendor directory, and "lilac tangle" can fail halfway
+if it can't make a script executable. There the doc is right, so it
+stays as it is. Another series fixes the code.
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/invariants.org | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/living/invariants.org b/living/invariants.org
+index 96aec2e7..cfe065eb 100644
+--- a/living/invariants.org
++++ b/living/invariants.org
+@@ -5,11 +5,11 @@
+ 
+ Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+ 
+ * Invariants
+ 
+-Audited: 604b303a4042961ef01ef788698d94275c070346
++Audited: 9deb006d4155102e392024e9d24afb17010ea803
+ 
+ An invariant is a promise that Lilac makes to its users. Many pieces of code
+ keep it together, so a change can break it without failing any one test.
+ Breaking one hurts the people who use Lilac, not just a test. Each invariant
+ below lists the rules that keep it, with the code that upholds each rule, and
+@@ -141,12 +141,13 @@ checking them. [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:expandBlock][f:expan
+ resolve, and says nothing. So a broken one that got through would give a tangled
+ file with a hole in it, and a broken ~id:~ link would give a page with a dead
+ link. ~file:~ links are not part of this promise, because ~lilac weave~ checks them
+ ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenFileLinks][f:findBrokenFileLinks]]).
+ 
+-  - Every ~id:~ link resolves to a document, a heading, a block, or a line label
+-    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenLinks][f:findBrokenLinks]]). The tests [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0401-broken-links-noweb][t:0401-broken-links-noweb]]
++  - Every ~id:~ link resolves to a document, a heading, a line label, or a cell
++    with a name, such as a block, a table, or a figure
++    ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenLinks][f:findBrokenLinks]], [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:mkSymbols][f:mkSymbols]]). The tests [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0401-broken-links-noweb][t:0401-broken-links-noweb]]
+     and the other ~t:0401-*~ tests check this.
+ 
+   - Every Noweb reference names a block that exists
+     ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::f:findBrokenNowebLinks][f:findBrokenNowebLinks]]), checked by
+     [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::t:0406-broken-noweb-links][t:0406-broken-noweb-links]].
+@@ -251,10 +252,16 @@ for. Neither is any other keyword that Lilac has no use for
+ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:docMetaEntryParser][f:docMetaEntryParser]], [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:metaEntryParser][f:metaEntryParser]]). Org files have many
+ harmless ones, such as ~#+startup:~, so Lilac ignores them all. It can't tell a
+ misspelled keyword from a harmless one, so the text of a ~#+captoin:~ line goes
+ missing without a word.
+ 
++Lilac also hides two things on purpose. An ~index~ block isn't woven unless it has
++~:hidden false~ ([[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::(f:blockStartParser-hide-index-block)][(f:blockStartParser-hide-index-block)]]), because the site
++contents already show what is in it. A row of a table that starts with a marking
++character such as ~!~ isn't woven either ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:getWovenRows][f:getWovenRows]]), because
++Orgmode hides it too.
++
+ ** An archive depends only on its objects
+ 
+ A project can tangle the files that its documents need, such as a bibliography,
+ or ~Lilac.toml~ itself. If ~lilac archive~ read those files, a change that adds
+ both a use of a file and the block that tangles it would fail forever (see
+@@ -313,11 +320,11 @@ can hold anything.
+     sends redirects too. The test "never redirects to another host" in
+     [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::t:cli-serve][t:cli-serve]] checks both.
+ 
+ * Sharp edges
+ 
+-Audited: 604b303a4042961ef01ef788698d94275c070346
++Audited: 9deb006d4155102e392024e9d24afb17010ea803
+ 
+   - A new directory of Org files needs two changes: The ~Makefile~ only
+     compiles the Org files at the top level and in the directories that
+     [[id:fd28007a-3f93-4393-979b-30b0d18416ff::sh:find-org-files][sh:find-org-files]] lists. Its documents also need a pathspec in
+     the ~nonTangledPathspecs~ ([[id:ef1e620c-357a-4350-b85a-ba813dabf8c7::(toml:RawProjectConfig-nonTangledPathspecs)][(toml:RawProjectConfig-nonTangledPathspecs)]]),
+-- 
+2.56.1
+

@@ -1,0 +1,102 @@
+From cd1f09034a89df7e71b95635bcc5d3e4e7d09c87 Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Fri, 25 Dec 2026 19:07:43 +1100
+Subject: [PATCH] living: fix the conventions after an audit
+
+The doc said that a type which is a single string in JSON has instances
+that we write by hand. But an OID is a single string too, and derives
+all of its instances. GPath only derives some of them. The claim came
+from 07dffb1b (living: fix the conventions after an audit, 2026-12-24).
+
+What matters is whether the type is the key of a map. LinkOid and GPath
+have key instances of their own, and so the symbols of an archive are an
+object in JSON. The derived ones of OID turn its aliases into a list of
+pairs. Say that instead.
+
+Every other claim that we checked holds at 9deb006d.
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/conventions.org | 17 ++++++++++-------
+ 1 file changed, 10 insertions(+), 7 deletions(-)
+
+diff --git a/living/conventions.org b/living/conventions.org
+index 37d27033..c43b76d2 100644
+--- a/living/conventions.org
++++ b/living/conventions.org
+@@ -5,11 +5,11 @@
+ 
+ Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+ 
+ * Literate programming
+ 
+-Audited: 604b303a4042961ef01ef788698d94275c070346
++Audited: 9deb006d4155102e392024e9d24afb17010ea803
+ 
+   - Every source file comes from a block: Change the Org block, never the
+     tangled file, because the next ~make tangle~ overwrites it. Create a new
+     file by adding a block with a ~:tangle~ header, as [[id:512acfd6-4360-40f6-a684-649d6d2fcfba::module:Lilac.Tangle][module:Lilac.Tangle]]
+     does. ~lilac lint~ fails for a tracked file that no block tangles, unless
+@@ -35,11 +35,11 @@ Audited: 604b303a4042961ef01ef788698d94275c070346
+     another document, link to it. A renamed or removed target then breaks the
+     build, instead of leaving the prose wrong.
+ 
+ * Haskell
+ 
+-Audited: 604b303a4042961ef01ef788698d94275c070346
++Audited: 9deb006d4155102e392024e9d24afb17010ea803
+ 
+   - Style: [[https://github.com/tweag/ormolu][Ormolu]] formats all Haskell code, as one of the linters
+     ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run linters][make:Run linters]]). We build with ~-Weverything~
+     ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::ghc:Warn everything][ghc:Warn everything]]). CI adds ~-Werror~
+     ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::(GHA-Werror)]]), so code that warns passes ~make test~ on your
+@@ -52,13 +52,16 @@ Audited: 604b303a4042961ef01ef788698d94275c070346
+   - Types: Give each type a standalone kind signature, such as ~type Object ::
+     Type~, and name its deriving strategies, as [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Object][data:Object]] does. A
+     type that goes into an object or an archive derives ~FromJSON~ with
+     ~deriving anyclass~, but ~ToJSON~ with ~deriving (ToJSON) via Generically~. This
+     is because ~deriving anyclass~ gives a slow ~ToJSON~, which builds a tree of
+-    JSON values before it writes any text. A type that is a single string in
+-    JSON, such as [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]] or [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::newtype:GPath][newtype:GPath]], has
+-    instances that we write by hand. We also write the instances of
++    JSON values before it writes any text. A type that is the key of a map,
++    such as [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::data:LinkOid][data:LinkOid]] or [[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::newtype:GPath][newtype:GPath]], needs instances of
++    ~ToJSONKey~ and ~FromJSONKey~ that we write by hand, if the map should be an
++    object in JSON ([[id:7ec06750-f75d-4722-870a-f6df0fd9c1fd::instance:ToJSONKey GPath][instance:ToJSONKey GPath]]). With derived ones, as
++    [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::newtype:OID][newtype:OID]] has, the map becomes a list of pairs. ~LinkOid~ and
++    ~GPath~ have a ~FromJSON~ written by hand too. We also write the instances of
+     [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::data:Archive][data:Archive]] by hand, so that they can work on its objects in
+     parallel ([[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::instance:ToJSON Archive][instance:ToJSON Archive]]). Records use ~OverloadedRecordDot~, so write
+     ~obj.orgDoc.cells~, not a selector function. The full list of language
+     extensions is in [[id:fd28007a-3f93-4393-979b-30b0d18416ff::Default GHC extensions][Default GHC extensions]].
+ 
+@@ -139,11 +142,11 @@ Audited: 604b303a4042961ef01ef788698d94275c070346
+     each part of a page in a ~css:~ block next to the code that weaves that
+     part, such as [[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::css:Layout][css:Layout]].
+ 
+ * Tests
+ 
+-Audited: 604b303a4042961ef01ef788698d94275c070346
++Audited: 9deb006d4155102e392024e9d24afb17010ea803
+ 
+   - Next to the code: Put a test right after the code that it tests, or under
+     a "Tests" heading at the end of its section. Only the test module that
+     gathers them goes at the end of the document, such as
+     [[id:b9c034c1-5499-44e6-855c-6c16e1693cb8::module:Lilac.CompileSpec][module:Lilac.CompileSpec]]. [[https://hspec.github.io/][Hspec]] finds the test modules
+@@ -171,11 +174,11 @@ Audited: 604b303a4042961ef01ef788698d94275c070346
+     serve~, start it with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:withServer][f:withServer]], which finds a free port, and
+     send it requests with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:httpGet][f:httpGet]].
+ 
+ * Other languages
+ 
+-Audited: 604b303a4042961ef01ef788698d94275c070346
++Audited: 9deb006d4155102e392024e9d24afb17010ea803
+ 
+   - ClojureScript: [[https://github.com/eraserhd/parinfer-rust][parinfer-rust]] checks the indentation of the frontend
+     ([[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Run linters][make:Run linters]]). After a change to [[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::ns:lilac.core][fe.org]],
+     run ~make prod-cljs~, and commit the ~lilac.js.injectme~ that it writes
+     ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::make:Build prod JS][make:Build prod JS]]). Otherwise ~lilac weave --write-js~ keeps
+-- 
+2.56.1
+

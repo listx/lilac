@@ -1,0 +1,85 @@
+From a87bee074680b81e5430e249b1532c2ead2651ff Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Fri, 25 Dec 2026 19:08:29 +1100
+Subject: [PATCH] living: say that woven pages use the network
+
+The architecture only mentioned the copies of MathJax and the fonts that
+"lilac init --only-local-imports" downloads. By default, though, every
+page that we weave gets them from Google Fonts and jsDelivr. A reviewer
+of a change to the <head> of a page has to know that, because it decides
+whether a site works offline, and which other sites its readers contact.
+
+The code is older than the docs, so this was missing from the start. An
+audit at 9deb006d found it. Everything else that we checked in this doc
+holds.
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ living/architecture.org | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/living/architecture.org b/living/architecture.org
+index 92b6a634..7544b25a 100644
+--- a/living/architecture.org
++++ b/living/architecture.org
+@@ -8,11 +8,11 @@ Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+ * Words
+ :PROPERTIES:
+ :ID:       2896767c-5461-490c-bca3-17bca6f17b91
+ :END:
+ 
+-Audited: 604b303a4042961ef01ef788698d94275c070346
++Audited: 9deb006d4155102e392024e9d24afb17010ea803
+ 
+ The rest of this document uses these words. The [[id:a84a785d-5910-473a-8995-1fbfa5ea05d0][global glossary]] has the others.
+ 
+   - document: An Org file that Lilac reads. It must start with a properties
+     drawer that gives it an ~:ID:~, so that other documents can link to it
+@@ -51,11 +51,11 @@ The rest of this document uses these words. The [[id:a84a785d-5910-473a-8995-1fb
+ * Pieces
+ :PROPERTIES:
+ :ID:       266d34fa-cf62-42b4-b332-87fce9507feb
+ :END:
+ 
+-Audited: 604b303a4042961ef01ef788698d94275c070346
++Audited: 9deb006d4155102e392024e9d24afb17010ea803
+ 
+ Lilac is one Haskell program, a library and an executable. Each Haskell module
+ below is tangled from one Org file. The figure shows how the main modules call
+ each other.
+ 
+@@ -118,11 +118,16 @@ These are the pieces, and what each one is responsible for:
+ 
+   - ~Lilac.Weave~: Turns one object of an archive into the HTML of its page
+     ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:weaveObject][f:weaveObject]]), using [[https://hackage.haskell.org/package/lucid][Lucid]]. It reads settings and the
+     archive from a ~WeaveConf~ ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::data:WeaveConf][data:WeaveConf]]). It formats citations
+     with [[https://hackage.haskell.org/package/citeproc][Citeproc]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:prepareCitations][f:prepareCitations]]). ~Lilac.Weave.Css~ makes the CSS
+-    of the site, with [[https://hackage.haskell.org/package/clay][Clay]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:genCss][f:genCss]]).
++    of the site, with [[https://hackage.haskell.org/package/clay][Clay]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:genCss][f:genCss]]). By default, a
++    page isn't complete without the network: the browser loads the fonts from
++    [[https://fonts.google.com/][Google Fonts]] ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::Google Fonts][Google Fonts]]), and [[https://www.mathjax.org][MathJax]], which draws the math,
++    from the [[https://www.jsdelivr.com/][jsDelivr]] CDN ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::MathJax script][MathJax script]]). If a project sets
++    ~onlyLocalImports~ ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(data:HtmlHead-onlyLocalImports)][(data:HtmlHead-onlyLocalImports)]]), its pages load
++    neither, and it has to serve copies of its own.
+ 
+   - Frontend: The ClojureScript that makes the woven pages interactive
+     ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::ns:lilac.core][ns:lilac.core]]). We compile it to one JavaScript file,
+     ~lilac.js.injectme~, which we commit ([[id:6d407e24-fb34-460a-83bd-7b39cf7a56bb::sh:update-injectable][sh:update-injectable]]). The
+     CLI embeds that file at compile time ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:lilacJs][f:lilacJs]]), so ~lilac weave
+@@ -152,11 +157,11 @@ These are the pieces, and what each one is responsible for:
+ * Flows
+ :PROPERTIES:
+ :ID:       97d182c9-5e73-436f-bd66-fd357bc1f256
+ :END:
+ 
+-Audited: 604b303a4042961ef01ef788698d94275c070346
++Audited: 9deb006d4155102e392024e9d24afb17010ea803
+ 
+ Each subcommand is one flow. A project runs ~compile~, ~archive~, and then
+ ~tangle~, ~weave~, or ~lint~, in that order, as the ~Makefile~ of ~lilac init~ does.
+ In each figure below, the numbers on the red arrows follow the steps of the
+ flow.
+-- 
+2.56.1
+
