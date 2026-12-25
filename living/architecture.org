@@ -3,7 +3,7 @@
 :END:
 #+title: Architecture
 
-Freshness: e3216d2e6ec0b6e30cb436e5e03bdc7f4e2f6475 (2026-12-24)
+Freshness: 9e166bfb0af167e558fef0df6c6af14faada7de9 (2026-12-25)
 
 * Words
 :PROPERTIES:
@@ -143,7 +143,9 @@ These are the pieces, and what each one is responsible for:
     errors that Lilac prints for them ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::module:Lilac.Util][module:Lilac.Util]]).
     Every subcommand writes its output through [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustly][f:writeFilesRobustly]],
     which writes all of the files that it is given, or none of them. If it
-    can't replace one of them, it puts the old files back.
+    can't replace one of them, it puts the old files back. ~lilac tangle~ calls
+    [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:writeFilesRobustlyThen][f:writeFilesRobustlyThen]] instead, which also puts them back if a
+    last step after the writes fails.
     It also has [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:evaluateInParallel][f:evaluateInParallel]], with which the CLI,
     ~Lilac.Types~, and ~Lilac.Weave~ spread pure work over all cores.
 
@@ -304,6 +306,8 @@ arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e
   3) It writes each file whose contents differ from the file on disk
      ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:tangle][f:tangle]]). Then it makes the file of each root block with a
      ~:shebang~ header executable ([[id:512acfd6-4360-40f6-a684-649d6d2fcfba::f:scriptPaths][f:scriptPaths]]).
+     This is the last step of the write, so if it fails, the CLI puts the old
+     files back ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:makeExecutable][f:makeExecutable]]).
 
 ** ~lilac weave~
 
@@ -357,7 +361,9 @@ arrow from Weave.e right 0.5in then down until even with Parse.e then to Parse.e
 
   5) The CLI checks every page for an HTML ~id~ that appears twice
      ([[id:e4cc0d4f-b129-4d94-be1c-3c0212527ae7::f:findDuplicateHtmlIds][f:findDuplicateHtmlIds]]), and checks that nothing on disk is
-     in the way of any output. It leaves out the image of a figure that is
+     in the way of any output. It also checks that no two documents have the
+     same page ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::(f:lilacWeave-shared-pages)][(f:lilacWeave-shared-pages)]]), because one page would
+     overwrite the other. It leaves out the image of a figure that is
      outside of the current directory, which it finds with
      [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:leavesDirectory][f:leavesDirectory]] too ([[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]]).
 
