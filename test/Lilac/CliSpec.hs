@@ -133,6 +133,18 @@ spec = around withProject $ do
       toString output `shouldContain` "\n  .objects"
       listDirectory fresh `shouldReturn` [".objects"]
       readFileBS (fresh </> ".objects") `shouldReturn` "mine"
+    it "refuses to overwrite a vendor directory if it would download into it" $ \dir -> do
+      let fresh = dir </> "fresh" --
+          mine = fresh </> "vendor" </> "source-fonts" </> "mine.txt"
+      createDirectoryIfMissing True $ fresh </> "vendor" </> "source-fonts"
+      writeFileText mine "mine"
+      (exitCode, output) <- runIn fresh "lilac" ["init", "--only-local-imports"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "\n  vendor"
+      listDirectory fresh `shouldReturn` ["vendor"]
+      readFileBS mine `shouldReturn` "mine"
+      runInOk fresh "lilac" ["init"]
+      readFileBS mine `shouldReturn` "mine"
     it "says that make failed, without a backtrace" $ \dir -> do
       let fresh = dir </> "fresh"
       createDirectory fresh

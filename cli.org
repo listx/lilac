@@ -2586,9 +2586,16 @@ which ~make weave~ writes into ~site~ (and whose ~site/vendor~ it deletes and co
 again). So we check these paths too
 [[(f:lilacInit-generatedPaths)]]. If we only checked the files above, ~lilac init~
 in a directory with a ~site~ of its own would overwrite its ~index.html~, and
-delete its ~vendor~ directory. The vendoring scripts of
-~--only-local-imports~ write into ~vendor~ too, but they only add to it what is
-missing, so a ~vendor~ directory that is already there is fine.
+delete its ~vendor~ directory.
+
+With ~--only-local-imports~, we check ~vendor~ too
+[[(f:lilacInit-vendor)]], because the vendoring scripts write into it. They
+replace the directories in it that have the same names as theirs, such as
+~vendor/source-fonts~. You may think that we could only check for those. However,
+the new ~Makefile~ copies all of ~vendor~ into the site, so anything else in it
+would get published along with the fonts. Without the option we don't download
+anything, so a ~vendor~ directory that is already there is fine. See
+[[(t:cli-init-vendor)]].
 
 #+name: f:lilacInit
 #+begin_src haskell
@@ -2606,7 +2613,9 @@ lilacInit globalOpts initOpts = do
             then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
             else []
       generatedPaths :: [FilePath]
-      generatedPaths = ["index.lobj", "hello-world.larc", ".objects", "site"] -- (ref:f:lilacInit-generatedPaths)
+      generatedPaths =
+        ["index.lobj", "hello-world.larc", ".objects", "site"] -- (ref:f:lilacInit-generatedPaths)
+          <> ["vendor" | initOpts.onlyLocalImports] -- (ref:f:lilacInit-vendor)
   existingFiles <-
     filterM (D.doesPathExist . P.unsafeEncodeUtf) $ filesToWrite <> generatedPaths
   unless (null existingFiles) -- (ref:f:lilacInit-check-existing)
@@ -4177,6 +4186,18 @@ describe "lilac init" $ do
     toString output `shouldContain` "\n  .objects"
     listDirectory fresh `shouldReturn` [".objects"]
     readFileBS (fresh </> ".objects") `shouldReturn` "mine"
+  it "refuses to overwrite a vendor directory if it would download into it" $ \dir -> do
+    let fresh = dir </> "fresh" -- (ref:t:cli-init-vendor)
+        mine = fresh </> "vendor" </> "source-fonts" </> "mine.txt"
+    createDirectoryIfMissing True $ fresh </> "vendor" </> "source-fonts"
+    writeFileText mine "mine"
+    (exitCode, output) <- runIn fresh "lilac" ["init", "--only-local-imports"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "\n  vendor"
+    listDirectory fresh `shouldReturn` ["vendor"]
+    readFileBS mine `shouldReturn` "mine"
+    runInOk fresh "lilac" ["init"]
+    readFileBS mine `shouldReturn` "mine"
   it "says that make failed, without a backtrace" $ \dir -> do
     let fresh = dir </> "fresh"
     createDirectory fresh

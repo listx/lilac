@@ -1155,7 +1155,9 @@ lilacInit globalOpts initOpts = do
             then ["vendor-mathjax.sh", "vendor-source-fonts.sh"]
             else []
       generatedPaths :: [FilePath]
-      generatedPaths = ["index.lobj", "hello-world.larc", ".objects", "site"] --
+      generatedPaths =
+        ["index.lobj", "hello-world.larc", ".objects", "site"] --
+          <> ["vendor" | initOpts.onlyLocalImports] --
   existingFiles <-
     filterM (D.doesPathExist . P.unsafeEncodeUtf) $ filesToWrite <> generatedPaths
   unless (null existingFiles) --
