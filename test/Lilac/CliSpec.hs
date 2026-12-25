@@ -484,6 +484,33 @@ spec = around withProject $ do
       runInOk dir "lilac" ["tangle", "project.larc", "--out-dir", "."]
       isExecutable (dir </> "hello.sh") `shouldReturn` True
       getModificationTime (dir </> "hello.sh") `shouldReturn` oldTime
+    it "changes no file when it can't make one of them executable" $ \dir -> do
+      let build text = do
+            writeFooOrg dir
+              $ "#+header: :tangle out/a.txt\n#+begin_src txt\n"
+              <> text
+              <> "\n#+end_src\n"
+              <> T.concat
+                [ "\n#+header: :tangle out/" <> name <> "\n#+header: :shebang #!/bin/sh\n#+begin_src sh\n:\n#+end_src\n"
+                | name <- ["b.sh", "z.sh"]
+                ]
+            buildFoo dir
+          script = dir </> "out" </> "b.sh"
+      build "old"
+      runInOk dir "lilac" ["tangle", "project.larc"]
+      permissions <- getPermissions script
+      setPermissions script $ setOwnerExecutable False permissions
+      removeFile (dir </> "out" </> "z.sh")
+      createFileLink "/dev/null" (dir </> "out" </> "z.sh") --
+      build "new"
+      (exitCode, output) <- runIn dir "lilac" ["tangle", "project.larc"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "could not make \"./out/z.sh\" executable: "
+      toString output `shouldNotContain` "Uncaught exception"
+      toString output `shouldNotContain` "Tangled:"
+      readFileBS (dir </> "out" </> "a.txt") `shouldReturn` "old\n"
+      isExecutable script `shouldReturn` False
+      (sort <$> listDirectory (dir </> "out")) `shouldReturn` ["a.txt", "b.sh", "z.sh"]
 
   describe "lilac weave" $ do
     it "works with any locale" $ \dir -> do
