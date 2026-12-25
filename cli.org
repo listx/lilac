@@ -2014,6 +2014,15 @@ The way the weaver makes IDs should rule this out, so the message says that
 this is a bug in Lilac. Keeping all pages in memory at once is fine, because
 they are only a few hundred kilobytes each.
 
+Two documents can also have the same page. ~lilac compile~ always makes an object
+that ends with ~.lobj~, but someone can rename it, and ~lilac archive~ takes a file
+with any name. The page of both ~a.lobj~ and ~a.obj~ is ~a.html~. Two different
+paths can lead to the same page through a symbolic link in ~--out-dir~, too. We
+would then write only one of the two pages, and the other document would be
+missing from the site without a word. So we fail for them
+[[(f:lilacWeave-shared-pages)]], with [[f:dieForSharedPaths]], as [[f:lilacTangle]]
+does for its files. See [[(t:cli-weave-shared-pages)]].
+
 #+name: f:lilacWeave
 #+begin_src haskell
 lilacWeave :: GlobalOpts -> WeaveOpts -> IO ()
@@ -2044,6 +2053,9 @@ lilacWeave globalOpts weaveOpts = do
     $ [path | (path, _) <- assets]
     <> [outPath | (_, outPath, _) <- pages]
     <> [destPath | (_, destPath) <- images]
+  sharedPages <- forM pages $ \(pageFp, outPath, _) ->
+    (,) <$> D.canonicalizePath outPath <*> P.encodeUtf pageFp
+  dieForSharedPaths "Found documents that have the same page:" sharedPages -- (ref:f:lilacWeave-shared-pages)
   imageFiles <- readFigureImages images -- (ref:f:lilacWeave-readFigureImages)
   changed <- -- (ref:f:lilacWeave-changedFiles)
     LU.changedFiles
@@ -4710,6 +4722,16 @@ describe "lilac weave" $ do
     toString output `shouldContain` "  out/img/a.svg: is a directory\n"
     doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
     doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
+  it "fails for two documents with the same page before writing anything" $ \dir -> do
+    writeFooOrg dir helloBlock
+    buildFoo dir
+    writeFileBS (dir </> "index.obj") =<< readFileBS (dir </> "foo.lobj") -- (ref:t:cli-weave-shared-pages)
+    runInOk dir "lilac" ["archive", "index.lobj", "index.obj", "--out-file", "project.larc"]
+    (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+    exitCode `shouldBe` ExitFailure 1
+    toString output `shouldContain` "Found documents that have the same page:\n"
+    toString output `shouldContain` "out/index.html: index.lobj, index.obj"
+    doesDirectoryExist (dir </> "out") `shouldReturn` False
   it "writes no page when a page has an HTML id twice" $ \dir -> do
     writeFooOrg dir $ helloBlock <> "\n#+name: other\n#+begin_src txt\nx\n#+end_src\n"
     buildFoo dir

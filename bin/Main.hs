@@ -923,6 +923,9 @@ lilacWeave globalOpts weaveOpts = do
     $ [path | (path, _) <- assets]
     <> [outPath | (_, outPath, _) <- pages]
     <> [destPath | (_, destPath) <- images]
+  sharedPages <- forM pages $ \(pageFp, outPath, _) ->
+    (,) <$> D.canonicalizePath outPath <*> P.encodeUtf pageFp
+  dieForSharedPaths "Found documents that have the same page:" sharedPages --
   imageFiles <- readFigureImages images --
   changed <- --
     LU.changedFiles

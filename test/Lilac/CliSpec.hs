@@ -608,6 +608,16 @@ spec = around withProject $ do
       toString output `shouldContain` "  out/img/a.svg: is a directory\n"
       doesFileExist (dir </> "out" </> "foo.html") `shouldReturn` False
       doesFileExist (dir </> "out" </> "css" </> "default.css") `shouldReturn` False
+    it "fails for two documents with the same page before writing anything" $ \dir -> do
+      writeFooOrg dir helloBlock
+      buildFoo dir
+      writeFileBS (dir </> "index.obj") =<< readFileBS (dir </> "foo.lobj") --
+      runInOk dir "lilac" ["archive", "index.lobj", "index.obj", "--out-file", "project.larc"]
+      (exitCode, output) <- runIn dir "lilac" ["weave", "project.larc", "--out-dir", "out", "--write-css"]
+      exitCode `shouldBe` ExitFailure 1
+      toString output `shouldContain` "Found documents that have the same page:\n"
+      toString output `shouldContain` "out/index.html: index.lobj, index.obj"
+      doesDirectoryExist (dir </> "out") `shouldReturn` False
     it "writes no page when a page has an HTML id twice" $ \dir -> do
       writeFooOrg dir $ helloBlock <> "\n#+name: other\n#+begin_src txt\nx\n#+end_src\n"
       buildFoo dir
