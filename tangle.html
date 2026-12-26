@@ -1,0 +1,1084 @@
+<!DOCTYPE HTML><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Tangle</title><link rel="stylesheet" href="/css/default.css"><link rel="stylesheet" href="/vendor/source-fonts/source-fonts.css">
+<script>
+  window.MathJax = {
+      loader: { paths: { "mathjax-newcm": "/vendor/mathjax-newcm-font" } },
+      output: { font: "mathjax-newcm" },
+  tex: {
+      tags: 'ams',
+      inlineMath: [['\\(', '\\)']],
+      displayMath: [['\\[', '\\]']]
+  },
+  options: {
+      ignoreHtmlClass: 'verbatim|code'
+  }
+};
+</script>
+<script id="MathJax-script" async="" src="/vendor/mathjax/tex-mml-chtml.js"></script>
+</head><body><div class="navbar"><button id="hamburger" class="tocs-toggle-button" aria-label="Toggle table of contents sidebar" aria-expanded="false">&#x2630;</button><div class="breadcrumbs"><a href="https://lilac.funloop.org"><span class="breadcrumb">Lilac</span></a> <a href="https://github.com/listx/lilac" class="repo-link" title="Source repository" aria-label="Source repository"><svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 16 16"
+     aria-hidden="true">
+<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+<circle cx="4" cy="3" r="1.75"></circle>
+<circle cx="4" cy="13" r="1.75"></circle>
+<circle cx="12" cy="3" r="1.75"></circle>
+<path d="M4 4.75v6.5"></path>
+<path d="M12 4.75c0 4-8 3-8 6.5"></path>
+</g>
+</svg>
+</a> 0.7.0.0 <span class="breadcrumb-separator">/</span> <a href="#top"><span class="breadcrumb">tangle.org</span></a></div></div><nav id="tocs"><p class="widget-title gtoc-title">Site contents</p><nav class="gtoc"><ul><li><a href="/index.html">Introduction</a></li><li><a href="/cli.html">CLI</a></li><li><a href="/build.html">Build and development environment</a></li><li><a href="/parse.html">Parse</a></li><li><a href="/compile.html">Compile</a></li><li><a href="/types.html">Types</a></li><li><a href="/tangle.html" class="bold">Tangle</a></li><li><a href="/weave.html">Weave</a></li><li><a href="/fe.html">Frontend</a></li><li><a href="/serve.html">Serve</a></li><li><a href="/user-manual.html">User Manual</a></li><li><a href="/plan.html">Plan</a></li><li><a href="/design/index.html">Design Docs</a></li><li><a href="/living/index.html">Living Docs</a></li><li><a href="/release-notes.html">Release Notes</a></li></ul></nav><p class="widget-title toc-title">Page contents</p><nav class="toc"><div class="toc-entries"><ol><li class="toc-level-1"><div class="toc-entry"><span class="toc-counter">1</span><a href="#h-1-Overview">Overview</a></div></li><li class="toc-level-1"><div class="toc-entry"><span class="toc-counter">2</span><a href="#h-2-Lilac.Tangle-module"><span class="verbatim">Lilac.Tangle</span> module</a></div></li><li class="toc-level-1"><div class="toc-entry"><span class="toc-counter">3</span><a href="#h-3-Tangling-algorithm">Tangling algorithm</a></div><ol><li class="toc-level-2"><div class="toc-entry"><span class="toc-counter">3.1</span><a href="#h-3.1-Block-expansion">Block expansion</a></div></li><li class="toc-level-2"><div class="toc-entry"><span class="toc-counter">3.2</span><a href="#h-3.2-Tests">Tests</a></div></li></ol></li><li class="toc-level-1"><div class="toc-entry"><span class="toc-counter">4</span><a href="#h-4-Testing-framework">Testing framework</a></div><ol><li class="toc-level-2"><div class="toc-entry"><span class="toc-counter">4.1</span><a href="#h-4.1-Test-module-and-helpers">Test module and helpers</a></div></li><li class="toc-level-2"><div class="toc-entry"><span class="toc-counter">4.2</span><a href="#h-4.2-All-test-cases">All test cases</a></div></li></ol></li><li class="toc-level-1"><div class="toc-entry"><a href="#h--Page-metrics">Page metrics</a></div><ol><li class="toc-level-2"><div class="toc-entry"><a href="#h--Backlinks">Backlinks</a></div></li><li class="toc-level-2"><div class="toc-entry"><a href="#h--Tangled-files">Tangled files</a></div></li><li class="toc-level-2"><div class="toc-entry"><a href="#h--Named-cells">Named cells</a></div></li></ol></li></ol></div></nav></nav><main><h1 id="top">Tangle</h1><hr class="title-underline"><div id="heading-container-h-1-Overview" class="heading-container"><h2 id="h-1-Overview"><span id="c-0" class="cell-idx"><a href="#h-1-Overview">1&ensp;Overview</a></span></h2><p><span id="c-1" class="cell-idx">In Literate Programming, <span class="italic">tangling</span> is the act of extracting just the source code out of a document. It is the opposite of documentation generation found in many programming language environments, such as <span class="code">javadoc</span>, where documentation is extracted from source code.</span></p></div><div id="heading-container-h-2-Lilac.Tangle-module" class="heading-container"><h2 id="h-2-Lilac.Tangle-module"><span id="c-2" class="cell-idx"><a href="#h-2-Lilac.Tangle-module">2&ensp;<span class="verbatim">Lilac.Tangle</span> module</a></span></h2><p><span id="c-3" class="cell-idx">This module is quite short, because much of the hard work around validation (no broken links, no cycles) are handled in <a href="/compile.html" class="internal-link" id="linkNumber-1">Compile</a>.</span></p><div id="c-4" class="cell-idx"><div class="block-container src" id="b-module:Lilac.Tangle"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-module:Lilac.Tangle">&#x1F517;</a></div><div class="block-meta"><code>module:Lilac.Tangle</code><br><code><span class="bold">&#x1F3AF; src/Lilac/Tangle.hs</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="kw">module</span> <span class="dt">Lilac.Tangle</span> (expandRootBlocks, scriptPaths) <span class="kw">where</span>
+
+<span class="kw">import</span> <span class="dt">Data.Text</span> <span class="kw">qualified</span> <span class="kw">as</span> <span class="dt">T</span>
+<span class="kw">import</span> <span class="dt">Lilac.Types</span>
+  ( <span class="dt">Archive</span> (objects, symbols),
+    <span class="dt">BToken</span> (<span class="dt">BTokenLinkTarget</span>, <span class="dt">BTokenPadding</span>, <span class="dt">BTokenString</span>),
+    <span class="dt">Block</span> (body, meta),
+    <span class="dt">Cell</span> (<span class="dt">CBlock</span>),
+    <span class="dt">GPath</span>,
+    <span class="dt">LinkOid</span> (name),
+    <span class="dt">LinkTarget</span> (<span class="dt">LinkTargetLineLabel</span>, <span class="dt">LinkTargetOid</span>),
+    <span class="dt">Object</span> (orgDoc),
+    <span class="dt">OrgDoc</span> (cells),
+    decodeGPath,
+    gciToObjCell,
+    gciToObjPath,
+    getTangledBlocks,
+  )
+<span class="kw">import</span> <span class="dt">Relude</span>
+  ( <span class="dt">Bool</span> (<span class="dt">False</span>, <span class="dt">True</span>),
+    <span class="dt">Either</span> (<span class="dt">Left</span>, <span class="dt">Right</span>),
+    <span class="dt">Maybe</span> (<span class="dt">Just</span>),
+    <span class="dt">String</span>,
+    <span class="dt">Text</span>,
+    first,
+    <span class="fu">fmap</span>,
+    foldlM,
+    isJust,
+    <span class="fu">mapM</span>,
+    <span class="fu">maybe</span>,
+    <span class="fu">not</span>,
+    <span class="fu">otherwise</span>,
+    <span class="fu">show</span>,
+    when,
+    (<span class="op">$</span>),
+    (<span class="op">&amp;&amp;</span>),
+    (<span class="op">.</span>),
+    (<span class="op">/=</span>),
+    (<span class="op">&lt;&gt;</span>),
+    (<span class="op">==</span>),
+    (<span class="op">||</span>),
+  )
+<span class="kw">import</span> <span class="dt">Relude.Extra.Map</span> (lookup, toPairs)
+<span class="kw">import</span> <span class="dt">System.OsPath</span> (<span class="dt">OsPath</span>)
+<span class="kw">import</span> <span class="dt">System.OsPath</span> <span class="kw">qualified</span> <span class="kw">as</span> <span class="dt">P</span>
+
+<a href="#b-f:expandRootBlocks" class="internal-link" id="lb-b-module:Lilac.Tangle~b-f:expandRootBlocks">f:expandRootBlocks</a>
+<a href="#b-f:getRootBlocks" class="internal-link" id="lb-b-module:Lilac.Tangle~b-f:getRootBlocks">f:getRootBlocks</a>
+<a href="#b-f:scriptPaths" class="internal-link" id="lb-b-module:Lilac.Tangle~b-f:scriptPaths">f:scriptPaths</a>
+<a href="#b-f:expandRootBlock" class="internal-link" id="lb-b-module:Lilac.Tangle~b-f:expandRootBlock">f:expandRootBlock</a>
+<a href="#b-f:expandBlock" class="internal-link" id="lb-b-module:Lilac.Tangle~b-f:expandBlock">f:expandBlock</a>
+<a href="#b-f:getPrefix" class="internal-link" id="lb-b-module:Lilac.Tangle~b-f:getPrefix">f:getPrefix</a>
+<a href="#b-f:prependExistingPrefix" class="internal-link" id="lb-b-module:Lilac.Tangle~b-f:prependExistingPrefix">f:prependExistingPrefix</a>
+<a href="#b-f:prefixTailLines" class="internal-link" id="lb-b-module:Lilac.Tangle~b-f:prefixTailLines">f:prefixTailLines</a>
+<a href="#b-f:trimIf" class="internal-link" id="lb-b-module:Lilac.Tangle~b-f:trimIf">f:trimIf</a>
+<a href="#b-f:trimTrailingWhitespace" class="internal-link" id="lb-b-module:Lilac.Tangle~b-f:trimTrailingWhitespace">f:trimTrailingWhitespace</a></code></pre></div></div></div><div id="heading-container-h-3-Tangling-algorithm" class="heading-container"><h2 id="h-3-Tangling-algorithm"><span id="c-5" class="cell-idx"><a href="#h-3-Tangling-algorithm">3&ensp;Tangling algorithm</a></span></h2><p><span id="c-6" class="cell-idx">Tangling essentially boils down to the following:</span></p><ol><li><p><span id="c-8" class="cell-idx">find all blocks that need to get tangled (they have <span class="code">#+header: :tangle ...</span> in their metadata), which we call <span class="italic">root blocks</span>, and</span></p></li><li><p><span id="c-10" class="cell-idx">for each of these blocks expand any Noweb references in them until none are left, and finally</span></p></li><li><p><span id="c-12" class="cell-idx">write the files to disk (but only for those files that are different than what we already have on disk).</span></p></li></ol><p><span id="c-14" class="cell-idx">The first two steps are the bare minimum required in order to feed source code to the computer for interpretation by it. The third step only writes files if they&#39;re different than what&#39;s on the disk, because otherwise the modification timestamps will change; this is not good if we are using a Makefile (because they use those timestamps to determine whether a rule needs to be run again).</span></p></div><div id="heading-container-h-3.1-Block-expansion" class="heading-container"><h3 id="h-3.1-Block-expansion"><span id="c-15" class="cell-idx"><a href="#h-3.1-Block-expansion">3.1&ensp;Block expansion</a></span></h3><p><span id="c-16" class="cell-idx">We examine the given <a href="/compile.html#b-data:Archive" class="internal-link" id="linkNumber-2">data:Archive</a> for all of the root blocks in it, and expand each one in <a href="#b-f:expandRootBlocks" class="internal-link" id="linkNumber-3">f:expandRootBlocks</a>. The output is a list of tuples, where each tuple encodes the filesystem path where we want to write content (text), and the contents themselves --- hence the type is <span class="code">(OsPath, Text)</span>. Expanding a block can fail (see <a href="#b-f:expandBlock" class="internal-link" id="linkNumber-4">f:expandBlock</a>). In that case, we get the first error instead.</span></p><div id="c-17" class="cell-idx"><div class="block-container src" id="b-f:expandRootBlocks"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:expandRootBlocks">&#x1F517;</a></div><div class="block-meta"><code>f:expandRootBlocks</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.Tangle~b-f:expandRootBlocks" class="internal-link"><span class="verbatim">module:Lilac.Tangle</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">expandRootBlocks ::</span> <span class="dt">Archive</span> <span class="ot">-&gt;</span> <span class="dt">OsPath</span> <span class="ot">-&gt;</span> <span class="dt">Either</span> <span class="dt">String</span> [(<span class="dt">OsPath</span>, <span class="dt">Text</span>)]
+expandRootBlocks archive outDir <span class="ot">=</span>
+  <span class="fu">mapM</span> (expandRootBlock archive) <span class="op">$</span> getRootBlocks archive outDir</code></pre></div></div><div id="c-18" class="cell-idx"><div class="block-container src" id="b-f:getRootBlocks"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:getRootBlocks">&#x1F517;</a></div><div class="block-meta"><code>f:getRootBlocks</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.Tangle~b-f:getRootBlocks" class="internal-link"><span class="verbatim">module:Lilac.Tangle</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">getRootBlocks ::</span> <span class="dt">Archive</span> <span class="ot">-&gt;</span> <span class="dt">OsPath</span> <span class="ot">-&gt;</span> [(<span class="dt">Text</span>, <span class="dt">OsPath</span>, <span class="dt">GPath</span>, <span class="dt">Block</span>)]
+getRootBlocks archive outDir <span class="ot">=</span>
+  [ (tPath, P.combine outDir tOsPath, gpath, b)
+  <span class="op">|</span> (gpath, object) <span class="ot">&lt;-</span> toPairs archive<span class="op">.</span>objects,
+    (tPath, b) <span class="ot">&lt;-</span> getTangledBlocks object<span class="op">.</span>orgDoc<span class="op">.</span>cells, <span class="co">-- <a href="#ll--f:getRootBlocks-getTangledBlocks-" class="internal-link" id="ll--f:getRootBlocks-getTangledBlocks-"><span class="bold">1</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-7&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+    <span class="dt">Just</span> tOsPath <span class="ot">&lt;-</span> [P.encodeUtf <span class="op">$</span> T.unpack tPath]
+  ]</code></pre></div></div><p><span id="c-19" class="cell-idx"><a href="#b-f:expandRootBlocks" class="internal-link" id="linkNumber-5">f:expandRootBlocks</a> collects all of the root blocks first with <a href="#b-f:getRootBlocks" class="internal-link" id="linkNumber-6">f:getRootBlocks</a> <a href="#ll--f:getRootBlocks-getTangledBlocks-" class="internal-link" id="linkNumber-7"><span class="bold">1</span></a> before handing them off to <a href="#b-f:expandRootBlock" class="internal-link" id="linkNumber-8">f:expandRootBlock</a> for the actual block expansions (where &quot;expansion&quot; just means converting any Noweb links we find with the actual contents of that linked block). We go over the cells of each object to find them, so that we get each root block once. You may think that we could go over the symbols of each object instead. However, a block has a symbol for its name and for each of its line labels, and has each of these twice if it is under a heading with an ID. So we would expand (and write) most root blocks several times. For Lilac itself, <span class="code">lilac tangle</span> would report 693 blocks to process for its 303 root blocks.</span></p><div id="c-20" class="cell-idx"><div class="block-container src" id="b-f:expandRootBlock"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:expandRootBlock">&#x1F517;</a></div><div class="block-meta"><code>f:expandRootBlock</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.Tangle~b-f:expandRootBlock" class="internal-link"><span class="verbatim">module:Lilac.Tangle</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">expandRootBlock ::</span> <span class="dt">Archive</span> <span class="ot">-&gt;</span> (<span class="dt">Text</span>, <span class="dt">OsPath</span>, <span class="dt">GPath</span>, <span class="dt">Block</span>) <span class="ot">-&gt;</span> <span class="dt">Either</span> <span class="dt">String</span> (<span class="dt">OsPath</span>, <span class="dt">Text</span>)
+expandRootBlock archive (tPath, tanglePath, gpath, rootBlock) <span class="ot">=</span> <span class="kw">do</span>
+  (expanded, trimEnd) <span class="ot">&lt;-</span>
+    first (\errMsg <span class="ot">-&gt;</span> T.unpack tPath <span class="op">&lt;&gt;</span> <span class="st">&quot;: &quot;</span> <span class="op">&lt;&gt;</span> errMsg) <span class="co">-- <a href="#ll--f:expandRootBlock-error-" class="internal-link" id="ll--f:expandRootBlock-error-"><span class="bold">2</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-35&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+      <span class="op">$</span> expandBlock archive gpath rootBlock <span class="st">&quot;&quot;</span>
+  <span class="dt">Right</span>
+    ( tanglePath,
+      maybeAddShebang rootBlock <span class="co">-- <a href="#ll--f:expandRootBlock-maybeAddShebang-" class="internal-link" id="ll--f:expandRootBlock-maybeAddShebang-"><span class="bold">3</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-9&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+        <span class="op">.</span> withFinalNewline
+        <span class="op">$</span> trimIf trimEnd expanded <span class="co">-- <a href="#ll--f:expandRootBlock-trimIf-" class="internal-link" id="ll--f:expandRootBlock-trimIf-"><span class="bold">4</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-54&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+    )
+  <span class="kw">where</span>
+<span class="ot">    withFinalNewline ::</span> <span class="dt">Text</span> <span class="ot">-&gt;</span> <span class="dt">Text</span>
+    withFinalNewline text
+      <span class="op">|</span> T.null text <span class="ot">=</span> text <span class="co">-- <a href="#ll--f:expandRootBlock-empty-" class="internal-link" id="ll--f:expandRootBlock-empty-"><span class="bold">5</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-13&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+      <span class="op">|</span> <span class="fu">otherwise</span> <span class="ot">=</span> text <span class="op">&lt;&gt;</span> <span class="st">&quot;\n&quot;</span>
+<span class="ot">    maybeAddShebang ::</span> <span class="dt">Block</span> <span class="ot">-&gt;</span> <span class="dt">Text</span> <span class="ot">-&gt;</span> <span class="dt">Text</span>
+    maybeAddShebang block text
+      <span class="op">|</span> <span class="dt">Just</span> shebang <span class="ot">&lt;-</span> <span class="fu">lookup</span> <span class="st">&quot;shebang&quot;</span> block<span class="op">.</span>meta <span class="ot">=</span>
+          shebang <span class="op">&lt;&gt;</span> <span class="st">&quot;\n&quot;</span> <span class="op">&lt;&gt;</span> text
+      <span class="op">|</span> <span class="fu">otherwise</span> <span class="ot">=</span> text</code></pre></div></div><p><span id="c-21" class="cell-idx">We add a special shebang line at the beginning of the file <a href="#ll--f:expandRootBlock-maybeAddShebang-" class="internal-link" id="linkNumber-9"><span class="bold">3</span></a>, if one was specified using the <span class="code">:shebang</span> header. See <a href="/build.html#b-unit-test.sh" class="internal-link" id="linkNumber-10">unit-test.sh</a> for an example.</span></p><p><span id="c-22" class="cell-idx">A file with a shebang line is a script, which is only useful if it can be run. So, as Orgmode does, <span class="code">lilac tangle</span> makes it executable (see <a href="/cli.html#b-f:makeExecutable" class="internal-link" id="linkNumber-11">f:makeExecutable</a>). <a href="#b-f:scriptPaths" class="internal-link" id="linkNumber-12">f:scriptPaths</a> lists these files. We look for the <span class="code">:shebang</span> header, and not for a file that starts with <span class="code">#!</span>, because a file can start with <span class="code">#!</span> without being a script, such as an <span class="code">.envrc</span> that only has a shebang line so that editors know its language.</span></p><div id="c-23" class="cell-idx"><div class="block-container src" id="b-f:scriptPaths"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:scriptPaths">&#x1F517;</a></div><div class="block-meta"><code>f:scriptPaths</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.Tangle~b-f:scriptPaths" class="internal-link"><span class="verbatim">module:Lilac.Tangle</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">scriptPaths ::</span> <span class="dt">Archive</span> <span class="ot">-&gt;</span> <span class="dt">OsPath</span> <span class="ot">-&gt;</span> [<span class="dt">OsPath</span>]
+scriptPaths archive outDir <span class="ot">=</span>
+  [ tanglePath
+  <span class="op">|</span> (_, tanglePath, _, b) <span class="ot">&lt;-</span> getRootBlocks archive outDir,
+    isJust <span class="op">$</span> <span class="fu">lookup</span> <span class="st">&quot;shebang&quot;</span> b<span class="op">.</span>meta
+  ]</code></pre></div></div><p><span id="c-24" class="cell-idx">Every line of the file ends with a newline, including the last one, so a file ends with a newline even though the body of a block doesn&#39;t. If the body itself ends with a newline, then the last line of the block is empty, and we add a newline for that line too. Otherwise the file would have one line less than the block. The exception is a block that expands to nothing <a href="#ll--f:expandRootBlock-empty-" class="internal-link" id="linkNumber-13"><span class="bold">5</span></a>. It has no lines, so its file is empty.</span></p><p><span id="c-25" class="cell-idx">We don&#39;t trim the whitespace at the end of each line here. You may think that we should trim the spaces of every line, because a prefix given to an empty line (see below) leaves nothing but the prefix there. But that would also trim spaces that the author wrote on purpose, such as the two spaces that end a line in Markdown (a hard line break), or the single space of an empty context line in a patch. Instead, <a href="#b-f:expandBlock" class="internal-link" id="linkNumber-14">f:expandBlock</a> only trims the whitespace that a prefix leaves at the end of a line, and keeps everything else as it is.</span></p><p><span id="c-26" class="cell-idx">Finally in <a href="#b-f:expandBlock" class="internal-link" id="linkNumber-15">f:expandBlock</a>, we recursively expand all Noweb links (<span class="code">linkOid</span>) until there are none <a href="#ll--f:expandBlock-recursion-" class="internal-link" id="linkNumber-16"><span class="bold">13</span></a>. A link that doesn&#39;t lead to a block expands to nothing <a href="#ll--f:expandBlock-no-block-" class="internal-link" id="linkNumber-17"><span class="bold">18</span></a>. This doesn&#39;t happen with an archive from <span class="code">lilac archive</span>, which fails for links that lead nowhere (<a href="/compile.html#b-f:findBrokenLinks" class="internal-link" id="linkNumber-18">f:findBrokenLinks</a>) and for links to cells that are not blocks (<a href="/compile.html#b-f:findNowebLinksToNonBlocks" class="internal-link" id="linkNumber-19">f:findNowebLinksToNonBlocks</a>).</span></p><div id="c-27" class="cell-idx"><div class="block-container src" id="b-f:expandBlock"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:expandBlock">&#x1F517;</a></div><div class="block-meta"><code>f:expandBlock</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.Tangle~b-f:expandBlock" class="internal-link"><span class="verbatim">module:Lilac.Tangle</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">expandBlock ::</span> <span class="dt">Archive</span> <span class="ot">-&gt;</span> <span class="dt">GPath</span> <span class="ot">-&gt;</span> <span class="dt">Block</span> <span class="ot">-&gt;</span> <span class="dt">Text</span> <span class="ot">-&gt;</span> <span class="dt">Either</span> <span class="dt">String</span> (<span class="dt">Text</span>, <span class="dt">Bool</span>)
+expandBlock archive gpath block existingPrefix <span class="ot">=</span>
+  <span class="kw">let</span> acc <span class="ot">=</span> <span class="st">&quot;&quot;</span><span class="ot"> ::</span> <span class="dt">Text</span>
+      prefix <span class="ot">=</span> <span class="st">&quot;&quot;</span><span class="ot"> ::</span> <span class="dt">Text</span>
+      linkOnLine <span class="ot">=</span> <span class="dt">False</span>
+      trimEnd <span class="ot">=</span> <span class="dt">False</span>
+   <span class="kw">in</span> <span class="fu">fmap</span> (\(text, _, _, trim) <span class="ot">-&gt;</span> (text, trim)) <span class="co">-- <a href="#ll--f:expandBlock-trimEnd-result-" class="internal-link" id="ll--f:expandBlock-trimEnd-result-"><span class="bold">6</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-52&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+        <span class="op">$</span> foldlM expand (acc, prefix, linkOnLine, trimEnd) block<span class="op">.</span>body
+  <span class="kw">where</span>
+    expand (acc, _, _, trimEnd) <span class="dt">BTokenPadding</span> <span class="ot">=</span>
+      <span class="dt">Right</span>
+        ( trimIf trimEnd acc
+            <span class="op">&lt;&gt;</span> <span class="st">&quot;\n&quot;</span>
+            <span class="op">&lt;&gt;</span> trimTrailingWhitespace existingPrefix, <span class="co">-- <a href="#ll--f:expandBlock-padding-prefix-" class="internal-link" id="ll--f:expandBlock-padding-prefix-"><span class="bold">7</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-64&quot;,&quot;§ 3.2 Tests ~ ¶ in § 3.2 Tests&quot;],[&quot;#linkNumber-43&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+          <span class="st">&quot;&quot;</span>,
+          <span class="dt">False</span>,
+          <span class="dt">False</span>
+        )
+    expand (acc, prefix, linkOnLine, trimEnd) (<span class="dt">BTokenString</span> text) <span class="ot">=</span>
+      <span class="kw">let</span> endsLine <span class="ot">=</span> T.any (<span class="op">==</span> <span class="ch">&#39;\n&#39;</span>) text
+       <span class="kw">in</span> <span class="dt">Right</span>
+            ( trimIf (trimEnd <span class="op">&amp;&amp;</span> T.isPrefixOf <span class="st">&quot;\n&quot;</span> text) acc <span class="co">-- <a href="#ll--f:expandBlock-trimEnd-" class="internal-link" id="ll--f:expandBlock-trimEnd-"><span class="bold">8</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-50&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+                <span class="op">&lt;&gt;</span> prependExistingPrefix existingPrefix text,
+              <span class="kw">if</span> endsLine
+                <span class="kw">then</span> getPrefix text <span class="co">-- <a href="#ll--f:expandBlock-getPrefix-" class="internal-link" id="ll--f:expandBlock-getPrefix-"><span class="bold">9</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-22&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+                <span class="kw">else</span> prefix <span class="op">&lt;&gt;</span> text, <span class="co">-- <a href="#ll--f:expandBlock-prefix-same-line-" class="internal-link" id="ll--f:expandBlock-prefix-same-line-"><span class="bold">10</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-63&quot;,&quot;§ 3.2 Tests ~ ¶ in § 3.2 Tests&quot;],[&quot;#linkNumber-24&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+              linkOnLine <span class="op">&amp;&amp;</span> <span class="fu">not</span> endsLine, <span class="co">-- <a href="#ll--f:expandBlock-linkOnLine-" class="internal-link" id="ll--f:expandBlock-linkOnLine-"><span class="bold">11</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-30&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+              <span class="kw">if</span> endsLine
+                <span class="kw">then</span> T.null <span class="op">$</span> getPrefix text <span class="co">-- <a href="#ll--f:expandBlock-trimEnd-prefix-" class="internal-link" id="ll--f:expandBlock-trimEnd-prefix-"><span class="bold">12</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-46&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+                <span class="kw">else</span> trimEnd <span class="op">&amp;&amp;</span> T.null text
+            )
+    expand (acc, prefix, linkOnLine, _) (<span class="dt">BTokenLinkTarget</span> (<span class="dt">LinkTargetOid</span> linkOid)) <span class="co">-- <a href="#ll--f:expandBlock-recursion-" class="internal-link" id="ll--f:expandBlock-recursion-"><span class="bold">13</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-16&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+      <span class="op">|</span> <span class="dt">Just</span> gci <span class="ot">&lt;-</span> <span class="fu">lookup</span> linkOid archive<span class="op">.</span>symbols,
+        <span class="dt">Just</span> (_, (<span class="dt">CBlock</span> targetBlock)) <span class="ot">&lt;-</span> gciToObjCell archive gci,
+        <span class="dt">Just</span> targetGPath <span class="ot">&lt;-</span> gciToObjPath archive gci <span class="ot">=</span> <span class="kw">do</span>
+          (expanded, trimEnd) <span class="ot">&lt;-</span>
+            expandBlock archive targetGPath targetBlock <span class="op">$</span> existingPrefix <span class="op">&lt;&gt;</span> prefix
+          <span class="kw">let</span> endsLine <span class="ot">=</span> T.any (<span class="op">==</span> <span class="ch">&#39;\n&#39;</span>) expanded
+          when (linkOnLine <span class="op">&amp;&amp;</span> endsLine) <span class="co">-- <a href="#ll--f:expandBlock-multi-line-error-" class="internal-link" id="ll--f:expandBlock-multi-line-error-"><span class="bold">14</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-31&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;],[&quot;/cli.html#linkNumber-414&quot;,&quot;§ 12.5 &lt;span class=\&quot;code\&quot;&gt;lilac tangle&lt;/span&gt; ~ ¶ in § 12.5 &lt;span class=\&quot;code\&quot;&gt;lilac tangle&lt;/span&gt;&quot;]]">←</button></span>
+            <span class="op">.</span> <span class="dt">Left</span>
+            <span class="op">$</span> <span class="st">&quot;the Noweb reference &quot;</span>
+            <span class="op">&lt;&gt;</span> <span class="fu">show</span> linkOid<span class="op">.</span>name
+            <span class="op">&lt;&gt;</span> <span class="st">&quot; in &quot;</span>
+            <span class="op">&lt;&gt;</span> <span class="fu">maybe</span> <span class="st">&quot;the root block&quot;</span> (\name <span class="ot">-&gt;</span> <span class="st">&quot;block &quot;</span> <span class="op">&lt;&gt;</span> <span class="fu">show</span> name) (<span class="fu">lookup</span> <span class="st">&quot;name&quot;</span> block<span class="op">.</span>meta) <span class="co">-- <a href="#ll--f:expandBlock-root-block-" class="internal-link" id="ll--f:expandBlock-root-block-"><span class="bold">15</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-33&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+            <span class="op">&lt;&gt;</span> <span class="st">&quot; (&quot;</span>
+            <span class="op">&lt;&gt;</span> decodeGPath gpath
+            <span class="op">&lt;&gt;</span> <span class="st">&quot;) expands to more than one line, but only the first Noweb&quot;</span>
+            <span class="op">&lt;&gt;</span> <span class="st">&quot; reference on a line may do that&quot;</span>
+          <span class="dt">Right</span>
+            ( trimIf (endsLine <span class="op">&amp;&amp;</span> T.isPrefixOf <span class="st">&quot;\n&quot;</span> expanded) acc <span class="co">-- <a href="#ll--f:expandBlock-trimEnd-first-line-" class="internal-link" id="ll--f:expandBlock-trimEnd-first-line-"><span class="bold">16</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-48&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+                <span class="op">&lt;&gt;</span> expanded,
+              prefix,
+              <span class="dt">True</span>,
+              trimEnd <span class="op">||</span> (T.null <span class="op">$</span> getPrefix expanded) <span class="co">-- <a href="#ll--f:expandBlock-trimEnd-last-line-" class="internal-link" id="ll--f:expandBlock-trimEnd-last-line-"><span class="bold">17</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-47&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+            )
+      <span class="op">|</span> <span class="fu">otherwise</span> <span class="ot">=</span> <span class="dt">Right</span> (acc, prefix, linkOnLine, <span class="dt">False</span>) <span class="co">-- <a href="#ll--f:expandBlock-no-block-" class="internal-link" id="ll--f:expandBlock-no-block-"><span class="bold">18</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-17&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+    expand (acc, prefix, linkOnLine, _) (<span class="dt">BTokenLinkTarget</span> (<span class="dt">LinkTargetLineLabel</span> lineLabel))
+      <span class="op">|</span> <span class="dt">Just</span> <span class="st">&quot;tangle&quot;</span> <span class="ot">&lt;-</span> <span class="fu">lookup</span> <span class="st">&quot;line-label&quot;</span> block<span class="op">.</span>meta <span class="ot">=</span>
+          <span class="kw">let</span> label <span class="ot">=</span> <span class="st">&quot;(ref:&quot;</span> <span class="op">&lt;&gt;</span> (T.drop <span class="dv">1</span> <span class="op">$</span> T.dropEnd <span class="dv">1</span> lineLabel<span class="op">.</span>name) <span class="op">&lt;&gt;</span> <span class="st">&quot;)&quot;</span>
+           <span class="kw">in</span> <span class="dt">Right</span>
+                ( acc <span class="op">&lt;&gt;</span> label,
+                  prefix <span class="op">&lt;&gt;</span> label, <span class="co">-- <a href="#ll--f:expandBlock-prefix-line-label-" class="internal-link" id="ll--f:expandBlock-prefix-line-label-"><span class="bold">19</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-25&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+                  linkOnLine,
+                  <span class="dt">False</span>
+                )
+      <span class="op">|</span> <span class="fu">otherwise</span> <span class="ot">=</span> <span class="dt">Right</span> (acc, prefix, linkOnLine, <span class="dt">True</span>) <span class="co">-- <a href="#ll--f:expandBlock-trimEnd-line-label-" class="internal-link" id="ll--f:expandBlock-trimEnd-line-label-"><span class="bold">20</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-49&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+    expand state _ <span class="ot">=</span> <span class="dt">Right</span> state</code></pre></div></div><p><span id="c-28" class="cell-idx">The other main concern of <a href="#b-f:expandBlock" class="internal-link" id="linkNumber-20">f:expandBlock</a> is the business around prefixes. Essentially, whenever we expand a Noweb link, we want to treat any preceding text on the same line as the link as a special prefix that we use for all expanded lines. For example, in the following block</span></p><div id="c-29" class="cell-idx"><div class="block-container src" id="ba-1"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#ba-1">&#x1F517;</a></div><div class="block-meta-other hidden top-rounded"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__anon_block_number</span> = <span class="code">1</span></p></li><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">txt</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body anonymous fully-rounded"><code class="sourceCode">    &lt;&lt;foo&gt;&gt;</code></pre></div></div><p><span id="c-30" class="cell-idx">all of the lines inside the <span class="code">&lt;&lt;foo&gt;&gt;</span> block should inherit the 4-space indentation, which we call a <span class="italic">prefix</span> here because it can also take into account non-space characters.</span></p><div id="c-31" class="cell-idx"><div class="block-container src" id="b-f:getPrefix"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:getPrefix">&#x1F517;</a></div><div class="block-meta"><code>f:getPrefix</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.Tangle~b-f:getPrefix" class="internal-link"><span class="verbatim">module:Lilac.Tangle</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">getPrefix ::</span> <span class="dt">Text</span> <span class="ot">-&gt;</span> <span class="dt">Text</span>
+getPrefix text <span class="ot">=</span> T.takeWhileEnd (<span class="op">/=</span> <span class="ch">&#39;\n&#39;</span>) text</code></pre></div></div><p><span id="c-32" class="cell-idx">When we encounter a <span class="code">BTokenString</span> token in <a href="#b-f:expandBlock" class="internal-link" id="linkNumber-21">f:expandBlock</a> <a href="#ll--f:expandBlock-getPrefix-" class="internal-link" id="linkNumber-22"><span class="bold">9</span></a> we search for a prefix with <a href="#b-f:getPrefix" class="internal-link" id="linkNumber-23">f:getPrefix</a>. A line can have a line label before its Noweb reference, as in <span class="code">-- (ref:x) &lt;&lt;foo&gt;&gt;</span>. Then the line comes in several tokens. So the text of a token that doesn&#39;t end a line goes onto the prefix that we have so far <a href="#ll--f:expandBlock-prefix-same-line-" class="internal-link" id="linkNumber-24"><span class="bold">10</span></a>, and so does a line label that we keep <a href="#ll--f:expandBlock-prefix-line-label-" class="internal-link" id="linkNumber-25"><span class="bold">19</span></a>. A line label that we remove adds nothing to the prefix, because it adds nothing to the line. If we took the prefix from the last token only, the lines of <span class="code">&lt;&lt;foo&gt;&gt;</span> after its first would get only the space after the line label as their prefix, and not <span class="code">-- </span>. See <a href="#b-ti:0101-block-expansion-prefix" class="internal-link" id="linkNumber-26">ti:0101-block-expansion-prefix</a> and <a href="#b-ti:0101-block-expansion-prefix-nested" class="internal-link" id="linkNumber-27">ti:0101-block-expansion-prefix-nested</a> for examples using indentation as prefixes, and <a href="#b-ti:0101-block-expansion-prefix-nonspace" class="internal-link" id="linkNumber-28">ti:0101-block-expansion-prefix-nonspace</a> and <a href="#b-ti:0101-block-expansion-prefix-nonspace-nested" class="internal-link" id="linkNumber-29">ti:0101-block-expansion-prefix-nonspace-nested</a> for examples of non-space-based prefixes.</span></p><p><span id="c-33" class="cell-idx">The prefix only makes sense for the first Noweb reference on a line. In a line like</span></p><div id="c-34" class="cell-idx"><div class="block-container src" id="ba-2"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#ba-2">&#x1F517;</a></div><div class="block-meta-other hidden top-rounded"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__anon_block_number</span> = <span class="code">2</span></p></li><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">txt</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body anonymous fully-rounded"><code class="sourceCode">foo(&lt;&lt;a&gt;&gt;, &lt;&lt;b&gt;&gt;)</code></pre></div></div><p><span id="c-35" class="cell-idx">the text before <span class="code">&lt;&lt;b&gt;&gt;</span> is <span class="code">foo(</span>, then the expansion of <span class="code">&lt;&lt;a&gt;&gt;</span>, and then <span class="code">, </span>. If <span class="code">&lt;&lt;a&gt;&gt;</span> spans several lines, there is no sensible prefix for the lines of <span class="code">&lt;&lt;b&gt;&gt;</span>, because the text before <span class="code">&lt;&lt;b&gt;&gt;</span> is no longer on one line. So we only allow the first Noweb reference on a line to expand to more than one line.</span></p><p><span id="c-36" class="cell-idx">You can still use later references on the same line, as long as each of them expands to a single line. This is common, for example in <span class="code">&lt;&lt;a&gt;&gt;, &lt;&lt;b&gt;&gt;</span> to build a list of names.</span></p><p><span id="c-37" class="cell-idx">We use <span class="code">linkOnLine</span> to keep track of whether we have already seen a reference on the current line. We reset it whenever a newline goes by <a href="#ll--f:expandBlock-linkOnLine-" class="internal-link" id="linkNumber-30"><span class="bold">11</span></a>. If a later reference on the line expands to several lines, we fail <a href="#ll--f:expandBlock-multi-line-error-" class="internal-link" id="linkNumber-31"><span class="bold">14</span></a>. The error names the reference, the block that it is in, and the object of that block. This is why <a href="#b-f:expandBlock" class="internal-link" id="linkNumber-32">f:expandBlock</a> takes the path of the object too. A block without a name can only be a root block <a href="#ll--f:expandBlock-root-block-" class="internal-link" id="linkNumber-33"><span class="bold">15</span></a>, because we only reach other blocks by name. Most root blocks don&#39;t have a name, so <a href="#b-f:expandRootBlock" class="internal-link" id="linkNumber-34">f:expandRootBlock</a> adds the tangle path at the start of the error <a href="#ll--f:expandRootBlock-error-" class="internal-link" id="linkNumber-35"><span class="bold">2</span></a>. See <a href="#b-ti:0101-block-expansion-multi-line-not-first" class="internal-link" id="linkNumber-36">ti:0101-block-expansion-multi-line-not-first</a>.</span></p><p><span id="c-38" class="cell-idx"><a href="#b-f:prependExistingPrefix" class="internal-link" id="linkNumber-37">f:prependExistingPrefix</a> splits up the given text, and injects the prefix on every line in the text except the very first line.</span></p><div id="c-39" class="cell-idx"><div class="block-container src" id="b-f:prependExistingPrefix"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:prependExistingPrefix">&#x1F517;</a></div><div class="block-meta"><code>f:prependExistingPrefix</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.Tangle~b-f:prependExistingPrefix" class="internal-link"><span class="verbatim">module:Lilac.Tangle</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">prependExistingPrefix ::</span> <span class="dt">Text</span> <span class="ot">-&gt;</span> <span class="dt">Text</span> <span class="ot">-&gt;</span> <span class="dt">Text</span>
+prependExistingPrefix existingPrefix text <span class="ot">=</span>
+  <span class="kw">case</span> T.split (<span class="op">==</span> <span class="ch">&#39;\n&#39;</span>) text <span class="kw">of</span>
+    [] <span class="ot">-&gt;</span> <span class="st">&quot;&quot;</span>
+    firstLine <span class="op">:</span> tailLines <span class="ot">-&gt;</span>
+      T.intercalate <span class="st">&quot;\n&quot;</span> <span class="op">$</span> firstLine <span class="op">:</span> prefixTailLines existingPrefix tailLines</code></pre></div></div><p><span id="c-40" class="cell-idx">We need this function because given the text</span></p><div id="c-41" class="cell-idx"><div class="block-container src" id="ba-3"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#ba-3">&#x1F517;</a></div><div class="block-meta-other hidden top-rounded"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__anon_block_number</span> = <span class="code">3</span></p></li><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">txt</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body anonymous fully-rounded"><code class="sourceCode">xx&lt;&lt;a&gt;&gt;</code></pre></div></div><p><span id="c-42" class="cell-idx">where <span class="code">xx</span> is the prefix, we only want to give this prefix to the lines in <span class="code">&lt;&lt;a&gt;&gt;</span> except the first line (because the first line of <span class="code">&lt;&lt;a&gt;&gt;</span> is already prefixed (from the outer block) with <span class="code">xx</span>); so only the lines after the first line in <span class="code">&lt;&lt;a&gt;&gt;</span> need the <span class="code">xx</span> prefix. This is what we do in <a href="#b-f:prefixTailLines" class="internal-link" id="linkNumber-38">f:prefixTailLines</a>, where we avoid adding the prefix to the &quot;head&quot;, and instead only add it to the &quot;tail.&quot;</span></p><p><span id="c-43" class="cell-idx">An empty line in the middle of the text gets the prefix without the whitespace at its end <a href="#ll--f:prefixTailLines-empty-" class="internal-link" id="linkNumber-39"><span class="bold">22</span></a>, so that an indented block doesn&#39;t leave lines with only spaces in them. For a prefix such as <span class="code">-- </span>, the empty line becomes <span class="code">--</span>. The last line is different. The text that comes after it in the block, such as another Noweb reference, is on the same line. So the last line gets the whole prefix <a href="#ll--f:prefixTailLines-last-" class="internal-link" id="linkNumber-40"><span class="bold">21</span></a>.</span></p><p><span id="c-44" class="cell-idx">The empty line that padding puts between consecutive Noweb references (see <a href="/parse.html#b-f:padConsecutiveNowebLinks" class="internal-link" id="linkNumber-41">f:padConsecutiveNowebLinks</a>) is not in the text of any token, so <a href="#b-f:expandBlock" class="internal-link" id="linkNumber-42">f:expandBlock</a> gives it the prefix in the same way, without the whitespace at its end <a href="#ll--f:expandBlock-padding-prefix-" class="internal-link" id="linkNumber-43"><span class="bold">7</span></a>. If it got nothing, a block expanded with the prefix <span class="code">-- </span> would have <span class="code">--</span> on the empty lines written in it. But it would have a line with nothing on it between its consecutive references.</span></p><div id="c-45" class="cell-idx"><div class="block-container src" id="b-f:prefixTailLines"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:prefixTailLines">&#x1F517;</a></div><div class="block-meta"><code>f:prefixTailLines</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.Tangle~b-f:prefixTailLines" class="internal-link"><span class="verbatim">module:Lilac.Tangle</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">prefixTailLines ::</span> <span class="dt">Text</span> <span class="ot">-&gt;</span> [<span class="dt">Text</span>] <span class="ot">-&gt;</span> [<span class="dt">Text</span>]
+prefixTailLines _ [] <span class="ot">=</span> []
+prefixTailLines existingPrefix [lastLine] <span class="ot">=</span>
+  [existingPrefix <span class="op">&lt;&gt;</span> lastLine] <span class="co">-- <a href="#ll--f:prefixTailLines-last-" class="internal-link" id="ll--f:prefixTailLines-last-"><span class="bold">21</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-40&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+prefixTailLines existingPrefix (line <span class="op">:</span> tailLines)
+  <span class="op">|</span> T.null line <span class="ot">=</span>
+      trimTrailingWhitespace existingPrefix <span class="co">-- <a href="#ll--f:prefixTailLines-empty-" class="internal-link" id="ll--f:prefixTailLines-empty-"><span class="bold">22</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-39&quot;,&quot;§ 3.1 Block expansion ~ ¶ in § 3.1 Block expansion&quot;]]">←</button></span>
+        <span class="op">:</span> prefixTailLines existingPrefix tailLines
+  <span class="op">|</span> <span class="fu">otherwise</span> <span class="ot">=</span>
+      existingPrefix <span class="op">&lt;&gt;</span> line <span class="op">:</span> prefixTailLines existingPrefix tailLines</code></pre></div></div><p><span id="c-46" class="cell-idx">But then the line may end there, with nothing after the prefix. So <a href="#b-f:expandBlock" class="internal-link" id="linkNumber-44">f:expandBlock</a> remembers, as <span class="code">trimEnd</span>, whether the current line has nothing on it after a prefix. If the line then ends, it trims the whitespace at its end with <a href="#b-f:trimIf" class="internal-link" id="linkNumber-45">f:trimIf</a>. There are a few ways in which this can happen:</span></p><ul><li><p><span id="c-48" class="cell-idx">the text ends with an empty line, after the prefix <a href="#ll--f:expandBlock-trimEnd-prefix-" class="internal-link" id="linkNumber-46"><span class="bold">12</span></a>, or with a Noweb reference that expands to nothing, or to text whose last line is like this <a href="#ll--f:expandBlock-trimEnd-last-line-" class="internal-link" id="linkNumber-47"><span class="bold">17</span></a>;</span></p></li><li><p><span id="c-50" class="cell-idx">a Noweb reference expands to text whose first line is empty <a href="#ll--f:expandBlock-trimEnd-first-line-" class="internal-link" id="linkNumber-48"><span class="bold">16</span></a>, in which case the text before the reference is all there is on the line; or</span></p></li><li><p><span id="c-52" class="cell-idx">a line label was removed <a href="#ll--f:expandBlock-trimEnd-line-label-" class="internal-link" id="linkNumber-49"><span class="bold">20</span></a>, as in <span class="code">x = 1 -- (ref:x)</span>, which would otherwise leave a space after the <span class="code">--</span>.</span></p></li></ul><p><span id="c-54" class="cell-idx">The line ends if the next text starts with a newline <a href="#ll--f:expandBlock-trimEnd-" class="internal-link" id="linkNumber-50"><span class="bold">8</span></a>, with padding, or with the end of the root block. Text on the same line (such as the <span class="code">, </span> in <span class="code">foo(&lt;&lt;a&gt;&gt;, &lt;&lt;b&gt;&gt;)</span>) means that the line didn&#39;t end, so we keep the whitespace before it.</span></p><p><span id="c-55" class="cell-idx">The end of any other block doesn&#39;t end the line, because more text can come after the reference to it. If <span class="code">a</span> ends with an empty line in</span></p><div id="c-56" class="cell-idx"><div class="block-container src" id="ba-4"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#ba-4">&#x1F517;</a></div><div class="block-meta-other hidden top-rounded"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__anon_block_number</span> = <span class="code">4</span></p></li><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">txt</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body anonymous fully-rounded"><code class="sourceCode">    &lt;&lt;a&gt;&gt;&lt;&lt;b&gt;&gt;</code></pre></div></div><p><span id="c-57" class="cell-idx">then the text of <span class="code">b</span> goes on that line, and it needs the prefix before it. So <a href="#b-f:expandBlock" class="internal-link" id="linkNumber-51">f:expandBlock</a> doesn&#39;t trim the end of its own text. It returns <span class="code">trimEnd</span> along with the text <a href="#ll--f:expandBlock-trimEnd-result-" class="internal-link" id="linkNumber-52"><span class="bold">6</span></a>, and leaves it to the block with the reference to trim it. At the end of the root block, <a href="#b-f:expandRootBlock" class="internal-link" id="linkNumber-53">f:expandRootBlock</a> does <a href="#ll--f:expandRootBlock-trimIf-" class="internal-link" id="linkNumber-54"><span class="bold">4</span></a>. See <a href="#b-t:0101-block-expansion-text-after-empty-last-line" class="internal-link" id="linkNumber-55">t:0101-block-expansion-text-after-empty-last-line</a>.</span></p><div id="c-58" class="cell-idx"><div class="block-container src" id="b-f:trimIf"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:trimIf">&#x1F517;</a></div><div class="block-meta"><code>f:trimIf</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.Tangle~b-f:trimIf" class="internal-link"><span class="verbatim">module:Lilac.Tangle</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">trimIf ::</span> <span class="dt">Bool</span> <span class="ot">-&gt;</span> <span class="dt">Text</span> <span class="ot">-&gt;</span> <span class="dt">Text</span>
+trimIf trim text
+  <span class="op">|</span> trim <span class="ot">=</span> trimTrailingWhitespace text
+  <span class="op">|</span> <span class="fu">otherwise</span> <span class="ot">=</span> text</code></pre></div></div><p><span id="c-59" class="cell-idx"><a href="#b-f:trimTrailingWhitespace" class="internal-link" id="linkNumber-56">f:trimTrailingWhitespace</a> trims spaces and tabs, and not newlines, so it only trims the end of the last line of the text. A tab can come from a prefix too, such as the tab before a Noweb reference in a Makefile rule.</span></p><div id="c-60" class="cell-idx"><div class="block-container src" id="b-f:trimTrailingWhitespace"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:trimTrailingWhitespace">&#x1F517;</a></div><div class="block-meta"><code>f:trimTrailingWhitespace</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.Tangle~b-f:trimTrailingWhitespace" class="internal-link"><span class="verbatim">module:Lilac.Tangle</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">trimTrailingWhitespace ::</span> <span class="dt">Text</span> <span class="ot">-&gt;</span> <span class="dt">Text</span>
+trimTrailingWhitespace <span class="ot">=</span> T.dropWhileEnd (\c <span class="ot">-&gt;</span> c <span class="op">==</span> <span class="ch">&#39; &#39;</span> <span class="op">||</span> c <span class="op">==</span> <span class="ch">&#39;\t&#39;</span>)</code></pre></div></div><p><span id="c-61" class="cell-idx">Going back to <a href="#b-f:prependExistingPrefix" class="internal-link" id="linkNumber-57">f:prependExistingPrefix</a>, we use <span class="code">T.intercalate</span> and <span class="code">T.split</span>, to avoid losing any information about the exact locations of newlines. If we used <span class="code">T.lines</span> we would lose information about whether the last line actually had a trailing newline, because <span class="code">T.lines &quot;a\nb&quot;</span> and <span class="code">T.lines &quot;a\nb\n&quot;</span> both give <span class="code">[&quot;a&quot;, &quot;b&quot;]</span>. For a demonstration of this lossy behavior, see the test case below.</span></p><div id="c-62" class="cell-idx"><div class="block-container src" id="b-t:lines-unlines-info-loss"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:lines-unlines-info-loss">&#x1F517;</a></div><div class="block-meta"><code>t:lines-unlines-info-loss</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:lines-unlines-info-loss" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">it <span class="st">&quot;loses information&quot;</span> <span class="op">$</span> <span class="kw">do</span>
+  <span class="kw">let</span> withoutNewline <span class="ot">=</span> T.lines <span class="st">&quot;a\nb&quot;</span>
+      withNewline <span class="ot">=</span> T.lines <span class="st">&quot;a\nb\n&quot;</span>
+  T.unlines withoutNewline <span class="ot">`shouldBe`</span> T.unlines withNewline</code></pre></div></div></div><div id="heading-container-h-3.2-Tests" class="heading-container"><h3 id="h-3.2-Tests"><span id="c-63" class="cell-idx"><a href="#h-3.2-Tests">3.2&ensp;Tests</a></span></h3><p><span id="c-64" class="cell-idx">Expand a single block.</span></p><div id="c-65" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e007</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+a1
+&lt;&lt;b&gt;&gt;
+a2
+#+end_src
+
+#+name: b
+#+begin_src haskell
+b
+#+end_src</code></pre></div></div><div id="c-66" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [<span class="st">&quot;0101-block-expansion&quot;</span>]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a1&quot;</span>,
+          <span class="st">&quot;b&quot;</span>,
+          <span class="st">&quot;a2&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-67" class="cell-idx">Expand many blocks in the same place, but the number of repeated expansions shouldn&#39;t result in a cumulative number of newlines; we should expect just one newline for the expanded content.</span></p><div id="c-68" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-deeply-nested"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-deeply-nested">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-deeply-nested</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-deeply-nested</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e008</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+a1
+&lt;&lt;b&gt;&gt;
+a2
+#+end_src
+
+#+name: b
+#+begin_src haskell
+&lt;&lt;c&gt;&gt;
+#+end_src
+
+#+name: c
+#+begin_src haskell
+&lt;&lt;d&gt;&gt;
+#+end_src
+
+#+name: d
+#+begin_src haskell
+&lt;&lt;e&gt;&gt;
+#+end_src
+
+#+name: e
+#+begin_src haskell
+e
+#+end_src</code></pre></div></div><div id="c-69" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-deeply-nested"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-deeply-nested">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-deeply-nested</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-deeply-nested" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [<span class="st">&quot;0101-block-expansion-deeply-nested&quot;</span>]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a1&quot;</span>,
+          <span class="st">&quot;e&quot;</span>,
+          <span class="st">&quot;a2&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-70" class="cell-idx">If the link name is indented, we have to indent the contents of that block.</span></p><div id="c-71" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-prefix"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-prefix">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-prefix</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-prefix</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e009</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+  &lt;&lt;b&gt;&gt;
+a1
+  &lt;&lt;b&gt;&gt;
+#+end_src
+
+#+name: b
+#+begin_src haskell
+b1
+b2
+b3
+#+end_src</code></pre></div></div><div id="c-72" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-prefix"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-prefix">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-prefix</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [<span class="st">&quot;0101-block-expansion-prefix&quot;</span>]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;  b1&quot;</span>,
+          <span class="st">&quot;  b2&quot;</span>,
+          <span class="st">&quot;  b3&quot;</span>,
+          <span class="st">&quot;a1&quot;</span>,
+          <span class="st">&quot;  b1&quot;</span>,
+          <span class="st">&quot;  b2&quot;</span>,
+          <span class="st">&quot;  b3&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-73" class="cell-idx">The indentation can be nested. For example if the named block itself links to other blocks with an indent, those inner blocks should be indented with the sum of the indent found in the current and outer surrounding blocks.</span></p><div id="c-74" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-prefix-nested"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-prefix-nested">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-prefix-nested</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-prefix-nested</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e00a</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+a1
+  &lt;&lt;b&gt;&gt;
+#+end_src
+
+#+name: b
+#+begin_src haskell
+b1
+b2
+b3
+  &lt;&lt;c&gt;&gt;
+#+end_src
+
+#+name: c
+#+begin_src haskell
+c1
+c2
+#+end_src</code></pre></div></div><div id="c-75" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-prefix-nested"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-prefix-nested">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-prefix-nested</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix-nested" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [<span class="st">&quot;0101-block-expansion-prefix-nested&quot;</span>]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a1&quot;</span>,
+          <span class="st">&quot;  b1&quot;</span>,
+          <span class="st">&quot;  b2&quot;</span>,
+          <span class="st">&quot;  b3&quot;</span>,
+          <span class="st">&quot;    c1&quot;</span>,
+          <span class="st">&quot;    c2&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-76" class="cell-idx">The prefix is any string, up to the (preceding) newline. So this means it can have non-space characters in it as well.</span></p><div id="c-77" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-prefix-nonspace"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-prefix-nonspace">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-prefix-nonspace</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-prefix-nonspace</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e00b</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+a1
+  -&gt; &lt;&lt;b&gt;&gt;
+#+end_src
+
+#+name: b
+#+begin_src haskell
+b1
+b2
+b3
+#+end_src</code></pre></div></div><div id="c-78" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-prefix-nonspace"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-prefix-nonspace">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-prefix-nonspace</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix-nonspace" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [<span class="st">&quot;0101-block-expansion-prefix-nonspace&quot;</span>]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a1&quot;</span>,
+          <span class="st">&quot;  -&gt; b1&quot;</span>,
+          <span class="st">&quot;  -&gt; b2&quot;</span>,
+          <span class="st">&quot;  -&gt; b3&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-79" class="cell-idx">Non-space prefixes can also be nested.</span></p><div id="c-80" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-prefix-nonspace-nested"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-prefix-nonspace-nested">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-prefix-nonspace-nested</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-prefix-nonspace-nested</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e00c</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+a1
+  -&gt; &lt;&lt;b&gt;&gt;
+#+end_src
+
+#+name: b
+#+begin_src haskell
+b1
+b2
+b3
+-- &lt;&lt;c&gt;&gt;
+#+end_src
+
+#+name: c
+#+begin_src haskell
+c1
+c2
+#+end_src</code></pre></div></div><div id="c-81" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-prefix-nonspace-nested"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-prefix-nonspace-nested">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-prefix-nonspace-nested</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix-nonspace-nested" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [<span class="st">&quot;0101-block-expansion-prefix-nonspace-nested&quot;</span>]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a1&quot;</span>,
+          <span class="st">&quot;  -&gt; b1&quot;</span>,
+          <span class="st">&quot;  -&gt; b2&quot;</span>,
+          <span class="st">&quot;  -&gt; b3&quot;</span>,
+          <span class="st">&quot;  -&gt; -- c1&quot;</span>,
+          <span class="st">&quot;  -&gt; -- c2&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-82" class="cell-idx">We keep the whitespace at the end of a line, unless it comes from a prefix or from a line label that was removed (see <a href="#b-f:trimIf" class="internal-link" id="linkNumber-58">f:trimIf</a>). The Org files of this repository can&#39;t have whitespace at the end of a line, because the <a href="/build.html#b-.editorconfig" class="internal-link" id="linkNumber-59"><span class="code">.editorconfig</span></a> file forbids it. So this test writes its document as a Haskell string with <a href="#b-f:checkExpansionOfText" class="internal-link" id="linkNumber-60">f:checkExpansionOfText</a>, instead of tangling it to a file. The <span class="code">hard break</span> line ends in two spaces, as in Markdown. The line after it is a single space, as in a patch. The first line of <span class="code">c</span> is empty.</span></p><div id="c-83" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-trailing-whitespace"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-trailing-whitespace">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-trailing-whitespace</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-trailing-whitespace" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li><li><p><span class="code">line-label</span> = <span class="code">off</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansionOfText
+  ( T.unlines
+      [ <span class="st">&quot;:PROPERTIES:&quot;</span>,
+        <span class="st">&quot;:ID:       00000000-0000-0000-0000-00000000e014&quot;</span>,
+        <span class="st">&quot;:END:&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+header: :tangle a.txt&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;hard break  &quot;</span>,
+        <span class="st">&quot; &quot;</span>,
+        <span class="st">&quot;x = 1 -- (ref:x)&quot;</span>,
+        <span class="st">&quot;\t&lt;&lt;b&gt;&gt;&quot;</span>,
+        <span class="st">&quot;mid&quot;</span>,
+        <span class="st">&quot;  -- &lt;&lt;b&gt;&gt;&quot;</span>,
+        <span class="st">&quot;mid&quot;</span>,
+        <span class="st">&quot;  &lt;&lt;c&gt;&gt;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+name: b&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;b1&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;b2&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+name: c&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;c1  &quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>
+      ]
+  )
+  [ ( <span class="st">&quot;a.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;hard break  &quot;</span>,
+          <span class="st">&quot; &quot;</span>,
+          <span class="st">&quot;x = 1 --&quot;</span>,
+          <span class="st">&quot;\tb1&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;\tb2&quot;</span>,
+          <span class="st">&quot;mid&quot;</span>,
+          <span class="st">&quot;  -- b1&quot;</span>,
+          <span class="st">&quot;  --&quot;</span>,
+          <span class="st">&quot;  -- b2&quot;</span>,
+          <span class="st">&quot;mid&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;  c1  &quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-84" class="cell-idx">Empty lines at the end of a block stay in the file.</span></p><div id="c-85" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-empty-lines-at-end"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-empty-lines-at-end">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-empty-lines-at-end</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-empty-lines-at-end" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansionOfText
+  ( T.unlines
+      [ <span class="st">&quot;:PROPERTIES:&quot;</span>,
+        <span class="st">&quot;:ID:       00000000-0000-0000-0000-00000000e015&quot;</span>,
+        <span class="st">&quot;:END:&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+header: :tangle one.txt&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;a&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+header: :tangle two.txt&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;a&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+header: :tangle empty.txt&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>
+      ]
+  )
+  [(<span class="st">&quot;one.txt&quot;</span>, <span class="st">&quot;a\n\n&quot;</span>), (<span class="st">&quot;two.txt&quot;</span>, <span class="st">&quot;a\n\n\n&quot;</span>), (<span class="st">&quot;empty.txt&quot;</span>, <span class="st">&quot;&quot;</span>)]</code></pre></div></div><p><span id="c-86" class="cell-idx">A reference to a block that ends with an empty line can have text after it. That text gets the prefix, like every other line. Without any text there, the line stays empty. The first empty line of the output is only padding <a href="#ll--t:0101-block-expansion-text-after-empty-last-line-padding-" class="internal-link" id="linkNumber-61"><span class="bold">23</span></a>, because the first two lines both end with a reference.</span></p><div id="c-87" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-text-after-empty-last-line"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-text-after-empty-last-line">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-text-after-empty-last-line</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-text-after-empty-last-line" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansionOfText
+  ( T.unlines
+      [ <span class="st">&quot;:PROPERTIES:&quot;</span>,
+        <span class="st">&quot;:ID:       00000000-0000-0000-0000-00000000e016&quot;</span>,
+        <span class="st">&quot;:END:&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+header: :tangle a.txt&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;    &lt;&lt;c&gt;&gt;&lt;&lt;d&gt;&gt;&quot;</span>,
+        <span class="st">&quot;    &lt;&lt;c&gt;&gt;&quot;</span>,
+        <span class="st">&quot;    &lt;&lt;nested&gt;&gt;e&quot;</span>,
+        <span class="st">&quot;    &lt;&lt;c&gt;&gt;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+name: c&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;c&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+name: nested&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;&lt;&lt;c&gt;&gt;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+name: d&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;d&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>
+      ]
+  )
+  [ ( <span class="st">&quot;a.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;    c&quot;</span>,
+          <span class="st">&quot;    d&quot;</span>,
+          <span class="st">&quot;&quot;</span>, <span class="co">-- <a href="#ll--t:0101-block-expansion-text-after-empty-last-line-padding-" class="internal-link" id="ll--t:0101-block-expansion-text-after-empty-last-line-padding-"><span class="bold">23</span></a> <button type="button" class="button-popup-backlinks" aria-label="Links to this line" aria-expanded="false" data-backlinks="[[&quot;#linkNumber-61&quot;,&quot;§ 3.2 Tests ~ ¶ in § 3.2 Tests&quot;]]">←</button></span>
+          <span class="st">&quot;    c&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;    c&quot;</span>,
+          <span class="st">&quot;    e&quot;</span>,
+          <span class="st">&quot;    c&quot;</span>,
+          <span class="st">&quot;&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-88" class="cell-idx">We only drop a special comma at the start of a line (see <a href="/parse.html#b-f:ignoreSpecialCommas" class="internal-link" id="linkNumber-62">f:ignoreSpecialCommas</a>), and not after a Noweb reference or a line label in the middle of one. We still drop the <span class="code">,*</span> at the start of the third line, although a Noweb reference ends the line before it.</span></p><div id="c-89" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-special-commas"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-special-commas">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-special-commas</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-special-commas" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li><li><p><span class="code">line-label</span> = <span class="code">off</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansionOfText
+  ( T.unlines
+      [ <span class="st">&quot;:PROPERTIES:&quot;</span>,
+        <span class="st">&quot;:ID:       00000000-0000-0000-0000-00000000e015&quot;</span>,
+        <span class="st">&quot;:END:&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+header: :tangle a.txt&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;a &lt;&lt;b&gt;&gt;,* c&quot;</span>,
+        <span class="st">&quot;c (ref:x),#+d &lt;&lt;b&gt;&gt;&quot;</span>,
+        <span class="st">&quot;,* e&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+name: b&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;B&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>
+      ]
+  )
+  [ ( <span class="st">&quot;a.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a B,* c&quot;</span>,
+          <span class="st">&quot;c ,#+d B&quot;</span>,
+          <span class="st">&quot;* e&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-90" class="cell-idx">The text before a line label is part of the prefix of a Noweb reference after it on the same line (see <a href="#ll--f:expandBlock-prefix-same-line-" class="internal-link" id="linkNumber-63"><span class="bold">10</span></a>), and so is the line label itself, if we keep it.</span></p><div id="c-91" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-prefix-line-label"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-prefix-line-label">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-prefix-line-label</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix-line-label" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li><li><p><span class="code">line-label</span> = <span class="code">off</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansionOfText
+  ( T.unlines
+      [ <span class="st">&quot;:PROPERTIES:&quot;</span>,
+        <span class="st">&quot;:ID:       00000000-0000-0000-0000-00000000e016&quot;</span>,
+        <span class="st">&quot;:END:&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+header: :tangle a.txt&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;-- (ref:x) &lt;&lt;b&gt;&gt;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+header: :tangle b.txt&quot;</span>,
+        <span class="st">&quot;#+header: :line-label tangle&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;-- (ref:y) &lt;&lt;b&gt;&gt;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+name: b&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;b1&quot;</span>,
+        <span class="st">&quot;b2&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>
+      ]
+  )
+  [ ( <span class="st">&quot;a.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;--  b1&quot;</span>,
+          <span class="st">&quot;--  b2&quot;</span>
+        ]
+    ),
+    ( <span class="st">&quot;b.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;-- (ref:y) b1&quot;</span>,
+          <span class="st">&quot;-- (ref:y) b2&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-92" class="cell-idx">The empty line between consecutive Noweb references gets the prefix of the block around them, as an empty line written there does (see <a href="#ll--f:expandBlock-padding-prefix-" class="internal-link" id="linkNumber-64"><span class="bold">7</span></a>).</span></p><div id="c-93" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-prefix-padding"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-prefix-padding">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-prefix-padding</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix-padding" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansionOfText
+  ( T.unlines
+      [ <span class="st">&quot;:PROPERTIES:&quot;</span>,
+        <span class="st">&quot;:ID:       00000000-0000-0000-0000-00000000e017&quot;</span>,
+        <span class="st">&quot;:END:&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+header: :tangle a.txt&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;-- &lt;&lt;padded&gt;&gt;&quot;</span>,
+        <span class="st">&quot;mid&quot;</span>,
+        <span class="st">&quot;-- &lt;&lt;written&gt;&gt;&quot;</span>,
+        <span class="st">&quot;mid&quot;</span>,
+        <span class="st">&quot;  &lt;&lt;padded&gt;&gt;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+name: padded&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;&lt;&lt;b&gt;&gt;&quot;</span>,
+        <span class="st">&quot;&lt;&lt;b&gt;&gt;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+name: written&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;&lt;&lt;b&gt;&gt;&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;&lt;&lt;b&gt;&gt;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+name: b&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;b&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>
+      ]
+  )
+  [ ( <span class="st">&quot;a.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;-- b&quot;</span>,
+          <span class="st">&quot;--&quot;</span>,
+          <span class="st">&quot;-- b&quot;</span>,
+          <span class="st">&quot;mid&quot;</span>,
+          <span class="st">&quot;-- b&quot;</span>,
+          <span class="st">&quot;--&quot;</span>,
+          <span class="st">&quot;-- b&quot;</span>,
+          <span class="st">&quot;mid&quot;</span>,
+          <span class="st">&quot;  b&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;  b&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-94" class="cell-idx">A line label that we keep stays on the line of the Noweb reference before it, and the padding comes after it (see <a href="/parse.html#ll--f:padConsecutiveNowebLinks-before-text-" class="internal-link" id="linkNumber-65"><span class="verbatim">f:padConsecutiveNowebLinks</span> → <span class="bold">330</span></a>).</span></p><div id="c-95" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-padding-line-label"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-padding-line-label">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-padding-line-label</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-padding-line-label" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li><li><p><span class="code">line-label</span> = <span class="code">off</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansionOfText
+  ( T.unlines
+      [ <span class="st">&quot;:PROPERTIES:&quot;</span>,
+        <span class="st">&quot;:ID:       00000000-0000-0000-0000-00000000e018&quot;</span>,
+        <span class="st">&quot;:END:&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+header: :tangle a.txt&quot;</span>,
+        <span class="st">&quot;#+header: :line-label tangle&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;&lt;&lt;b&gt;&gt;(ref:x)&quot;</span>,
+        <span class="st">&quot;&lt;&lt;b&gt;&gt;&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>,
+        <span class="st">&quot;&quot;</span>,
+        <span class="st">&quot;#+name: b&quot;</span>,
+        <span class="st">&quot;#+begin_src text&quot;</span>,
+        <span class="st">&quot;b&quot;</span>,
+        <span class="st">&quot;#+end_src&quot;</span>
+      ]
+  )
+  [ ( <span class="st">&quot;a.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;b(ref:x)&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;b&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-96" class="cell-idx">Only the first Noweb reference on a line may expand to more than one line. Here the second reference on the line of <span class="code">a</span> fails, even though the first one is a single line.</span></p><div id="c-97" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-multi-line-not-first"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-multi-line-not-first">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-multi-line-not-first</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-multi-line-not-first</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e013</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+foo(&lt;&lt;b&gt;&gt;, &lt;&lt;c&gt;&gt;)
+#+end_src
+
+#+name: b
+#+begin_src haskell
+b
+#+end_src
+
+#+name: c
+#+begin_src haskell
+c1
+c2
+#+end_src</code></pre></div></div><div id="c-98" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-multi-line-not-first"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-multi-line-not-first">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-multi-line-not-first</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-multi-line-not-first" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansionFails
+  [<span class="st">&quot;0101-block-expansion-multi-line-not-first&quot;</span>]
+  <span class="st">&quot;equations.txt: the Noweb reference \&quot;c\&quot; in block \&quot;a\&quot; (test/Lilac/TangleSpec/0101-block-expansion-multi-line-not-first) expands to more than one line, but only the first Noweb reference on a line may do that&quot;</span></code></pre></div></div><p><span id="c-99" class="cell-idx">The following test case has some complex expansions.</span></p><div id="c-100" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-complex"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-complex">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-complex</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-complex</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e00d</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+a1
+&lt;&lt;b&gt;&gt;
+a2
+  &lt;&lt;c&gt;&gt;
+a3
+&lt;&lt;g&gt;&gt;
+&lt;&lt;h&gt;&gt;
+#+end_src
+
+#+name: b
+#+begin_src haskell
+b
+#+end_src
+
+#+name: c
+#+begin_src haskell
+c
+c
+  &lt;&lt;d&gt;&gt;
+c
+#+end_src
+
+#+name: d
+#+begin_src haskell
+d
+
+d
+&lt;&lt;e&gt;&gt;
+#+end_src
+
+#+name: e
+#+begin_src haskell
+e &lt;&lt;f&gt;&gt;!
+#+end_src
+
+#+name: f
+#+begin_src haskell
+hello
+#+end_src
+
+#+name: g
+#+begin_src haskell
+g
+#+end_src
+
+#+name: h
+#+begin_src haskell
+h
+#+end_src</code></pre></div></div><div id="c-101" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-complex"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-complex">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-complex</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-complex" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [<span class="st">&quot;0101-block-expansion-complex&quot;</span>]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a1&quot;</span>,
+          <span class="st">&quot;b&quot;</span>,
+          <span class="st">&quot;a2&quot;</span>,
+          <span class="st">&quot;  c&quot;</span>,
+          <span class="st">&quot;  c&quot;</span>,
+          <span class="st">&quot;    d&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;    d&quot;</span>,
+          <span class="st">&quot;    e hello!&quot;</span>,
+          <span class="st">&quot;  c&quot;</span>,
+          <span class="st">&quot;a3&quot;</span>,
+          <span class="st">&quot;g&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;h&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-102" class="cell-idx">Due to <a href="/parse.html#b-f:padConsecutiveNowebLinks" class="internal-link" id="linkNumber-66">f:padConsecutiveNowebLinks</a>, insert extra newlines between consecutive Noweb links.</span></p><div id="c-103" class="cell-idx"><div class="block-container src" id="b-ti:0102-pad-between-consecutive-links"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0102-pad-between-consecutive-links">&#x1F517;</a></div><div class="block-meta"><code>ti:0102-pad-between-consecutive-links</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0102-pad-between-consecutive-links</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e00e</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+a1
+&lt;&lt;b1&gt;&gt;
+&lt;&lt;b2&gt;&gt;
+a2
+  &lt;&lt;b1&gt;&gt;
+  &lt;&lt;b2&gt;&gt;
+  &lt;&lt;b3&gt;&gt;
+Even if indentation is different, still pad between them.
+  &lt;&lt;b1&gt;&gt;
+    &lt;&lt;b2&gt;&gt;
+      &lt;&lt;b3&gt;&gt;
+Even pad for the same block repeated multiple times.
+  &lt;&lt;b1&gt;&gt;
+  &lt;&lt;b1&gt;&gt;
+  &lt;&lt;b1&gt;&gt;
+Lines with multiple links still count as being consecutive.
+  &lt;&lt;b3&gt;&gt;
+  &lt;&lt;b3&gt;&gt;
+  &lt;&lt;b1&gt;&gt; &lt;&lt;b2&gt;&gt;
+  &lt;&lt;b3&gt;&gt;
+  &lt;&lt;b3&gt;&gt;
+No padding if only one link...
+  &lt;&lt;b1&gt;&gt;
+...is by itself.
+#+end_src
+
+#+name: b1
+#+begin_src haskell
+b1
+#+end_src
+
+#+name: b2
+#+begin_src haskell
+b2
+#+end_src
+
+#+name: b3
+#+begin_src haskell
+b3
+#+end_src</code></pre></div></div><div id="c-104" class="cell-idx"><div class="block-container src" id="b-t:0102-pad-between-consecutive-links"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0102-pad-between-consecutive-links">&#x1F517;</a></div><div class="block-meta"><code>t:0102-pad-between-consecutive-links</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0102-pad-between-consecutive-links" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [<span class="st">&quot;0102-pad-between-consecutive-links&quot;</span>]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a1&quot;</span>,
+          <span class="st">&quot;b1&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;b2&quot;</span>,
+          <span class="st">&quot;a2&quot;</span>,
+          <span class="st">&quot;  b1&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;  b2&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;  b3&quot;</span>,
+          <span class="st">&quot;Even if indentation is different, still pad between them.&quot;</span>,
+          <span class="st">&quot;  b1&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;    b2&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;      b3&quot;</span>,
+          <span class="st">&quot;Even pad for the same block repeated multiple times.&quot;</span>,
+          <span class="st">&quot;  b1&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;  b1&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;  b1&quot;</span>,
+          <span class="st">&quot;Lines with multiple links still count as being consecutive.&quot;</span>,
+          <span class="st">&quot;  b3&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;  b3&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;  b1 b2&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;  b3&quot;</span>,
+          <span class="st">&quot;&quot;</span>,
+          <span class="st">&quot;  b3&quot;</span>,
+          <span class="st">&quot;No padding if only one link...&quot;</span>,
+          <span class="st">&quot;  b1&quot;</span>,
+          <span class="st">&quot;...is by itself.&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-105" class="cell-idx">Sometimes we want to use Noweb links on the same line as existing code, surrounded by other text. In these cases we shouldn&#39;t do any padding, because adding padding makes sense only when the link is at the very end (otherwise, we could end up introducing a newline right in the middle of a line). In the test case below the links to <span class="code">&lt;&lt;b1&gt;&gt;</span> and <span class="code">&lt;&lt;b2&gt;&gt;</span> have a trailing comma, so it doesn&#39;t make sense to add a newline between the link and the comma.</span></p><div id="c-106" class="cell-idx"><div class="block-container src" id="b-ti:0102-pad-between-consecutive-links-except-embedded"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0102-pad-between-consecutive-links-except-embedded">&#x1F517;</a></div><div class="block-meta"><code>ti:0102-pad-between-consecutive-links-except-embedded</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0102-pad-between-consecutive-links-except-embedded</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e00e</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+a1 &lt;&lt;b1&gt;&gt;,
+a2 &lt;&lt;b2&gt;&gt;,
+a3 &lt;&lt;b3&gt;&gt;
+#+end_src
+
+#+name: b1
+#+begin_src haskell
+b1
+#+end_src
+
+#+name: b2
+#+begin_src haskell
+b2
+#+end_src
+
+#+name: b3
+#+begin_src haskell
+b3
+#+end_src</code></pre></div></div><div id="c-107" class="cell-idx"><div class="block-container src" id="b-t:0102-pad-between-consecutive-links-except-embedded"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0102-pad-between-consecutive-links-except-embedded">&#x1F517;</a></div><div class="block-meta"><code>t:0102-pad-between-consecutive-links-except-embedded</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0102-pad-between-consecutive-links-except-embedded" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [<span class="st">&quot;0102-pad-between-consecutive-links-except-embedded&quot;</span>]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a1 b1,&quot;</span>,
+          <span class="st">&quot;a2 b2,&quot;</span>,
+          <span class="st">&quot;a3 b3&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-108" class="cell-idx">Insert shebang lines if the user specifies them with the <span class="code">:shebang</span> header.</span></p><div id="c-109" class="cell-idx"><div class="block-container src" id="b-ti:0103-shebang"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0103-shebang">&#x1F517;</a></div><div class="block-meta"><code>ti:0103-shebang</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0103-shebang</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e00f</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle a.sh
+#+header: :shebang #!/usr/bin/env bash
+#+begin_src sh
+a1
+#+end_src</code></pre></div></div><div id="c-110" class="cell-idx"><div class="block-container src" id="b-t:0103-shebang"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0103-shebang">&#x1F517;</a></div><div class="block-meta"><code>t:0103-shebang</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0103-shebang" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [<span class="st">&quot;0103-shebang&quot;</span>]
+  [ ( <span class="st">&quot;a.sh&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;#!/usr/bin/env bash&quot;</span>,
+          <span class="st">&quot;a1&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-111" class="cell-idx">Expand blocks even if they have Noweb links that point to a block from an external file.</span></p><div id="c-112" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-external-parent"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-external-parent">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-external-parent</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-external-parent</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e010</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+a1
+&lt;&lt;id:00000000-0000-0000-0000-00000000f000::a&gt;&gt;
+a2
+#+end_src</code></pre></div></div><div id="c-113" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-external-child"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-external-child">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-external-child</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-external-child</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000f000</span>
+<span class="in">:END:</span>
+#+name: a
+#+begin_src haskell
+hello from child
+#+end_src</code></pre></div></div><div id="c-114" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-external"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-external">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-external</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-external" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [ <span class="st">&quot;0101-block-expansion-external-parent&quot;</span>,
+    <span class="st">&quot;0101-block-expansion-external-child&quot;</span>
+  ]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a1&quot;</span>,
+          <span class="st">&quot;hello from child&quot;</span>,
+          <span class="st">&quot;a2&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-115" class="cell-idx">The expansion should work for external Noweb links which refer to a block using a heading&#39;s ID, not the ID that&#39;s set at the file level.</span></p><div id="c-116" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-external-headingchild-parent"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-external-headingchild-parent">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-external-headingchild-parent</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-external-headingchild-parent</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e011</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+a1
+&lt;&lt;id:00000000-0000-0000-0000-00000000f00a::a&gt;&gt;
+a2
+#+end_src</code></pre></div></div><div id="c-117" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-external-headingchild"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-external-headingchild">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-external-headingchild</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-external-headingchild</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000f009</span>
+<span class="in">:END:</span>
+
+<span class="fu">* A heading</span>
+<span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000f00a</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+begin_src haskell
+hello from child
+#+end_src</code></pre></div></div><div id="c-118" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-external-headingchild"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-external-headingchild">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-external-headingchild</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-external-headingchild" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [ <span class="st">&quot;0101-block-expansion-external-headingchild-parent&quot;</span>,
+    <span class="st">&quot;0101-block-expansion-external-headingchild&quot;</span>
+  ]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a1&quot;</span>,
+          <span class="st">&quot;hello from child&quot;</span>,
+          <span class="st">&quot;a2&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-119" class="cell-idx">An external block itself can refer to another external block. In <a href="#b-t:0101-block-expansion-external-2-hops" class="internal-link" id="linkNumber-67">t:0101-block-expansion-external-2-hops</a> we use a <a href="#b-ti:0101-block-expansion-external-2-hops-middleman" class="internal-link" id="linkNumber-68">middleman</a> that itself refers to the <a href="#b-ti:0101-block-expansion-external-child" class="internal-link" id="linkNumber-69">external child block</a> from <a href="#b-t:0101-block-expansion-external" class="internal-link" id="linkNumber-70">t:0101-block-expansion-external</a>.</span></p><div id="c-120" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-external-2-hops-parent"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-external-2-hops-parent">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-external-2-hops-parent</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-external-2-hops-parent</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000e012</span>
+<span class="in">:END:</span>
+
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+a1
+&lt;&lt;id:00000000-0000-0000-0000-00000000f001::a&gt;&gt;
+a2
+#+end_src</code></pre></div></div><div id="c-121" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-external-2-hops-middleman"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-external-2-hops-middleman">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-external-2-hops-middleman</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-external-2-hops-middleman</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000f001</span>
+<span class="in">:END:</span>
+#+name: a
+#+begin_src haskell
+hello from middleman
+&lt;&lt;id:00000000-0000-0000-0000-00000000f000::a&gt;&gt;
+#+end_src</code></pre></div></div><div id="c-122" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-external-2-hops"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-external-2-hops">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-external-2-hops</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-external-2-hops" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [ <span class="st">&quot;0101-block-expansion-external-2-hops-parent&quot;</span>,
+    <span class="st">&quot;0101-block-expansion-external-2-hops-middleman&quot;</span>,
+    <span class="st">&quot;0101-block-expansion-external-child&quot;</span>
+  ]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;a1&quot;</span>,
+          <span class="st">&quot;hello from middleman&quot;</span>,
+          <span class="st">&quot;hello from child&quot;</span>,
+          <span class="st">&quot;a2&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div><p><span id="c-123" class="cell-idx">We allow two files to refer to each other&#39;s blocks as well, as long as there isn&#39;t a cycle.</span></p><div id="c-124" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-external-mutual-a"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-external-mutual-a">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-external-mutual-a</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-external-mutual-a</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000f002</span>
+<span class="in">:END:</span>
+#+name: a
+#+header: :tangle equations.txt
+#+begin_src haskell
+hello from a
+&lt;&lt;id:00000000-0000-0000-0000-00000000f003::b&gt;&gt;
+#+end_src
+
+#+name: c
+#+begin_src haskell
+hello from c
+#+end_src</code></pre></div></div><div id="c-125" class="cell-idx"><div class="block-container src" id="b-ti:0101-block-expansion-external-mutual-b"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-ti:0101-block-expansion-external-mutual-b">&#x1F517;</a></div><div class="block-meta"><code>ti:0101-block-expansion-external-mutual-b</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec/0101-block-expansion-external-mutual-b</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">org</span></p></li><li><p><span class="code">noweb</span> = <span class="code">off</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="in">:PROPERTIES:</span>
+<span class="in">:ID:       00000000-0000-0000-0000-00000000f003</span>
+<span class="in">:END:</span>
+#+name: b
+#+begin_src haskell
+hello from b
+&lt;&lt;id:00000000-0000-0000-0000-00000000f002::c&gt;&gt;
+#+end_src</code></pre></div></div><div id="c-126" class="cell-idx"><div class="block-container src" id="b-t:0101-block-expansion-external-mutual"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-t:0101-block-expansion-external-mutual">&#x1F517;</a></div><div class="block-meta"><code>t:0101-block-expansion-external-mutual</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-All_20test_20cases~b-t:0101-block-expansion-external-mutual" class="internal-link"><span class="verbatim">All test cases</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode">checkExpansion
+  [ <span class="st">&quot;0101-block-expansion-external-mutual-a&quot;</span>,
+    <span class="st">&quot;0101-block-expansion-external-mutual-b&quot;</span>
+  ]
+  [ ( <span class="st">&quot;equations.txt&quot;</span>,
+      T.unlines
+        [ <span class="st">&quot;hello from a&quot;</span>,
+          <span class="st">&quot;hello from b&quot;</span>,
+          <span class="st">&quot;hello from c&quot;</span>
+        ]
+    )
+  ]</code></pre></div></div></div><div id="heading-container-h-4-Testing-framework" class="heading-container"><h2 id="h-4-Testing-framework"><span id="c-127" class="cell-idx"><a href="#h-4-Testing-framework">4&ensp;Testing framework</a></span></h2><p><span id="c-128" class="cell-idx">The testing framework here is modeled closely after <a href="/parse.html#b-module:Lilac.ParseSpec" class="internal-link" id="linkNumber-71">module:Lilac.ParseSpec</a>.</span></p></div><div id="heading-container-h-4.1-Test-module-and-helpers" class="heading-container"><h3 id="h-4.1-Test-module-and-helpers"><span id="c-129" class="cell-idx"><a href="#h-4.1-Test-module-and-helpers">4.1&ensp;Test module and helpers</a></span></h3><div id="c-130" class="cell-idx"><div class="block-container src" id="b-module:Lilac.TangleSpec"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-module:Lilac.TangleSpec">&#x1F517;</a></div><div class="block-meta"><code>module:Lilac.TangleSpec</code><br><code><span class="bold">&#x1F3AF; test/Lilac/TangleSpec.hs</span></code></div><div class="block-meta-other hidden"><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="kw">module</span> <span class="dt">Lilac.TangleSpec</span> (spec) <span class="kw">where</span>
+
+<span class="kw">import</span> <span class="dt">Data.Text</span> <span class="kw">qualified</span> <span class="kw">as</span> <span class="dt">T</span>
+<span class="kw">import</span> <span class="dt">Lilac.Compile</span> <span class="kw">qualified</span> <span class="kw">as</span> <span class="dt">LC</span>
+<span class="kw">import</span> <span class="dt">Lilac.Parse</span> <span class="kw">qualified</span> <span class="kw">as</span> <span class="dt">LP</span>
+<span class="kw">import</span> <span class="dt">Lilac.Tangle</span> <span class="kw">qualified</span> <span class="kw">as</span> <span class="dt">LT</span>
+<span class="kw">import</span> <span class="dt">Lilac.Types</span> (encodeGPath)
+<span class="kw">import</span> <span class="dt">Relude</span>
+  ( <span class="dt">Either</span> (<span class="dt">Left</span>, <span class="dt">Right</span>),
+    <span class="dt">FilePath</span>,
+    <span class="dt">String</span>,
+    <span class="dt">Text</span>,
+    first,
+    <span class="fu">fmap</span>,
+    <span class="fu">fst</span>,
+    <span class="fu">map</span>,
+    <span class="fu">mempty</span>,
+    <span class="fu">show</span>,
+    toString,
+    (<span class="op">$</span>),
+    (<span class="op">.</span>),
+  )
+<span class="kw">import</span> <span class="dt">System.OsPath</span> <span class="kw">qualified</span> <span class="kw">as</span> <span class="dt">P</span>
+<span class="kw">import</span> <span class="dt">Test.Hspec</span> (<span class="dt">Spec</span>, expectationFailure, it, runIO, shouldBe)
+
+<span class="ot">spec ::</span> <span class="dt">Spec</span>
+spec <span class="ot">=</span> <span class="kw">do</span>
+  <a href="#b-All_20test_20cases" class="internal-link" id="lb-b-module:Lilac.TangleSpec~b-All_20test_20cases">All test cases</a>
+
+<a href="#b-f:checkExpansion" class="internal-link" id="lb-b-module:Lilac.TangleSpec~b-f:checkExpansion">f:checkExpansion</a>
+
+<a href="#b-f:checkExpansionFails" class="internal-link" id="lb-b-module:Lilac.TangleSpec~b-f:checkExpansionFails">f:checkExpansionFails</a>
+
+<a href="#b-f:checkExpansionOfText" class="internal-link" id="lb-b-module:Lilac.TangleSpec~b-f:checkExpansionOfText">f:checkExpansionOfText</a></code></pre></div></div><p><span id="c-131" class="cell-idx">The <a href="#b-f:checkExpansion" class="internal-link" id="linkNumber-72">f:checkExpansion</a> function expands all source blocks (found in the collection of Org documents, first converted into a <a href="/compile.html#b-data:Archive" class="internal-link" id="linkNumber-73">data:Archive</a>) and compares them with the expected output.</span></p><div id="c-132" class="cell-idx"><div class="block-container src" id="b-f:checkExpansion"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:checkExpansion">&#x1F517;</a></div><div class="block-meta"><code>f:checkExpansion</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.TangleSpec~b-f:checkExpansion" class="internal-link"><span class="verbatim">module:Lilac.TangleSpec</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">checkExpansion ::</span> [<span class="dt">FilePath</span>] <span class="ot">-&gt;</span> [(<span class="dt">FilePath</span>, <span class="dt">Text</span>)] <span class="ot">-&gt;</span> <span class="dt">Spec</span>
+checkExpansion paths expectedExpansions <span class="ot">=</span> <span class="kw">do</span>
+  pathObjs <span class="ot">&lt;-</span> runIO <span class="op">$</span> LC.readObjectsFrom <span class="st">&quot;test/Lilac/TangleSpec/&quot;</span> paths
+  <span class="kw">let</span> maybeArchive <span class="ot">=</span> LC.mkArchive pathObjs
+  <span class="kw">case</span> maybeArchive <span class="kw">of</span>
+    <span class="dt">Left</span> errMsg <span class="ot">-&gt;</span> it <span class="st">&quot;programmer error&quot;</span> <span class="op">$</span> expectationFailure errMsg
+    <span class="dt">Right</span> archive <span class="ot">-&gt;</span> it (<span class="fu">show</span> paths) <span class="op">$</span> <span class="kw">do</span>
+      (<span class="dt">LT</span><span class="op">.</span>expandRootBlocks archive <span class="fu">mempty</span>)
+        <span class="ot">`shouldBe`</span> (<span class="dt">Right</span> <span class="op">$</span> <span class="fu">fmap</span> (first P.unsafeEncodeUtf) expectedExpansions)</code></pre></div></div><p><span id="c-133" class="cell-idx"><a href="#b-f:checkExpansionFails" class="internal-link" id="linkNumber-74">f:checkExpansionFails</a> is like <a href="#b-f:checkExpansion" class="internal-link" id="linkNumber-75">f:checkExpansion</a>, but for cases where expansion should fail with the given error.</span></p><div id="c-134" class="cell-idx"><div class="block-container src" id="b-f:checkExpansionFails"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:checkExpansionFails">&#x1F517;</a></div><div class="block-meta"><code>f:checkExpansionFails</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.TangleSpec~b-f:checkExpansionFails" class="internal-link"><span class="verbatim">module:Lilac.TangleSpec</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">checkExpansionFails ::</span> [<span class="dt">FilePath</span>] <span class="ot">-&gt;</span> <span class="dt">String</span> <span class="ot">-&gt;</span> <span class="dt">Spec</span>
+checkExpansionFails paths expectedErrMsg <span class="ot">=</span> <span class="kw">do</span>
+  pathObjs <span class="ot">&lt;-</span> runIO <span class="op">$</span> LC.readObjectsFrom <span class="st">&quot;test/Lilac/TangleSpec/&quot;</span> paths
+  <span class="kw">let</span> maybeArchive <span class="ot">=</span> LC.mkArchive pathObjs
+  <span class="kw">case</span> maybeArchive <span class="kw">of</span>
+    <span class="dt">Left</span> errMsg <span class="ot">-&gt;</span> it <span class="st">&quot;programmer error&quot;</span> <span class="op">$</span> expectationFailure errMsg
+    <span class="dt">Right</span> archive <span class="ot">-&gt;</span> it (<span class="fu">show</span> paths) <span class="op">$</span> <span class="kw">do</span>
+      (<span class="dt">LT</span><span class="op">.</span>expandRootBlocks archive <span class="fu">mempty</span>)
+        <span class="ot">`shouldBe`</span> <span class="dt">Left</span> expectedErrMsg</code></pre></div></div><p><span id="c-135" class="cell-idx"><a href="#b-f:checkExpansionOfText" class="internal-link" id="linkNumber-76">f:checkExpansionOfText</a> is like <a href="#b-f:checkExpansion" class="internal-link" id="linkNumber-77">f:checkExpansion</a>, but takes a single document as text, instead of the names of files to read.</span></p><div id="c-136" class="cell-idx"><div class="block-container src" id="b-f:checkExpansionOfText"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-f:checkExpansionOfText">&#x1F517;</a></div><div class="block-meta"><code>f:checkExpansionOfText</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.TangleSpec~b-f:checkExpansionOfText" class="internal-link"><span class="verbatim">module:Lilac.TangleSpec</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><span class="ot">checkExpansionOfText ::</span> <span class="dt">Text</span> <span class="ot">-&gt;</span> [(<span class="dt">FilePath</span>, <span class="dt">Text</span>)] <span class="ot">-&gt;</span> <span class="dt">Spec</span>
+checkExpansionOfText input expectedExpansions <span class="ot">=</span> <span class="kw">do</span>
+  <span class="kw">case</span> LP.parseOrgDoc input <span class="kw">of</span>
+    <span class="dt">Left</span> errTxt <span class="ot">-&gt;</span> it <span class="st">&quot;programmer error&quot;</span> <span class="op">.</span> expectationFailure <span class="op">$</span> toString errTxt
+    <span class="dt">Right</span> orgDoc <span class="ot">-&gt;</span> <span class="kw">do</span>
+      gpath <span class="ot">&lt;-</span> runIO <span class="op">$</span> encodeGPath <span class="st">&quot;test/Lilac/TangleSpec/text.org&quot;</span>
+      <span class="kw">let</span> maybeArchive <span class="ot">=</span> LC.mkArchive [(gpath, LC.mkObject orgDoc)]
+      <span class="kw">case</span> maybeArchive <span class="kw">of</span>
+        <span class="dt">Left</span> errMsg <span class="ot">-&gt;</span> it <span class="st">&quot;programmer error&quot;</span> <span class="op">$</span> expectationFailure errMsg
+        <span class="dt">Right</span> archive <span class="ot">-&gt;</span> it (<span class="fu">show</span> <span class="op">$</span> <span class="fu">map</span> <span class="fu">fst</span> expectedExpansions) <span class="op">$</span> <span class="kw">do</span>
+          (<span class="dt">LT</span><span class="op">.</span>expandRootBlocks archive <span class="fu">mempty</span>)
+            <span class="ot">`shouldBe`</span> (<span class="dt">Right</span> <span class="op">$</span> <span class="fu">fmap</span> (first P.unsafeEncodeUtf) expectedExpansions)</code></pre></div></div></div><div id="heading-container-h-4.2-All-test-cases" class="heading-container"><h3 id="h-4.2-All-test-cases"><span id="c-137" class="cell-idx"><a href="#h-4.2-All-test-cases">4.2&ensp;All test cases</a></span></h3><p><span id="c-138" class="cell-idx">Below are all of the individual test cases.</span></p><div id="c-139" class="cell-idx"><div class="block-container src" id="b-All_20test_20cases"><div class="block-controls"><button class="toggle-block-meta-other" data-action="toggle-block-meta-other" aria-label="Other metadata" aria-expanded="false"></button><a href="#b-All_20test_20cases">&#x1F517;</a></div><div class="block-meta"><code>All test cases</code></div><div class="block-meta-other hidden"><p>Used by <a href="#lb-b-module:Lilac.TangleSpec~b-All_20test_20cases" class="internal-link"><span class="verbatim">module:Lilac.TangleSpec</span></a>.</p><p>Other metadata key/value pairs:</p><ul><li><p><span class="code">__block_type</span> = <span class="code">src</span></p></li><li><p><span class="code">__src_language</span> = <span class="code">haskell</span></p></li></ul></div><pre class="block-body"><code class="sourceCode"><a href="#b-t:0101-block-expansion" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion">t:0101-block-expansion</a>
+<a href="#b-t:0101-block-expansion-deeply-nested" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-deeply-nested">t:0101-block-expansion-deeply-nested</a>
+<a href="#b-t:0101-block-expansion-prefix" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix">t:0101-block-expansion-prefix</a>
+<a href="#b-t:0101-block-expansion-prefix-nested" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix-nested">t:0101-block-expansion-prefix-nested</a>
+<a href="#b-t:0101-block-expansion-prefix-nonspace" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix-nonspace">t:0101-block-expansion-prefix-nonspace</a>
+<a href="#b-t:0101-block-expansion-prefix-nonspace-nested" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix-nonspace-nested">t:0101-block-expansion-prefix-nonspace-nested</a>
+<a href="#b-t:0101-block-expansion-trailing-whitespace" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-trailing-whitespace">t:0101-block-expansion-trailing-whitespace</a>
+<a href="#b-t:0101-block-expansion-empty-lines-at-end" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-empty-lines-at-end">t:0101-block-expansion-empty-lines-at-end</a>
+<a href="#b-t:0101-block-expansion-text-after-empty-last-line" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-text-after-empty-last-line">t:0101-block-expansion-text-after-empty-last-line</a>
+<a href="#b-t:0101-block-expansion-special-commas" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-special-commas">t:0101-block-expansion-special-commas</a>
+<a href="#b-t:0101-block-expansion-prefix-line-label" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix-line-label">t:0101-block-expansion-prefix-line-label</a>
+<a href="#b-t:0101-block-expansion-prefix-padding" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-prefix-padding">t:0101-block-expansion-prefix-padding</a>
+<a href="#b-t:0101-block-expansion-padding-line-label" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-padding-line-label">t:0101-block-expansion-padding-line-label</a>
+<a href="#b-t:0101-block-expansion-multi-line-not-first" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-multi-line-not-first">t:0101-block-expansion-multi-line-not-first</a>
+<a href="#b-t:0101-block-expansion-complex" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-complex">t:0101-block-expansion-complex</a>
+<a href="#b-t:0101-block-expansion-external" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-external">t:0101-block-expansion-external</a>
+<a href="#b-t:0101-block-expansion-external-headingchild" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-external-headingchild">t:0101-block-expansion-external-headingchild</a>
+<a href="#b-t:0101-block-expansion-external-2-hops" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-external-2-hops">t:0101-block-expansion-external-2-hops</a>
+<a href="#b-t:0101-block-expansion-external-mutual" class="internal-link" id="lb-b-All_20test_20cases~b-t:0101-block-expansion-external-mutual">t:0101-block-expansion-external-mutual</a>
+<a href="#b-t:lines-unlines-info-loss" class="internal-link" id="lb-b-All_20test_20cases~b-t:lines-unlines-info-loss">t:lines-unlines-info-loss</a>
+<a href="#b-t:0102-pad-between-consecutive-links" class="internal-link" id="lb-b-All_20test_20cases~b-t:0102-pad-between-consecutive-links">t:0102-pad-between-consecutive-links</a>
+<a href="#b-t:0102-pad-between-consecutive-links-except-embedded" class="internal-link" id="lb-b-All_20test_20cases~b-t:0102-pad-between-consecutive-links-except-embedded">t:0102-pad-between-consecutive-links-except-embedded</a>
+<a href="#b-t:0103-shebang" class="internal-link" id="lb-b-All_20test_20cases~b-t:0103-shebang">t:0103-shebang</a></code></pre></div></div></div><div id="heading-container-h--Page-metrics" class="heading-container page-metrics"><h2 id="h--Page-metrics"><a href="#h--Page-metrics">Page metrics</a></h2></div><div id="heading-container-h--Backlinks" class="heading-container backlinks"><h3 id="h--Backlinks"><a href="#h--Backlinks">Backlinks (41)</a></h3><ol><li><a href="/living/invariants.html">living/invariants.org (12)</a><ol><li><a href="#b-f:expandBlock"><span class="verbatim">f:expandBlock</span> (2)</a><ol><li><a href="/living/invariants.html#c-51">¶ in § 1.4 Within an archive, every <span class="code">id:</span> link and Noweb reference resolves</a></li><li><a href="/living/invariants.html#c-74">¶ in § 1.5 A tangled file is exactly the expansion of its root block</a></li></ol></li><li><a href="#b-f:expandRootBlock"><span class="verbatim">f:expandRootBlock</span></a><span class="verbatim"> &#x2190; </span><a href="/living/invariants.html#c-72">¶ in § 1.5 A tangled file is exactly the expansion of its root block</a></li><li><a href="#b-f:prependExistingPrefix"><span class="verbatim">f:prependExistingPrefix</span></a><span class="verbatim"> &#x2190; </span><a href="/living/invariants.html#c-68">¶ in § 1.5 A tangled file is exactly the expansion of its root block</a></li><li><a href="#b-f:scriptPaths"><span class="verbatim">f:scriptPaths</span></a><span class="verbatim"> &#x2190; </span><a href="/living/invariants.html#c-76">¶ in § 1.5 A tangled file is exactly the expansion of its root block</a></li><li><a href="#b-f:trimTrailingWhitespace"><span class="verbatim">f:trimTrailingWhitespace</span></a><span class="verbatim"> &#x2190; </span><a href="/living/invariants.html#c-70">¶ in § 1.5 A tangled file is exactly the expansion of its root block</a></li><li><a href="#b-t:0101-block-expansion-empty-lines-at-end"><span class="verbatim">t:0101-block-expansion-empty-lines-at-end</span></a><span class="verbatim"> &#x2190; </span><a href="/living/invariants.html#c-72">¶ in § 1.5 A tangled file is exactly the expansion of its root block</a></li><li><a href="#b-t:0101-block-expansion-prefix"><span class="verbatim">t:0101-block-expansion-prefix</span></a><span class="verbatim"> &#x2190; </span><a href="/living/invariants.html#c-68">¶ in § 1.5 A tangled file is exactly the expansion of its root block</a></li><li><a href="#b-t:0101-block-expansion-trailing-whitespace"><span class="verbatim">t:0101-block-expansion-trailing-whitespace</span></a><span class="verbatim"> &#x2190; </span><a href="/living/invariants.html#c-70">¶ in § 1.5 A tangled file is exactly the expansion of its root block</a></li><li><a href="#b-t:0102-pad-between-consecutive-links"><span class="verbatim">t:0102-pad-between-consecutive-links</span></a><span class="verbatim"> &#x2190; </span><a href="/living/invariants.html#c-74">¶ in § 1.5 A tangled file is exactly the expansion of its root block</a></li><li><a href="#b-t:0102-pad-between-consecutive-links-except-embedded"><span class="verbatim">t:0102-pad-between-consecutive-links-except-embedded</span></a><span class="verbatim"> &#x2190; </span><a href="/living/invariants.html#c-74">¶ in § 1.5 A tangled file is exactly the expansion of its root block</a></li><li><a href="#b-t:0103-shebang"><span class="verbatim">t:0103-shebang</span></a><span class="verbatim"> &#x2190; </span><a href="/living/invariants.html#c-76">¶ in § 1.5 A tangled file is exactly the expansion of its root block</a></li></ol></li><li><a href="/parse.html">parse.org (10)</a><ol><li><a href="#b-f:expandBlock"><span class="verbatim">f:expandBlock</span> (3)</a><ol><li><a href="/parse.html#c-726">¶ in § 5.8.3 Tangling behavior</a></li><li><a href="/parse.html#c-1411">¶ in § 11.2 Body</a></li><li><a href="/parse.html#c-1435">¶ in § 11.2.3 Noweb references</a></li></ol></li><li><a href="#b-f:expandRootBlock"><span class="verbatim">f:expandRootBlock</span> (2)</a><ol><li><a href="/parse.html#c-1282">¶ in § 11.1.2 <span class="code">#+header: ...</span> metadata</a></li><li><a href="/parse.html#c-1376">¶ in § 11.2 Body</a></li></ol></li><li><a href="#b-ti:0102-pad-between-consecutive-links-except-embedded"><span class="verbatim">ti:0102-pad-between-consecutive-links-except-embedded</span> (2)</a><ol><li><a href="/parse.html#c-1495">¶ in § 11.2.4 Pad consecutive Noweb links</a></li><li><a href="/parse.html#c-1504">¶ in § 11.2.4 Pad consecutive Noweb links</a></li></ol></li><li><a href="#b-t:0101-block-expansion-deeply-nested"><span class="verbatim">t:0101-block-expansion-deeply-nested</span></a><span class="verbatim"> &#x2190; </span><a href="/parse.html#c-1411">¶ in § 11.2 Body</a></li><li><a href="#b-t:0101-block-expansion-special-commas"><span class="verbatim">t:0101-block-expansion-special-commas</span></a><span class="verbatim"> &#x2190; </span><a href="/parse.html#c-1423">¶ in § 11.2.1 Ignore special commas</a></li><li><a href="#b-ti:0102-pad-between-consecutive-links"><span class="verbatim">ti:0102-pad-between-consecutive-links</span></a><span class="verbatim"> &#x2190; </span><a href="/parse.html#c-1502">¶ in § 11.2.4 Pad consecutive Noweb links</a></li></ol></li><li><a href="/cli.html">cli.org (5)</a><ol><li><a href="#b-f:expandRootBlocks"><span class="verbatim">f:expandRootBlocks</span> (2)</a><ol><li><a href="/cli.html#c-134">¶ in § 5 Tangling</a></li><li><a href="/cli.html#c-145">¶ in § 5 Tangling</a></li></ol></li><li><a href="#b-f:expandBlock"><span class="verbatim">f:expandBlock</span></a><span class="verbatim"> &#x2190; </span><a href="/cli.html#c-414">¶ in § 12.5 <span class="code">lilac tangle</span></a></li><li><a href="#b-f:getRootBlocks"><span class="verbatim">f:getRootBlocks</span></a><span class="verbatim"> &#x2190; </span><a href="/cli.html#c-121">¶ in § 4 Archiving</a></li><li><a href="#b-f:scriptPaths"><span class="verbatim">f:scriptPaths</span></a><span class="verbatim"> &#x2190; </span><a href="/cli.html#c-146">¶ in § 5 Tangling</a></li></ol></li><li><a href="/compile.html">compile.org (4)</a><ol><li><a href="#b-f:expandBlock"><span class="verbatim">f:expandBlock</span> (3)</a><ol><li><a href="/compile.html#c-140">¶ in § 4.3 Broken link detection</a></li><li><a href="/compile.html#c-182">¶ in § 4.4 Noweb links to cells that are not source blocks</a></li><li><a href="/compile.html#c-210">¶ in § 4.7 Naming the block of a Noweb link</a></li></ol></li><li><a href="#b-f:expandRootBlocks"><span class="verbatim">f:expandRootBlocks</span></a><span class="verbatim"> &#x2190; </span><a href="/compile.html#c-42">¶ in § 3.2.1 Symbols</a></li></ol></li><li><a href="/living/architecture.html">living/architecture.org (4)</a><ol><li><a href="#b-f:expandRootBlocks"><span class="verbatim">f:expandRootBlocks</span> (2)</a><ol><li><a href="/living/architecture.html#c-38">¶ in § 2 Pieces</a></li><li><a href="/living/architecture.html#c-83">¶ in § 3.3 <span class="code">lilac tangle</span></a></li></ol></li><li><a href="#b-f:getRootBlocks"><span class="verbatim">f:getRootBlocks</span></a><span class="verbatim"> &#x2190; </span><a href="/living/architecture.html#c-13">¶ in § 1 Words</a></li><li><a href="#b-f:scriptPaths"><span class="verbatim">f:scriptPaths</span></a><span class="verbatim"> &#x2190; </span><a href="/living/architecture.html#c-87">¶ in § 3.3 <span class="code">lilac tangle</span></a></li></ol></li><li><a href="/living/glossary.html">living/glossary.org (3)</a><ol><li><a href="#b-f:expandBlock"><span class="verbatim">f:expandBlock</span></a><span class="verbatim"> &#x2190; </span><a href="/living/glossary.html#glossary-c-23-Noweb-reference">✿ Noweb reference</a></li><li><a href="#b-f:expandRootBlocks"><span class="verbatim">f:expandRootBlocks</span></a><span class="verbatim"> &#x2190; </span><a href="/living/glossary.html#glossary-c-41-tangle">✿ tangle</a></li><li><a href="#b-f:getRootBlocks"><span class="verbatim">f:getRootBlocks</span></a><span class="verbatim"> &#x2190; </span><a href="/living/glossary.html#glossary-c-33-root-block">✿ root block</a></li></ol></li><li><a href="/index.html">index.org (1)</a><ol><li><a href="#top">^ Top</a><span class="verbatim"> &#x2190; </span><a href="/index.html#glossary-c-41--tangle.org-">✿ <span class="verbatim">tangle.org</span></a></li></ol></li><li><a href="/living/conventions.html">living/conventions.org (1)</a><ol><li><a href="#b-module:Lilac.Tangle"><span class="verbatim">module:Lilac.Tangle</span></a><span class="verbatim"> &#x2190; </span><a href="/living/conventions.html#c-4">¶ in § 1 Literate programming</a></li></ol></li><li><a href="/living/overview.html">living/overview.org (1)</a><ol><li><a href="#b-f:expandRootBlocks"><span class="verbatim">f:expandRootBlocks</span></a><span class="verbatim"> &#x2190; </span><a href="/living/overview.html#c-11">¶ in § 2 The problems it solves</a></li></ol></li></ol></div><div id="heading-container-h--Tangled-files" class="heading-container tangled-blocks"><h3 id="h--Tangled-files"><a href="#h--Tangled-files">Tangled files (21)</a></h3><ol><li><a href="#b-module:Lilac.Tangle" class="verbatim">src/Lilac/Tangle.hs</a></li><li><a href="#b-module:Lilac.TangleSpec" class="verbatim">test/Lilac/TangleSpec.hs</a></li><li><a href="#b-ti:0101-block-expansion" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion</a></li><li><a href="#b-ti:0101-block-expansion-complex" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-complex</a></li><li><a href="#b-ti:0101-block-expansion-deeply-nested" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-deeply-nested</a></li><li><a href="#b-ti:0101-block-expansion-external-2-hops-middleman" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-external-2-hops-middleman</a></li><li><a href="#b-ti:0101-block-expansion-external-2-hops-parent" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-external-2-hops-parent</a></li><li><a href="#b-ti:0101-block-expansion-external-child" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-external-child</a></li><li><a href="#b-ti:0101-block-expansion-external-headingchild" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-external-headingchild</a></li><li><a href="#b-ti:0101-block-expansion-external-headingchild-parent" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-external-headingchild-parent</a></li><li><a href="#b-ti:0101-block-expansion-external-mutual-a" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-external-mutual-a</a></li><li><a href="#b-ti:0101-block-expansion-external-mutual-b" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-external-mutual-b</a></li><li><a href="#b-ti:0101-block-expansion-external-parent" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-external-parent</a></li><li><a href="#b-ti:0101-block-expansion-multi-line-not-first" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-multi-line-not-first</a></li><li><a href="#b-ti:0101-block-expansion-prefix" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-prefix</a></li><li><a href="#b-ti:0101-block-expansion-prefix-nested" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-prefix-nested</a></li><li><a href="#b-ti:0101-block-expansion-prefix-nonspace" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-prefix-nonspace</a></li><li><a href="#b-ti:0101-block-expansion-prefix-nonspace-nested" class="verbatim">test/Lilac/TangleSpec/0101-block-expansion-prefix-nonspace-nested</a></li><li><a href="#b-ti:0102-pad-between-consecutive-links" class="verbatim">test/Lilac/TangleSpec/0102-pad-between-consecutive-links</a></li><li><a href="#b-ti:0102-pad-between-consecutive-links-except-embedded" class="verbatim">test/Lilac/TangleSpec/0102-pad-between-consecutive-links-except-embedded</a></li><li><a href="#b-ti:0103-shebang" class="verbatim">test/Lilac/TangleSpec/0103-shebang</a></li></ol></div><div id="heading-container-h--Named-cells" class="heading-container named-cells"><h3 id="h--Named-cells"><a href="#h--Named-cells">Named cells (58)</a></h3><ol><li><a href="#b-All_20test_20cases"><span class="verbatim">All test cases</span></a></li><li><a href="#b-f:checkExpansion"><span class="verbatim">f:checkExpansion</span></a></li><li><a href="#b-f:checkExpansionFails"><span class="verbatim">f:checkExpansionFails</span></a></li><li><a href="#b-f:checkExpansionOfText"><span class="verbatim">f:checkExpansionOfText</span></a></li><li><a href="#b-f:expandBlock"><span class="verbatim">f:expandBlock</span></a></li><li><a href="#b-f:expandRootBlock"><span class="verbatim">f:expandRootBlock</span></a></li><li><a href="#b-f:expandRootBlocks"><span class="verbatim">f:expandRootBlocks</span></a></li><li><a href="#b-f:getPrefix"><span class="verbatim">f:getPrefix</span></a></li><li><a href="#b-f:getRootBlocks"><span class="verbatim">f:getRootBlocks</span></a></li><li><a href="#b-f:prefixTailLines"><span class="verbatim">f:prefixTailLines</span></a></li><li><a href="#b-f:prependExistingPrefix"><span class="verbatim">f:prependExistingPrefix</span></a></li><li><a href="#b-f:scriptPaths"><span class="verbatim">f:scriptPaths</span></a></li><li><a href="#b-f:trimIf"><span class="verbatim">f:trimIf</span></a></li><li><a href="#b-f:trimTrailingWhitespace"><span class="verbatim">f:trimTrailingWhitespace</span></a></li><li><a href="#b-module:Lilac.Tangle"><span class="verbatim">module:Lilac.Tangle</span></a></li><li><a href="#b-module:Lilac.TangleSpec"><span class="verbatim">module:Lilac.TangleSpec</span></a></li><li><a href="#b-t:0101-block-expansion"><span class="verbatim">t:0101-block-expansion</span></a></li><li><a href="#b-t:0101-block-expansion-complex"><span class="verbatim">t:0101-block-expansion-complex</span></a></li><li><a href="#b-t:0101-block-expansion-deeply-nested"><span class="verbatim">t:0101-block-expansion-deeply-nested</span></a></li><li><a href="#b-t:0101-block-expansion-empty-lines-at-end"><span class="verbatim">t:0101-block-expansion-empty-lines-at-end</span></a></li><li><a href="#b-t:0101-block-expansion-external"><span class="verbatim">t:0101-block-expansion-external</span></a></li><li><a href="#b-t:0101-block-expansion-external-2-hops"><span class="verbatim">t:0101-block-expansion-external-2-hops</span></a></li><li><a href="#b-t:0101-block-expansion-external-headingchild"><span class="verbatim">t:0101-block-expansion-external-headingchild</span></a></li><li><a href="#b-t:0101-block-expansion-external-mutual"><span class="verbatim">t:0101-block-expansion-external-mutual</span></a></li><li><a href="#b-t:0101-block-expansion-multi-line-not-first"><span class="verbatim">t:0101-block-expansion-multi-line-not-first</span></a></li><li><a href="#b-t:0101-block-expansion-padding-line-label"><span class="verbatim">t:0101-block-expansion-padding-line-label</span></a></li><li><a href="#b-t:0101-block-expansion-prefix"><span class="verbatim">t:0101-block-expansion-prefix</span></a></li><li><a href="#b-t:0101-block-expansion-prefix-line-label"><span class="verbatim">t:0101-block-expansion-prefix-line-label</span></a></li><li><a href="#b-t:0101-block-expansion-prefix-nested"><span class="verbatim">t:0101-block-expansion-prefix-nested</span></a></li><li><a href="#b-t:0101-block-expansion-prefix-nonspace"><span class="verbatim">t:0101-block-expansion-prefix-nonspace</span></a></li><li><a href="#b-t:0101-block-expansion-prefix-nonspace-nested"><span class="verbatim">t:0101-block-expansion-prefix-nonspace-nested</span></a></li><li><a href="#b-t:0101-block-expansion-prefix-padding"><span class="verbatim">t:0101-block-expansion-prefix-padding</span></a></li><li><a href="#b-t:0101-block-expansion-special-commas"><span class="verbatim">t:0101-block-expansion-special-commas</span></a></li><li><a href="#b-t:0101-block-expansion-text-after-empty-last-line"><span class="verbatim">t:0101-block-expansion-text-after-empty-last-line</span></a></li><li><a href="#b-t:0101-block-expansion-trailing-whitespace"><span class="verbatim">t:0101-block-expansion-trailing-whitespace</span></a></li><li><a href="#b-t:0102-pad-between-consecutive-links"><span class="verbatim">t:0102-pad-between-consecutive-links</span></a></li><li><a href="#b-t:0102-pad-between-consecutive-links-except-embedded"><span class="verbatim">t:0102-pad-between-consecutive-links-except-embedded</span></a></li><li><a href="#b-t:0103-shebang"><span class="verbatim">t:0103-shebang</span></a></li><li><a href="#b-t:lines-unlines-info-loss"><span class="verbatim">t:lines-unlines-info-loss</span></a></li><li><a href="#b-ti:0101-block-expansion"><span class="verbatim">ti:0101-block-expansion</span></a></li><li><a href="#b-ti:0101-block-expansion-complex"><span class="verbatim">ti:0101-block-expansion-complex</span></a></li><li><a href="#b-ti:0101-block-expansion-deeply-nested"><span class="verbatim">ti:0101-block-expansion-deeply-nested</span></a></li><li><a href="#b-ti:0101-block-expansion-external-2-hops-middleman"><span class="verbatim">ti:0101-block-expansion-external-2-hops-middleman</span></a></li><li><a href="#b-ti:0101-block-expansion-external-2-hops-parent"><span class="verbatim">ti:0101-block-expansion-external-2-hops-parent</span></a></li><li><a href="#b-ti:0101-block-expansion-external-child"><span class="verbatim">ti:0101-block-expansion-external-child</span></a></li><li><a href="#b-ti:0101-block-expansion-external-headingchild"><span class="verbatim">ti:0101-block-expansion-external-headingchild</span></a></li><li><a href="#b-ti:0101-block-expansion-external-headingchild-parent"><span class="verbatim">ti:0101-block-expansion-external-headingchild-parent</span></a></li><li><a href="#b-ti:0101-block-expansion-external-mutual-a"><span class="verbatim">ti:0101-block-expansion-external-mutual-a</span></a></li><li><a href="#b-ti:0101-block-expansion-external-mutual-b"><span class="verbatim">ti:0101-block-expansion-external-mutual-b</span></a></li><li><a href="#b-ti:0101-block-expansion-external-parent"><span class="verbatim">ti:0101-block-expansion-external-parent</span></a></li><li><a href="#b-ti:0101-block-expansion-multi-line-not-first"><span class="verbatim">ti:0101-block-expansion-multi-line-not-first</span></a></li><li><a href="#b-ti:0101-block-expansion-prefix"><span class="verbatim">ti:0101-block-expansion-prefix</span></a></li><li><a href="#b-ti:0101-block-expansion-prefix-nested"><span class="verbatim">ti:0101-block-expansion-prefix-nested</span></a></li><li><a href="#b-ti:0101-block-expansion-prefix-nonspace"><span class="verbatim">ti:0101-block-expansion-prefix-nonspace</span></a></li><li><a href="#b-ti:0101-block-expansion-prefix-nonspace-nested"><span class="verbatim">ti:0101-block-expansion-prefix-nonspace-nested</span></a></li><li><a href="#b-ti:0102-pad-between-consecutive-links"><span class="verbatim">ti:0102-pad-between-consecutive-links</span></a></li><li><a href="#b-ti:0102-pad-between-consecutive-links-except-embedded"><span class="verbatim">ti:0102-pad-between-consecutive-links-except-embedded</span></a></li><li><a href="#b-ti:0103-shebang"><span class="verbatim">ti:0103-shebang</span></a></li></ol></div><footer><div class="lilac-stamp">Generated by <a href="https://lilac.funloop.org" class="external-link" target="_blank" rel="noopener noreferrer">Lilac</a></div></footer></main><script id="heading-ancestry" type="application/json">{"h--Backlinks":["h--Page-metrics"],"h--Named-cells":["h--Page-metrics"],"h--Page-metrics":[],"h--Tangled-files":["h--Page-metrics"],"h-1-Overview":[],"h-2-Lilac.Tangle-module":[],"h-3-Tangling-algorithm":[],"h-3.1-Block-expansion":["h-3-Tangling-algorithm"],"h-3.2-Tests":["h-3-Tangling-algorithm"],"h-4-Testing-framework":[],"h-4.1-Test-module-and-helpers":["h-4-Testing-framework"],"h-4.2-All-test-cases":["h-4-Testing-framework"]}</script><script id="lilac-fe-script" src="/js/lilac.js"></script></body></html>
