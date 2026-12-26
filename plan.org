@@ -41,27 +41,12 @@ or deleted stay in its ~--out-dir~, and get published with the rest of the site.
 problem. ~lilac weave~ could print the HTML files in the output directory that it
 did not write, or get a flag to delete them.
 
-** DONE tangle, weave: check the paths of an archive
-
-An archive that someone edited by hand can make ~lilac tangle~ and ~lilac weave~
-write outside of ~--out-dir~. The parser checks tangle paths, and ~lilac archive~
-checks the paths of objects, but nothing checks them again after we decode an
-archive. The [[id:6a29dba0-3abf-46a5-8aad-84769f28924d][Invariants]] mark this rule as broken. A test has to change a path
-in a ~.larc~ file to one with ~..~ or an absolute one, and check that both
-subcommands fail without writing anything.
-
 ** TODO weave: test a figure whose image is outside of the project
 
 [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]] doesn't copy such an image into the site, but no test checks
 this, so the [[id:6a29dba0-3abf-46a5-8aad-84769f28924d][Invariants]] mark it as unchecked. A test has to put an image above
 the directory of the project, link to it with ~#+type: figure~ and ~../~, and check
 that ~lilac weave~ prints a warning and copies nothing.
-
-** DONE parse: fail for keywords with text for the page
-
-Lilac drops an ~#+html:~ or ~#+latex:~ line at the top of a document, or right above
-a table, without a word. The [[id:6a29dba0-3abf-46a5-8aad-84769f28924d][Invariants]] mark this rule as broken.
-[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfUnsupportedKeyword][f:failIfUnsupportedKeyword]] should fail for them, as it does for ~#+html_head:~.
 
 ** TODO blocks: add a header that weaves Org links inside a block
 
@@ -91,13 +76,6 @@ The header should work as follows:
 
 The first user would be a map of the repository at the end of a living docs
 overview.
-
-** DONE weave: fail for two documents that have the same page
-
-The page of ~a.lobj~ is ~a.html~, and so is that of ~a.obj~. If an archive has both,
-~lilac weave~ writes only one of the pages, and says nothing about the other. ~lilac
-compile~ and ~lilac tangle~ already fail for two inputs that lead to the same output,
-with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForSharedPaths][f:dieForSharedPaths]]. ~lilac weave~ should do the same for its pages.
 
 ** TODO parse: allow a space after the prefix of a citation
 
