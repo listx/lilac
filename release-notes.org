@@ -5,6 +5,101 @@
 
 * Versions
 
+** v0.7.0.0
+
+Changes:
+
+  - Fail to compile a document with a keyword that holds text for one export
+    format, such as ~#+html:~ or ~#+latex:~. Orgmode puts such text on the page,
+    but Lilac left it out without a word. Take the line out of the document.
+    2fc721e0 (parse: fail for keywords with text for one export format,
+    2026-12-24)
+
+  - Fail to compile a document with an ~#+attr_html:~ line, whatever its
+    attributes are. Lilac left them all out of the page, even the text of an
+    ~:alt~. Take the line out of the document. For a figure, the error says what
+    to write instead. 5f0ab628 (parse: fail for "#+attr\_html:", 2026-12-24)
+
+  - Make ~lilac archive~ fail for a Noweb reference to a line label, such as
+    ~<<(x)>>~. It expanded to the whole block that has the label. If that was the
+    block with the reference in it, ~lilac tangle~ never ended. Refer to a block
+    by its name instead. d3b2a63e (archive: refuse a Noweb reference to a line
+    label, 2026-12-24)
+
+  - Check the links in the text around a citation, such as
+    ~[cite:see [[nope]] @key]~. ~lilac archive~ fails for a broken link there, and
+    ~lilac weave~ for a broken ~file:~ link. The page had a dead link in it before.
+    7f9d261d (archive, weave: check the links around a citation, 2026-12-24)
+
+  - Make ~lilac weave~ fail for two documents that have the same page, such as
+    those of ~a.lobj~ and ~a.obj~. It wrote only one of the pages, and said nothing
+    about the other. Rename one of the objects. bb3130dc (weave: fail for two
+    documents with the same page, 2026-12-25)
+
+  - Refuse to tangle, weave, or lint an archive with a path that leads outside of
+    ~--out-dir~. ~lilac compile~ and ~lilac archive~ never write such a path, but
+    someone could edit an archive by hand, and have you overwrite any of your
+    files. 482c4026 (tangle, weave: refuse an archive that leads outside of
+    --out-dir, 2026-12-24)
+
+  - Make ~lilac init --only-local-imports~ stop if there is already a ~vendor~
+    directory. It could delete files in ~vendor/source-fonts~ and
+    ~vendor/package~. Without the option, a ~vendor~ directory is still fine.
+    bd2ccfa4 (init: refuse to replace an existing vendor directory, 2026-12-25)
+
+  - Keep an empty line at the end of a root block in the tangled file. The file
+    had one empty line less than the block, so a file like this changes once.
+    0e3d75ab (tangle: keep an empty line at the end of a file, 2026-12-24)
+
+  - Write the keys of objects and archives in another order. Lilac still reads
+    the old ones, but the first ~make~ after an upgrade writes them all again.
+    f31f6899 (types: write JSON without building a Value first, 2026-12-24)
+
+Improvements:
+
+  - Weave and compile more than twice as fast. For Lilac's own documents on 6
+    cores, ~lilac compile~ went from 1118 to 501 milliseconds, ~lilac archive~ from
+    432 to 260, ~lilac tangle~ from 339 to 308, and ~lilac weave~ from 3122 to 1395.
+    4bbc5e7f (Merge series 42e0b68: perf: make compile, archive, and weave about
+    twice as fast, 2026-12-24)
+
+  - Format the citations of all documents in parallel. For 16 documents with 150
+    citations each, ~lilac weave~ went from 1.0 to 0.6 seconds. 9d142bf2 (weave:
+    format the citations in parallel, 2026-12-24)
+
+  - Say which program is missing if ~lilac lint~ can't find Git, or if ~lilac init~
+    can't find ~make~ or ~bash~. They ended with a backtrace. 7a365f0c (lint, init:
+    say it when git or make is missing, 2026-12-24)
+
+Fixes:
+
+  - Keep the indentation of text that follows a Noweb reference on the same line,
+    if the referenced block ends with an empty line. The text lost it, which can
+    change what a program means in a language such as Python. 9b4c860c (tangle:
+    keep the prefix after a reference, 2026-12-24)
+
+  - Put the old files back if one of the new ones can't take its place, such as
+    when its name is too long. The files before it stayed new, even though the
+    command failed. a9e43d75 (cli: put the old files back when a rename fails,
+    2026-12-24)
+
+  - Change nothing on disk if ~lilac tangle~ can't make a script executable, such
+    as one that belongs to someone else. It failed only after it had written all
+    of the files. f7e3735e (tangle: change nothing if a script can't be made
+    executable, 2026-12-25)
+
+  - Don't overwrite a ~.objects~ file in ~lilac init~. 1b1157d3 (init: refuse to
+    overwrite an existing .objects, 2026-12-24)
+
+Development:
+
+  - Add ~make bench~, which times ~lilac compile~, ~archive~, ~tangle~, and ~weave~ on
+    our own documents, for one or more binaries. 1fdfe65d (build: add "make
+    bench", 2026-12-24)
+
+  - Fail in CI for a warning in the library or the executable too, not only in
+    the tests. a491d040 (GHA: fail for a warning in the library too, 2026-12-24)
+
 ** v0.6.0.0
 
 Changes:
