@@ -1,0 +1,187 @@
+From e5873cc3a4d3ef30e65dd1dfc221a8548a22f23b Mon Sep 17 00:00:00 2001
+From: Linus Arver <linus@ucla.edu>
+Date: Sat, 26 Dec 2026 13:18:08 +1100
+Subject: [PATCH] release notes: prepare for 0.7.0.0 release
+
+This bumps the second number of the version, because Lilac refuses more
+input that it used to accept. For example, a document with an "#+html:"
+or "#+attr_html:" line doesn't compile anymore, and "lilac init
+--only-local-imports" stops if there is already a vendor directory.
+
+Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: Linus Arver <linus@ucla.edu>
+---
+ plan.org          | 22 -----------
+ release-notes.org | 95 +++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 95 insertions(+), 22 deletions(-)
+
+diff --git a/plan.org b/plan.org
+index e6a9826d..d6d4ec16 100644
+--- a/plan.org
++++ b/plan.org
+@@ -39,32 +39,17 @@ for now because we don't have a good way of representing story maps.
+ or deleted stay in its ~--out-dir~, and get published with the rest of the site.
+ [[id:fd28007a-3f93-4393-979b-30b0d18416ff::make:Publish][make:Publish]] leaves them out for our own site, but users of Lilac have the same
+ problem. ~lilac weave~ could print the HTML files in the output directory that it
+ did not write, or get a flag to delete them.
+ 
+-** DONE tangle, weave: check the paths of an archive
+-
+-An archive that someone edited by hand can make ~lilac tangle~ and ~lilac weave~
+-write outside of ~--out-dir~. The parser checks tangle paths, and ~lilac archive~
+-checks the paths of objects, but nothing checks them again after we decode an
+-archive. The [[id:6a29dba0-3abf-46a5-8aad-84769f28924d][Invariants]] mark this rule as broken. A test has to change a path
+-in a ~.larc~ file to one with ~..~ or an absolute one, and check that both
+-subcommands fail without writing anything.
+-
+ ** TODO weave: test a figure whose image is outside of the project
+ 
+ [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:figureImageCopies][f:figureImageCopies]] doesn't copy such an image into the site, but no test checks
+ this, so the [[id:6a29dba0-3abf-46a5-8aad-84769f28924d][Invariants]] mark it as unchecked. A test has to put an image above
+ the directory of the project, link to it with ~#+type: figure~ and ~../~, and check
+ that ~lilac weave~ prints a warning and copies nothing.
+ 
+-** DONE parse: fail for keywords with text for the page
+-
+-Lilac drops an ~#+html:~ or ~#+latex:~ line at the top of a document, or right above
+-a table, without a word. The [[id:6a29dba0-3abf-46a5-8aad-84769f28924d][Invariants]] mark this rule as broken.
+-[[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:failIfUnsupportedKeyword][f:failIfUnsupportedKeyword]] should fail for them, as it does for ~#+html_head:~.
+-
+ ** TODO blocks: add a header that weaves Org links inside a block
+ 
+ Some blocks would read better with links in them. For example, a map of a
+ repository drawn as a tree, like the output of ~tree~, could link each path to
+ the block that tangles it (~id:...::block~), to its Org document, or to the file
+@@ -90,17 +75,10 @@ The header should work as follows:
+   - In a tangled block, we tangle just the description of each link.
+ 
+ The first user would be a map of the repository at the end of a living docs
+ overview.
+ 
+-** DONE weave: fail for two documents that have the same page
+-
+-The page of ~a.lobj~ is ~a.html~, and so is that of ~a.obj~. If an archive has both,
+-~lilac weave~ writes only one of the pages, and says nothing about the other. ~lilac
+-compile~ and ~lilac tangle~ already fail for two inputs that lead to the same output,
+-with [[id:f5938bb2-e769-4b55-805c-dee0360fccf8::f:dieForSharedPaths][f:dieForSharedPaths]]. ~lilac weave~ should do the same for its pages.
+-
+ ** TODO parse: allow a space after the prefix of a citation
+ 
+ ~[cite:see;also @key]~ works, but ~[cite:see; also @key]~ fails to compile with
+ ~unexpected space~. A space after any of the later semicolons is fine.
+ [[id:442c807f-c9d9-45a7-88bf-d38cbbca09cf::f:citationParser][f:citationParser]] should skip the space after the first one too.
+diff --git a/release-notes.org b/release-notes.org
+index 6de808c2..89c6bc14 100644
+--- a/release-notes.org
++++ b/release-notes.org
+@@ -3,10 +3,105 @@
+ :END:
+ #+title: Release Notes
+ 
+ * Versions
+ 
++** v0.7.0.0
++
++Changes:
++
++  - Fail to compile a document with a keyword that holds text for one export
++    format, such as ~#+html:~ or ~#+latex:~. Orgmode puts such text on the page,
++    but Lilac left it out without a word. Take the line out of the document.
++    2fc721e0 (parse: fail for keywords with text for one export format,
++    2026-12-24)
++
++  - Fail to compile a document with an ~#+attr_html:~ line, whatever its
++    attributes are. Lilac left them all out of the page, even the text of an
++    ~:alt~. Take the line out of the document. For a figure, the error says what
++    to write instead. 5f0ab628 (parse: fail for "#+attr\_html:", 2026-12-24)
++
++  - Make ~lilac archive~ fail for a Noweb reference to a line label, such as
++    ~<<(x)>>~. It expanded to the whole block that has the label. If that was the
++    block with the reference in it, ~lilac tangle~ never ended. Refer to a block
++    by its name instead. d3b2a63e (archive: refuse a Noweb reference to a line
++    label, 2026-12-24)
++
++  - Check the links in the text around a citation, such as
++    ~[cite:see [[nope]] @key]~. ~lilac archive~ fails for a broken link there, and
++    ~lilac weave~ for a broken ~file:~ link. The page had a dead link in it before.
++    7f9d261d (archive, weave: check the links around a citation, 2026-12-24)
++
++  - Make ~lilac weave~ fail for two documents that have the same page, such as
++    those of ~a.lobj~ and ~a.obj~. It wrote only one of the pages, and said nothing
++    about the other. Rename one of the objects. bb3130dc (weave: fail for two
++    documents with the same page, 2026-12-25)
++
++  - Refuse to tangle, weave, or lint an archive with a path that leads outside of
++    ~--out-dir~. ~lilac compile~ and ~lilac archive~ never write such a path, but
++    someone could edit an archive by hand, and have you overwrite any of your
++    files. 482c4026 (tangle, weave: refuse an archive that leads outside of
++    --out-dir, 2026-12-24)
++
++  - Make ~lilac init --only-local-imports~ stop if there is already a ~vendor~
++    directory. It could delete files in ~vendor/source-fonts~ and
++    ~vendor/package~. Without the option, a ~vendor~ directory is still fine.
++    bd2ccfa4 (init: refuse to replace an existing vendor directory, 2026-12-25)
++
++  - Keep an empty line at the end of a root block in the tangled file. The file
++    had one empty line less than the block, so a file like this changes once.
++    0e3d75ab (tangle: keep an empty line at the end of a file, 2026-12-24)
++
++  - Write the keys of objects and archives in another order. Lilac still reads
++    the old ones, but the first ~make~ after an upgrade writes them all again.
++    f31f6899 (types: write JSON without building a Value first, 2026-12-24)
++
++Improvements:
++
++  - Weave and compile more than twice as fast. For Lilac's own documents on 6
++    cores, ~lilac compile~ went from 1118 to 501 milliseconds, ~lilac archive~ from
++    432 to 260, ~lilac tangle~ from 339 to 308, and ~lilac weave~ from 3122 to 1395.
++    4bbc5e7f (Merge series 42e0b68: perf: make compile, archive, and weave about
++    twice as fast, 2026-12-24)
++
++  - Format the citations of all documents in parallel. For 16 documents with 150
++    citations each, ~lilac weave~ went from 1.0 to 0.6 seconds. 9d142bf2 (weave:
++    format the citations in parallel, 2026-12-24)
++
++  - Say which program is missing if ~lilac lint~ can't find Git, or if ~lilac init~
++    can't find ~make~ or ~bash~. They ended with a backtrace. 7a365f0c (lint, init:
++    say it when git or make is missing, 2026-12-24)
++
++Fixes:
++
++  - Keep the indentation of text that follows a Noweb reference on the same line,
++    if the referenced block ends with an empty line. The text lost it, which can
++    change what a program means in a language such as Python. 9b4c860c (tangle:
++    keep the prefix after a reference, 2026-12-24)
++
++  - Put the old files back if one of the new ones can't take its place, such as
++    when its name is too long. The files before it stayed new, even though the
++    command failed. a9e43d75 (cli: put the old files back when a rename fails,
++    2026-12-24)
++
++  - Change nothing on disk if ~lilac tangle~ can't make a script executable, such
++    as one that belongs to someone else. It failed only after it had written all
++    of the files. f7e3735e (tangle: change nothing if a script can't be made
++    executable, 2026-12-25)
++
++  - Don't overwrite a ~.objects~ file in ~lilac init~. 1b1157d3 (init: refuse to
++    overwrite an existing .objects, 2026-12-24)
++
++Development:
++
++  - Add ~make bench~, which times ~lilac compile~, ~archive~, ~tangle~, and ~weave~ on
++    our own documents, for one or more binaries. 1fdfe65d (build: add "make
++    bench", 2026-12-24)
++
++  - Fail in CI for a warning in the library or the executable too, not only in
++    the tests. a491d040 (GHA: fail for a warning in the library too, 2026-12-24)
++
+ ** v0.6.0.0
+ 
+ Changes:
+ 
+   - Make ~lilac compile~ fail for two files that have the same object, such as
+
+base-commit: d14d2f2deb3ffdf4333d8ba3e3a0f162a16ee157
+-- 
+2.56.1
+
